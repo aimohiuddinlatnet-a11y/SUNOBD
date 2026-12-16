@@ -17,6 +17,7 @@ export default {
   header: {
     theme: { auto: 'স্বয়ংক্রিয় (সিস্টেম)', dark: 'ডার্ক', light: 'লাইট', title: 'থিম: {mode}। বদলাতে ক্লিক করুন' },
     models: 'মডেল ও সেটিংস',
+    scoreStudio: 'স্কোর',
     editor: 'এডিটর',
     home: 'হোম',
     create: 'তৈরি করুন',

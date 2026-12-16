@@ -5,6 +5,7 @@ import LibraryPage from './views/library/LibraryPage.vue'
 import ProjectsListPage from './views/editor/ProjectsListPage.vue'
 import EditorPage from './views/editor/EditorPage.vue'
 import ModelsPage from './views/models/ModelsPage.vue'
+import ScoreStudioPage from './views/ScoreStudioPage.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -25,6 +26,8 @@ const router = createRouter({
     { path: '/editor', name: 'editor-projects', component: ProjectsListPage },
     // Weights and settings of every engine: a settings page, reached from the gear in the header.
     { path: '/models', name: 'models', component: ModelsPage },
+    // Score Studio: score your own video (scenes, cue sheet, generated takes, export).
+    { path: '/score-studio', name: 'score-studio', component: ScoreStudioPage },
     // "From an idea" lives on the home page now; the old address and name lead there.
     { path: '/idea', name: 'idea', redirect: { name: 'home' } },
     // The Sampler was a page of its own; its sounds, notes and drums are lanes of the editor now.

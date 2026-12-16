@@ -16,12 +16,14 @@ import ThemeToggle from '../../theme/ThemeToggle.vue'
 import TimelineIcon from './icons/TimelineIcon.vue'
 import SparklesIcon from './icons/SparklesIcon.vue'
 import LibraryIcon from './icons/LibraryIcon.vue'
+import WaveIcon from './icons/WaveIcon.vue'
 import NotesHelp from '../score/help/NotesHelp.vue'
 
 const orchestrator = useOrchestratorStore()
 const route = useRoute()
 const onEditor = computed(() => route.path.startsWith('/editor'))
 const onLibrary = computed(() => route.name === 'library')
+const onScoreStudio = computed(() => route.name === 'score-studio')
 // Create covers the engines' forms and ACE-Step's LoRA training. Home (with From an idea) is not a section.
 const onCreate = computed(() => ['create', 'ace-step-lora'].includes(String(route.name)))
 const { t } = useI18n()
@@ -66,6 +68,7 @@ const sections = computed(() => [
   { to: '/create', label: t('header.create'), title: t('header.desc.create'), icon: SparklesIcon, current: onCreate.value },
   { to: '/library', label: t('header.library'), title: t('header.desc.library'), icon: LibraryIcon, current: onLibrary.value },
   { to: '/editor', label: t('header.editor'), title: t('header.desc.editor'), icon: TimelineIcon, current: onEditor.value },
+  { to: '/score-studio', label: t('header.scoreStudio'), title: t('header.desc.scoreStudio'), icon: WaveIcon, current: onScoreStudio.value },
 ])
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
 </script>
