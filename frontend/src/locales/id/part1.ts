@@ -36,7 +36,7 @@ export default {
     help: 'Cara kerjanya',
     helpTitle: 'Apa ini dan bagaimana cara kerjanya',
     guide: {
-      lead: 'Remiqora adalah studio musik AI yang berjalan sepenuhnya di komputer ini. Buat sebuah lagu, pisahkan menjadi stem, susun ulang dengan arranger AI, mixing di editor, lalu bawa ke DAW Anda sendiri.',
+      lead: 'L23 Music Studio adalah studio musik AI yang berjalan sepenuhnya di komputer ini. Buat sebuah lagu, pisahkan menjadi stem, susun ulang dengan arranger AI, mixing di editor, lalu bawa ke DAW Anda sendiri.',
       mapTitle: 'Bagian-bagian di header',
       goTo: 'Buka',
       editorGuide: 'Panduan editor',
@@ -90,7 +90,7 @@ export default {
       ],
     },
     helpSections: {
-      what: { title: 'Apa itu Remiqora', text: 'Studio lokal untuk membuat musik dengan AI. Membuat lagu dari deskripsi atau lirik, memisahkannya menjadi stem, mengambil melodi sebagai MIDI, melatih adapter gaya Anda sendiri (LoRA), dan memungkinkan Anda menyusun serta mixing semuanya di editor timeline, semua dalam satu antarmuka.' },
+      what: { title: 'Apa itu L23 Music Studio', text: 'Studio lokal untuk membuat musik dengan AI. Membuat lagu dari deskripsi atau lirik, memisahkannya menjadi stem, mengambil melodi sebagai MIDI, melatih adapter gaya Anda sendiri (LoRA), dan memungkinkan Anda menyusun serta mixing semuanya di editor timeline, semua dalam satu antarmuka.' },
       idea: { title: 'Dari sebuah ide', text: 'Deskripsikan lagu atau instrumental dalam satu dua kalimat dan pilih engine. Asisten prompt, model Qwen3.5 lokal, menulis prompt dalam format engine: tag gaya, lirik per bagian, tempo, dan nada dasar. Sunting, kirim ke generasi, atau buka di formulir lengkap engine. Model asisten dan perangkat tempat ia menulis diatur di halaman Model.' },
       engines: { title: 'Engine dan pergantiannya', text: 'Tiga engine menghasilkan audio dan tidak bisa berbagi satu GPU, jadi hanya satu yang berjalan pada satu waktu: ACE-Step 1.5, YuE2-3B, dan Stable Audio 3. Klik sebuah engine di bilah atas untuk menjalankannya; yang sedang berjalan berhenti sendiri. Titik menunjukkan statusnya, dan start pertama bisa memakan beberapa menit karena model dimuat ke memori GPU.' },
       ace: { title: 'ACE-Step: generasi cepat', text: 'Deskripsikan musik dengan kata-kata biasa (Sederhana) atau berikan tag gaya dan lirik dengan penanda [Verse] / [Chorus] (Kustom), atau centang Instrumental. Lampirkan lagu referensi untuk membuat cover, repaint satu bagian, mengekstrak atau menambah bagian, atau menyelesaikan komposisi. Durasi 10-300 dtk, dengan 1, 2, atau 4 varian per proses dan pengaturan lanjutan (BPM, nada dasar, seed, langkah). LoRA yang sudah dilatih bisa diaktifkan dengan kekuatannya sendiri.' },
@@ -118,7 +118,7 @@ export default {
     local: 'Pembuatan lagu berjalan di komputer ini',
     localHint: 'Lagu dihasilkan oleh model yang berjalan secara lokal, bukan oleh layanan cloud.',
     licenses: 'Model dan lisensi',
-    licensesIntro: "Remiqora adalah orkestrator: musiknya dibuat oleh model pihak ketiga yang diunduh secara terpisah. Masing-masing punya lisensinya sendiri, dan lagu yang dihasilkan tunduk pada lisensi model yang membuatnya, bukan lisensi Remiqora.",
+    licensesIntro: "L23 Music Studio adalah orkestrator: musiknya dibuat oleh model pihak ketiga yang diunduh secara terpisah. Masing-masing punya lisensinya sendiri, dan lagu yang dihasilkan tunduk pada lisensi model yang membuatnya, bukan lisensi L23 Music Studio.",
     remiqoraNote: 'Aplikasinya sendiri (antarmuka dan orkestrator). Tidak menyatakan apa pun tentang lagu yang Anda hasilkan.',
     aceNote: "Kode dan bobot berlisensi MIT. Periksa ketentuan terbaru model sebelum merilis sebuah lagu.",
     yueNote: 'Bobotnya berlisensi CC BY-NC 4.0 dengan izin untuk pencipta perorangan: orang yang bertindak atas nama sendiri boleh merilis, menjual, dan memonetisasi lagunya, termasuk pekerjaan klien; perusahaan memerlukan lisensi dari pencipta YuE2. Bobotnya sendiri tidak boleh dijual. Instrumental yang dibuat dengan adaptor opsional hanya untuk penggunaan nonkomersial.',

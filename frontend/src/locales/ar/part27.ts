@@ -126,7 +126,7 @@ export default {
       "title": "ACE Music V1 Flash غير مهيّأ",
       "text": "ACE Music V1 Flash يصنع أغاني بصوت غنائي حتى 10 دقائق. وهو غير مثبّت على هذا الجهاز.",
       "size": "نحو 13 GB",
-      "manual": "لإضافته إلى تثبيت من المصدر، شغّل setup_models.bat -AceMusic (ويندوز) أو ./setup_models.sh --ace-music (جهاز Mac بمعالج Apple silicon) أو ACE_MUSIC=1 ./setup_linux.sh (لينكس) من مجلد Remiqora.",
+      "manual": "لإضافته إلى تثبيت من المصدر، شغّل setup_models.bat -AceMusic (ويندوز) أو ./setup_models.sh --ace-music (جهاز Mac بمعالج Apple silicon) أو ACE_MUSIC=1 ./setup_linux.sh (لينكس) من مجلد L23 Music Studio.",
       "notOffered": "يثبّت تطبيق سطح المكتب ACE Music V1 Flash على ويندوز وعلى أجهزة Mac بمعالج Apple silicon فقط: وهو غير متاح على هذا النظام."
     }
   },

@@ -36,7 +36,7 @@ export default {
     help: 'Nasıl çalışır',
     helpTitle: 'Bu nedir ve nasıl çalışır',
     guide: {
-      lead: 'Remiqora, tamamen bu bilgisayarda çalışan bir yapay zeka müzik stüdyosudur. Bir şarkı üretin, stem’lere ayırın, yapay zeka aranjörüyle yeniden kurun, editörde miksleyin ve kendi DAW’ınıza taşıyın.',
+      lead: 'L23 Music Studio, tamamen bu bilgisayarda çalışan bir yapay zeka müzik stüdyosudur. Bir şarkı üretin, stem’lere ayırın, yapay zeka aranjörüyle yeniden kurun, editörde miksleyin ve kendi DAW’ınıza taşıyın.',
       mapTitle: 'Üst çubuktaki bölümler',
       goTo: 'Git',
       editorGuide: 'Editör kılavuzu',
@@ -90,7 +90,7 @@ export default {
       ],
     },
     helpSections: {
-      what: { title: 'Remiqora nedir', text: 'Yapay zekayla müzik yapmak için yerel bir stüdyo. Bir açıklamadan ya da söz metninden parçalar üretir, onları stem’lere ayırır, melodileri MIDI olarak çıkarır, kendi stil adaptörlerinizi (LoRA) eğitir ve hepsini bir zaman çizelgesi editöründe aranje edip miksleyebilmenizi sağlar, hepsi tek bir arayüzde.' },
+      what: { title: 'L23 Music Studio nedir', text: 'Yapay zekayla müzik yapmak için yerel bir stüdyo. Bir açıklamadan ya da söz metninden parçalar üretir, onları stem’lere ayırır, melodileri MIDI olarak çıkarır, kendi stil adaptörlerinizi (LoRA) eğitir ve hepsini bir zaman çizelgesi editöründe aranje edip miksleyebilmenizi sağlar, hepsi tek bir arayüzde.' },
       idea: { title: 'Bir fikirden', text: 'Bir şarkıyı ya da enstrümantali bir iki cümleyle tarif edin ve bir motor seçin. Prompt asistanı, yerel bir Qwen3.5 modeli, prompt’u motorun biçiminde yazar: stil etiketleri, bölümlere ayrılmış söz metni, tempo ve ton. Düzenleyin, üretime gönderin ya da motorun tam formunda açın. Asistanın modeli ve yazdığı cihaz Modeller sayfasında ayarlanır.' },
       engines: { title: 'Motorlar ve geçiş', text: 'Üç motor ses üretir ve aynı GPU’yu paylaşamazlar, bu yüzden aynı anda yalnızca biri çalışır: ACE-Step 1.5, YuE2-3B ve Stable Audio 3. Başlatmak için üst çubuktaki bir motora tıklayın; çalışan motor kendiliğinden durur. Nokta durumunu gösterir ve model GPU belleğine yüklenirken ilk başlatma birkaç dakika sürebilir.' },
       ace: { title: 'ACE-Step: hızlı üretim', text: 'Müziği sade sözlerle tarif edin (Basit) ya da stil etiketleri ve [Verse] / [Chorus] işaretli söz metni verin (Özel), ya da Enstrümantal’i işaretleyin. Cover yapmak, bir bölümü yeniden boyamak, bir partisyonu çıkarmak ya da eklemek veya bir kompozisyonu tamamlamak için bir referans parça ekleyin. Süre 10-300 sn, her çalıştırmada 1, 2 veya 4 varyant ve gelişmiş ayarlar (BPM, ton, seed, adım). Eğitilmiş bir LoRA kendi şiddetiyle açılabilir.' },
@@ -118,7 +118,7 @@ export default {
     local: 'Üretim bu bilgisayarda çalışır',
     localHint: 'Parçalar bir bulut hizmeti tarafından değil, yerelde çalışan modellerle üretilir.',
     licenses: 'Modeller ve lisanslar',
-    licensesIntro: 'Remiqora bir orkestratördür: müziği ayrıca indirilen üçüncü taraf modeller üretir. Her birinin kendi lisansı vardır ve üretilen bir parça Remiqora’nın değil, onu üreten modelin lisansına tabidir.',
+    licensesIntro: 'L23 Music Studio bir orkestratördür: müziği ayrıca indirilen üçüncü taraf modeller üretir. Her birinin kendi lisansı vardır ve üretilen bir parça L23 Music Studio’nın değil, onu üreten modelin lisansına tabidir.',
     remiqoraNote: 'Uygulamanın kendisi (arayüz ve orkestratör). Ürettiğiniz parçalar hakkında bir şey söylemez.',
     aceNote: 'Kod ve ağırlıklar MIT. Bir parçayı yayınlamadan önce modelin güncel koşullarını kontrol edin.',
     yueNote: 'Ağırlıklar CC BY-NC 4.0 lisanslıdır ve bireysel yaratıcılara izin verilir: kendi adına hareket edenler şarkılarını, müşteri işleri dahil, yayınlayabilir, satabilir ve gelire dönüştürebilir; bir şirketin YuE2 yazarlarından lisans alması gerekir. Ağırlıkların kendisi satılamaz. İsteğe bağlı adaptörle yapılan enstrümantaller yalnızca ticari olmayan kullanım içindir.',

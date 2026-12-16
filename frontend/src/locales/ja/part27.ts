@@ -126,7 +126,7 @@ export default {
       "title": "ACE Music V1 Flashはセットアップされていません",
       "text": "ACE Music V1 Flashは最長10分のボーカル入りの曲を作ります。このコンピューターにはインストールされていません。",
       "size": "約13 GB",
-      "manual": "ソースからのインストールに追加するには、Remiqora のフォルダーで setup_models.bat -AceMusic（Windows）、./setup_models.sh --ace-music（Apple silicon の Mac）、または ACE_MUSIC=1 ./setup_linux.sh（Linux）を実行してください。",
+      "manual": "ソースからのインストールに追加するには、L23 Music Studio のフォルダーで setup_models.bat -AceMusic（Windows）、./setup_models.sh --ace-music（Apple silicon の Mac）、または ACE_MUSIC=1 ./setup_linux.sh（Linux）を実行してください。",
       "notOffered": "デスクトップアプリが ACE Music V1 Flash をインストールするのは Windows と Apple silicon の Mac だけです。このシステムでは利用できません。"
     }
   },

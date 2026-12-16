@@ -36,7 +36,7 @@ export default {
     help: 'Cách hoạt động',
     helpTitle: 'Đây là gì và hoạt động ra sao',
     guide: {
-      lead: 'Remiqora là studio âm nhạc AI chạy hoàn toàn trên máy tính này. Tạo một bài hát, tách thành các stem, dựng lại bằng AI arranger, phối trộn trong trình chỉnh sửa và mang sang DAW của riêng bạn.',
+      lead: 'L23 Music Studio là studio âm nhạc AI chạy hoàn toàn trên máy tính này. Tạo một bài hát, tách thành các stem, dựng lại bằng AI arranger, phối trộn trong trình chỉnh sửa và mang sang DAW của riêng bạn.',
       mapTitle: 'Các mục trên thanh đầu trang',
       goTo: 'Đi tới',
       editorGuide: 'Hướng dẫn trình chỉnh sửa',
@@ -90,7 +90,7 @@ export default {
       ],
     },
     helpSections: {
-      what: { title: 'Remiqora là gì', text: 'Một studio cục bộ để làm nhạc bằng AI. Nó tạo bản nhạc từ mô tả hoặc lời bài hát, tách thành các stem, trích giai điệu ra MIDI, huấn luyện adapter phong cách riêng của bạn (LoRA) và cho phép bạn dàn dựng, phối trộn mọi thứ trong trình chỉnh sửa dạng dòng thời gian, tất cả trong một giao diện.' },
+      what: { title: 'L23 Music Studio là gì', text: 'Một studio cục bộ để làm nhạc bằng AI. Nó tạo bản nhạc từ mô tả hoặc lời bài hát, tách thành các stem, trích giai điệu ra MIDI, huấn luyện adapter phong cách riêng của bạn (LoRA) và cho phép bạn dàn dựng, phối trộn mọi thứ trong trình chỉnh sửa dạng dòng thời gian, tất cả trong một giao diện.' },
       idea: { title: 'Từ một ý tưởng', text: 'Mô tả một bài hát hoặc bản nhạc không lời trong một, hai câu rồi chọn engine. Trợ lý prompt, một mô hình Qwen3.5 cục bộ, viết prompt theo định dạng của engine: thẻ phong cách, lời bài hát chia theo đoạn, nhịp độ và tông. Chỉnh sửa nó, gửi đi tạo, hoặc mở trong biểu mẫu đầy đủ của engine. Mô hình của trợ lý và thiết bị nó chạy được đặt ở trang Mô hình.' },
       engines: { title: 'Engine và chuyển đổi', text: 'Ba engine tạo âm thanh và chúng không thể dùng chung một GPU, nên mỗi lúc chỉ chạy một: ACE-Step 1.5, YuE2-3B và Stable Audio 3. Nhấp một engine trên thanh trên cùng để khởi động nó; engine đang chạy sẽ tự dừng. Chấm tròn cho biết trạng thái, và lần khởi động đầu có thể mất vài phút để mô hình nạp vào bộ nhớ GPU.' },
       ace: { title: 'ACE-Step: tạo nhanh', text: 'Mô tả âm nhạc bằng lời thường (Đơn giản) hoặc đưa thẻ phong cách và lời bài hát với các dấu [Verse] / [Chorus] (Tùy chỉnh), hoặc đánh dấu Nhạc không lời. Đính kèm bản nhạc tham chiếu để làm cover, vẽ lại một đoạn, tách hoặc thêm một phần, hay hoàn thiện một sáng tác. Độ dài 10-300 s, với 1, 2 hoặc 4 biến thể mỗi lần chạy và các cài đặt nâng cao (BPM, tông, seed, số bước). LoRA đã huấn luyện có thể được bật với cường độ riêng.' },
@@ -118,7 +118,7 @@ export default {
     local: 'Việc tạo nhạc chạy trên máy tính này',
     localHint: 'Các bản nhạc được tạo bởi các mô hình chạy cục bộ, không phải bởi dịch vụ đám mây.',
     licenses: 'Mô hình và giấy phép',
-    licensesIntro: 'Remiqora là một bộ điều phối: âm nhạc được tạo bởi các mô hình của bên thứ ba, được tải xuống riêng. Mỗi mô hình có giấy phép riêng, và bản nhạc được tạo ra thuộc giấy phép của mô hình đã tạo ra nó, không phải của Remiqora.',
+    licensesIntro: 'L23 Music Studio là một bộ điều phối: âm nhạc được tạo bởi các mô hình của bên thứ ba, được tải xuống riêng. Mỗi mô hình có giấy phép riêng, và bản nhạc được tạo ra thuộc giấy phép của mô hình đã tạo ra nó, không phải của L23 Music Studio.',
     remiqoraNote: 'Bản thân ứng dụng (giao diện và bộ điều phối). Không nói gì về các bản nhạc bạn tạo.',
     aceNote: 'Mã nguồn và trọng số là MIT. Hãy kiểm tra điều khoản hiện hành của mô hình trước khi phát hành bản nhạc.',
     yueNote: 'Trọng số theo CC BY-NC 4.0 kèm quyền cho tác giả cá nhân: người hoạt động với tư cách cá nhân được phép đăng tải, bán và kiếm tiền từ bài hát của mình, kể cả công việc nhận làm cho khách hàng; công ty cần có giấy phép từ các tác giả YuE2. Bản thân trọng số không được bán. Nhạc không lời tạo bằng bộ điều hợp tùy chọn chỉ dành cho mục đích phi thương mại.',

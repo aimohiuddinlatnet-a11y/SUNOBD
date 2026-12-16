@@ -126,7 +126,7 @@ export default {
       "title": "ACE Music V1 Flash सेट अप नहीं है",
       "text": "ACE Music V1 Flash 10 मिनट तक के आवाज़ वाले गाने बनाता है। यह इस कंप्यूटर पर इंस्टॉल नहीं है।",
       "size": "लगभग 13 GB",
-      "manual": "इसे सोर्स से की गई इंस्टॉलेशन में जोड़ने के लिए Remiqora फ़ोल्डर में setup_models.bat -AceMusic (Windows), ./setup_models.sh --ace-music (Apple silicon वाला Mac) या ACE_MUSIC=1 ./setup_linux.sh (Linux) चलाएँ।",
+      "manual": "इसे सोर्स से की गई इंस्टॉलेशन में जोड़ने के लिए L23 Music Studio फ़ोल्डर में setup_models.bat -AceMusic (Windows), ./setup_models.sh --ace-music (Apple silicon वाला Mac) या ACE_MUSIC=1 ./setup_linux.sh (Linux) चलाएँ।",
       "notOffered": "डेस्कटॉप ऐप ACE Music V1 Flash को केवल Windows और Apple silicon वाले Mac पर इंस्टॉल करता है: इस सिस्टम पर यह उपलब्ध नहीं है।"
     }
   },

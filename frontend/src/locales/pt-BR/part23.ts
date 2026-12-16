@@ -140,7 +140,7 @@ export default {
         advice: "Escolha outro take para continuar."
       },
       internal: {
-        title: "Um erro dentro do Remiqora",
+        title: "Um erro dentro do L23 Music Studio",
         advice: "Tente de novo. Se acontecer outra vez, envie o texto de “O que o motor disse” junto com o seu relato do erro."
       },
       unknown: {
@@ -162,7 +162,7 @@ export default {
     guide: {
       nextTitle: "O que fazer depois",
       glossaryTitle: "Palavras que você vai encontrar aqui",
-      lead: "O Remiqora é um estúdio de música com IA que roda inteiro neste computador. A seguir: primeiro como fazer a sua primeira música, depois onde fica cada coisa.",
+      lead: "O L23 Music Studio é um estúdio de música com IA que roda inteiro neste computador. A seguir: primeiro como fazer a sua primeira música, depois onde fica cada coisa.",
       map: {
         ace: "Músicas e instrumentais rápidos a partir de uma descrição ou da sua própria letra; com uma Música de referência também cover, trecho repintado, parte adicionada ou extraída e composição concluída.",
         idea: "O jeito mais simples de começar, na própria página inicial: uma frase e Escrever a letra e o estilo, e um modelo de linguagem local escreve o prompt para o motor. Edite e gere a faixa."
@@ -232,7 +232,7 @@ export default {
         },
         {
           word: "MIDI",
-          text: "notas sem som que os programas de música entendem. O Remiqora transforma uma faixa ou um stem em MIDI."
+          text: "notas sem som que os programas de música entendem. O L23 Music Studio transforma uma faixa ou um stem em MIDI."
         },
         {
           word: "ABC",

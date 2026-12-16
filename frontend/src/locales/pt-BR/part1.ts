@@ -36,7 +36,7 @@ export default {
     help: 'Como funciona',
     helpTitle: 'O que é e como funciona',
     guide: {
-      lead: 'O Remiqora é um estúdio de música com IA que roda inteiramente neste computador. Gere uma música, separe-a em stems, reconstrua-a com o arranjador de IA, mixe no editor e leve tudo para a sua própria DAW.',
+      lead: 'O L23 Music Studio é um estúdio de música com IA que roda inteiramente neste computador. Gere uma música, separe-a em stems, reconstrua-a com o arranjador de IA, mixe no editor e leve tudo para a sua própria DAW.',
       mapTitle: 'As seções do cabeçalho',
       goTo: 'Ir para lá',
       editorGuide: 'O guia do editor',
@@ -90,7 +90,7 @@ export default {
       ],
     },
     helpSections: {
-      what: { title: 'O que é o Remiqora', text: 'Um estúdio local para fazer música com IA. Ele gera músicas a partir de uma descrição ou de uma letra, separa-as em stems, extrai melodias como MIDI, treina os seus próprios adaptadores de estilo (LoRA) e permite arranjar e mixar tudo em um editor de linha do tempo, tudo em uma só interface.' },
+      what: { title: 'O que é o L23 Music Studio', text: 'Um estúdio local para fazer música com IA. Ele gera músicas a partir de uma descrição ou de uma letra, separa-as em stems, extrai melodias como MIDI, treina os seus próprios adaptadores de estilo (LoRA) e permite arranjar e mixar tudo em um editor de linha do tempo, tudo em uma só interface.' },
       idea: { title: 'A partir de uma ideia', text: 'Descreva uma música ou um instrumental em uma ou duas frases e escolha um motor. O assistente de prompts, um modelo Qwen3.5 local, escreve o prompt no formato do motor: tags de estilo, letra em seções, andamento e tom. Edite-o, envie-o para a geração ou abra-o no formulário completo do motor. O modelo do assistente e o dispositivo em que ele escreve são definidos na página Modelos.' },
       engines: { title: 'Motores e troca', text: 'Três motores geram áudio e não podem dividir a mesma GPU, então só um roda por vez: ACE-Step 1.5, YuE2-3B e Stable Audio 3. Clique em um motor na barra superior para iniciá-lo; o que estava em execução para sozinho. O ponto mostra o estado dele, e a primeira inicialização pode levar alguns minutos enquanto o modelo é carregado na memória da GPU.' },
       ace: { title: 'ACE-Step: geração rápida', text: 'Descreva a música com palavras simples (Simples) ou informe tags de estilo e letra com marcadores [Verse] / [Chorus] (Personalizado), ou marque Instrumental. Anexe uma música de referência para fazer um cover, repintar um trecho, extrair ou adicionar uma parte, ou concluir uma composição. A duração é de 10 a 300 s, com 1, 2 ou 4 variantes por execução e configurações avançadas (BPM, tom, seed, passos). Um LoRA treinado pode ser ativado com a sua própria intensidade.' },
@@ -118,7 +118,7 @@ export default {
     local: 'A geração roda neste computador',
     localHint: 'As músicas são geradas por modelos que rodam localmente, não por um serviço na nuvem.',
     licenses: 'Modelos e licenças',
-    licensesIntro: 'O Remiqora é um orquestrador: a música é feita por modelos de terceiros, baixados separadamente. Cada um tem a sua própria licença, e uma música gerada fica sujeita à licença do modelo que a criou, não à do Remiqora.',
+    licensesIntro: 'O L23 Music Studio é um orquestrador: a música é feita por modelos de terceiros, baixados separadamente. Cada um tem a sua própria licença, e uma música gerada fica sujeita à licença do modelo que a criou, não à do L23 Music Studio.',
     remiqoraNote: 'O aplicativo em si (interface e orquestrador). Não diz nada sobre as músicas que você gera.',
     aceNote: 'Código e pesos são MIT. Confira os termos atuais do modelo antes de publicar uma música.',
     yueNote: 'Os pesos estão sob CC BY-NC 4.0 com permissão para criadores individuais: quem atua por conta própria pode publicar, vender e monetizar suas músicas, inclusive trabalhos para clientes; uma empresa precisa de licença dos autores do YuE2. Os pesos em si não podem ser vendidos. Instrumentais feitos com o adaptador opcional são apenas para uso não comercial.',

@@ -28,7 +28,7 @@ export default {
     exportDawproject: 'DAWproject (Bitwig、Studio One、Cubase)',
     exportStretchFailed: '有一個變速片段無法完成時間拉伸，匯出已中止。請重試，或關閉該片段的變速。',
     exportedForDaw: '完成：每條軌道都已從工程起點匯出為獨立檔案，並帶有速度資訊。請在你的 DAW 中開啟。',
-    dawReadme: '來自 Remiqora 的工程“{name}”。\n\n速度：{bpm} BPM，4/4 拍。所有分軌都從 0:00 開始且長度相同：軌道音量、聲像和效果已渲染進音訊，主輸出未做處理。\n\nReaper：開啟此檔案旁邊的 .RPP 檔案。\n其他 DAW：將速度設為 {bpm}，並把 stems 資料夾中的 WAV 檔案拖到工程起點。\n\n檔案：\n{files}\n',
+    dawReadme: '來自 L23 Music Studio 的工程“{name}”。\n\n速度：{bpm} BPM，4/4 拍。所有分軌都從 0:00 開始且長度相同：軌道音量、聲像和效果已渲染進音訊，主輸出未做處理。\n\nReaper：開啟此檔案旁邊的 .RPP 檔案。\n其他 DAW：將速度設為 {bpm}，並把 stems 資料夾中的 WAV 檔案拖到工程起點。\n\n檔案：\n{files}\n',
     sourceMissing: '原始檔丟失',
     confirmLeave: '工程中有未儲存的更改。確定要離開此頁面嗎？',
     play: '播放',

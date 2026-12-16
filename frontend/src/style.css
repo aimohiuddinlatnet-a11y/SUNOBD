@@ -66,7 +66,7 @@ body {
   margin: 0;
   background: var(--color-bg);
   color: var(--color-text);
-  font: 15px/1.5 'Inter', system-ui, 'Segoe UI', Roboto, sans-serif;
+  font: 15px/1.5 'Inter', system-ui, 'Noto Sans Bengali', 'Nirmala UI', 'Bangla Sangam MN', 'Segoe UI', Roboto, sans-serif;
 }
 
 /* Chinese, Japanese, Korean: the regional font first, so each gets its own glyph forms. */

@@ -28,7 +28,7 @@ export default {
     exportDawproject: 'DAWproject (Bitwig, Studio One, Cubase)',
     exportStretchFailed: 'Un clip en warp n’a pas pu être étiré dans le temps, l’export a donc été interrompu. Réessayez, ou désactivez Warp pour ce clip.',
     exportedForDaw: 'Terminé : chaque piste a été exportée dans son propre fichier depuis le début du projet, avec le tempo. Ouvrez-le dans votre DAW.',
-    dawReadme: 'Projet « {name} » de Remiqora.\n\nTempo : {bpm} BPM, 4/4. Tous les stems commencent à 0:00 et ont la même durée : le volume, le panoramique et les effets de chaque piste sont appliqués, le master est intact.\n\nReaper : ouvrez le .RPP situé à côté de ce fichier.\nAutres DAW : réglez le tempo sur {bpm} et glissez les fichiers WAV du dossier des stems au début du projet.\n\nFichiers :\n{files}\n',
+    dawReadme: 'Projet « {name} » de L23 Music Studio.\n\nTempo : {bpm} BPM, 4/4. Tous les stems commencent à 0:00 et ont la même durée : le volume, le panoramique et les effets de chaque piste sont appliqués, le master est intact.\n\nReaper : ouvrez le .RPP situé à côté de ce fichier.\nAutres DAW : réglez le tempo sur {bpm} et glissez les fichiers WAV du dossier des stems au début du projet.\n\nFichiers :\n{files}\n',
     sourceMissing: 'Fichier source introuvable',
     confirmLeave: 'Le projet contient des modifications non enregistrées. Voulez-vous vraiment quitter la page ?',
     play: 'Lecture',

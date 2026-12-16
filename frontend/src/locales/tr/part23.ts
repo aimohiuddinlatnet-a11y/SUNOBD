@@ -140,7 +140,7 @@ export default {
         advice: "Devam etmek için başka bir varyant seçin."
       },
       internal: {
-        title: "Remiqora içinde bir hata",
+        title: "L23 Music Studio içinde bir hata",
         advice: "Yeniden deneyin. Tekrarlanırsa “Motor ne yazdı” altındaki metni hata bildiriminizle birlikte gönderin."
       },
       unknown: {
@@ -162,7 +162,7 @@ export default {
     guide: {
       nextTitle: "Sırada ne var",
       glossaryTitle: "Burada karşılaşacağınız sözcükler",
-      lead: "Remiqora, tamamen bu bilgisayarda çalışan bir yapay zekâ müzik stüdyosudur. Aşağıda önce ilk şarkıyı nasıl yapacağınız, sonra her şeyin nerede olduğu anlatılıyor.",
+      lead: "L23 Music Studio, tamamen bu bilgisayarda çalışan bir yapay zekâ müzik stüdyosudur. Aşağıda önce ilk şarkıyı nasıl yapacağınız, sonra her şeyin nerede olduğu anlatılıyor.",
       map: {
         ace: "Bir açıklamadan ya da kendi söz metninizden hızlı şarkılar ve enstrümantaller; “Referans parça” ile ayrıca cover, bir bölümü yeniden boyama, partisyon ekleme ve çıkarma, tamamlama.",
         idea: "İçeri girmenin en basit yolu, doğrudan ana sayfada: tek bir cümle ve “Söz metnini ve stili yaz”, yerel bir dil modeli motor için prompt’u yazar. Düzenleyin ve parçayı üretin."
@@ -232,7 +232,7 @@ export default {
         },
         {
           word: "MIDI",
-          text: "sessiz notalar; müzik programları bunları anlar. Remiqora bir parçayı ya da stem’i MIDI’ye çevirir."
+          text: "sessiz notalar; müzik programları bunları anlar. L23 Music Studio bir parçayı ya da stem’i MIDI’ye çevirir."
         },
         {
           word: "ABC",

@@ -28,7 +28,7 @@ export default {
     exportDawproject: 'DAWproject (Bitwig, Studio One, Cubase)',
     exportStretchFailed: 'Warp uygulanmış bir klip zaman açısından esnetilemedi, bu yüzden dışa aktarma durduruldu. Yeniden deneyin ya da o klip için Warp’ı kapatın.',
     exportedForDaw: 'Bitti: her iz, proje başlangıcından itibaren ve tempo bilgisiyle ayrı bir dosya olarak dışa aktarıldı. DAW’ınızda açın.',
-    dawReadme: 'Remiqora’dan "{name}" projesi.\n\nTempo: {bpm} BPM, 4/4. Tüm stem’ler 0:00’da başlar ve aynı uzunluktadır: iz ses düzeyi, pan ve efektler işlenmiştir, master’a dokunulmamıştır.\n\nReaper: bu dosyanın yanındaki .RPP’yi açın.\nDiğer DAW’lar: tempoyu {bpm} yapın ve WAV dosyalarını stem’ler klasöründen projenin başlangıcına sürükleyin.\n\nDosyalar:\n{files}\n',
+    dawReadme: 'L23 Music Studio’dan "{name}" projesi.\n\nTempo: {bpm} BPM, 4/4. Tüm stem’ler 0:00’da başlar ve aynı uzunluktadır: iz ses düzeyi, pan ve efektler işlenmiştir, master’a dokunulmamıştır.\n\nReaper: bu dosyanın yanındaki .RPP’yi açın.\nDiğer DAW’lar: tempoyu {bpm} yapın ve WAV dosyalarını stem’ler klasöründen projenin başlangıcına sürükleyin.\n\nDosyalar:\n{files}\n',
     sourceMissing: 'Kaynak dosya eksik',
     confirmLeave: 'Projede kaydedilmemiş değişiklikler var. Sayfadan gerçekten ayrılmak istiyor musunuz?',
     play: 'Oynat',

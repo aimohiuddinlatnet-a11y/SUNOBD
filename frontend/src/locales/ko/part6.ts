@@ -28,7 +28,7 @@ export default {
     exportDawproject: 'DAWproject(Bitwig, Studio One, Cubase)',
     exportStretchFailed: '워프된 클립의 타임 스트레치에 실패하여 내보내기를 중단했습니다. 다시 시도하거나 해당 클립의 워프를 끄세요.',
     exportedForDaw: '완료: 모든 트랙을 프로젝트 시작부터 템포와 함께 개별 파일로 내보냈습니다. DAW에서 열어 보세요.',
-    dawReadme: 'Remiqora의 프로젝트 "{name}"입니다.\n\n템포: {bpm} BPM, 4/4. 모든 스템은 0:00에서 시작하고 길이가 같습니다. 트랙 볼륨, 팬, 이펙트는 렌더링에 반영되어 있고 마스터는 그대로입니다.\n\nReaper: 이 파일 옆의 .RPP를 여세요.\n다른 DAW: 템포를 {bpm}로 설정하고 stems 폴더의 WAV 파일을 프로젝트 시작 위치로 끌어다 놓으세요.\n\n파일:\n{files}\n',
+    dawReadme: 'L23 Music Studio의 프로젝트 "{name}"입니다.\n\n템포: {bpm} BPM, 4/4. 모든 스템은 0:00에서 시작하고 길이가 같습니다. 트랙 볼륨, 팬, 이펙트는 렌더링에 반영되어 있고 마스터는 그대로입니다.\n\nReaper: 이 파일 옆의 .RPP를 여세요.\n다른 DAW: 템포를 {bpm}로 설정하고 stems 폴더의 WAV 파일을 프로젝트 시작 위치로 끌어다 놓으세요.\n\n파일:\n{files}\n',
     sourceMissing: '원본 파일 없음',
     confirmLeave: '프로젝트에 저장하지 않은 변경 사항이 있습니다. 정말 페이지를 떠나시겠습니까?',
     play: '재생',

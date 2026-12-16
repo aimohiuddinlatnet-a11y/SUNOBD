@@ -3,7 +3,7 @@ export default {
   notInstalled: {
     install: 'Cài đặt ({size})',
     installed: 'chưa cài đặt',
-    manual: 'Để thêm nó, hãy chạy setup_models.ps1 (Windows) hoặc setup_models.sh (Mac) từ thư mục Remiqora.',
+    manual: 'Để thêm nó, hãy chạy setup_models.ps1 (Windows) hoặc setup_models.sh (Mac) từ thư mục L23 Music Studio.',
     yue2: { title: 'YuE2 chưa được cài đặt', text: 'YuE2 viết cả bài hát có giọng hát, có thể dựng bài hát quanh một giai điệu (SheetSage2) và chuyển bản nhạc sang MIDI. Nó đã bị bỏ qua khi cài đặt.', size: 'khoảng 8.5 GB' },
     demucs: { title: 'Tách stem chưa được cài đặt', text: 'Demucs tách bản nhạc thành giọng hát, trống, bass và phần còn lại. Nó đã bị bỏ qua khi cài đặt.', size: 'khoảng 4.5 GB' },
     aceBase: { title: 'Cần mô hình base của ACE-Step', text: 'Chỉ mô hình base mới thêm được phần; turbo thì không. Các chế độ khác của arranger hoạt động mà không cần nó.', size: 'khoảng 4.8 GB' },

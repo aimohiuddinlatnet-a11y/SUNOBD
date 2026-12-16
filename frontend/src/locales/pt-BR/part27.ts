@@ -126,7 +126,7 @@ export default {
       "title": "O ACE Music V1 Flash não está configurado",
       "text": "O ACE Music V1 Flash faz músicas com vocais de até 10 minutos. Ele não está instalado neste computador.",
       "size": "cerca de 13 GB",
-      "manual": "Para adicioná-lo a uma instalação a partir do código-fonte, execute setup_models.bat -AceMusic (Windows), ./setup_models.sh --ace-music (um Mac com Apple silicon) ou ACE_MUSIC=1 ./setup_linux.sh (Linux) na pasta do Remiqora.",
+      "manual": "Para adicioná-lo a uma instalação a partir do código-fonte, execute setup_models.bat -AceMusic (Windows), ./setup_models.sh --ace-music (um Mac com Apple silicon) ou ACE_MUSIC=1 ./setup_linux.sh (Linux) na pasta do L23 Music Studio.",
       "notOffered": "O aplicativo de desktop instala o ACE Music V1 Flash apenas no Windows e em Macs com Apple silicon: ele não está disponível neste sistema."
     }
   },

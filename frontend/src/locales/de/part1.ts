@@ -36,7 +36,7 @@ export default {
     help: 'So funktioniert es',
     helpTitle: 'Was das ist und wie es funktioniert',
     guide: {
-      lead: 'Remiqora ist ein KI-Musikstudio, das komplett auf diesem Computer läuft. Erzeuge einen Song, zerlege ihn in Stems, baue ihn mit dem KI-Arrangeur neu auf, mische ihn im Editor und nimm ihn mit in deine eigene DAW.',
+      lead: 'L23 Music Studio ist ein KI-Musikstudio, das komplett auf diesem Computer läuft. Erzeuge einen Song, zerlege ihn in Stems, baue ihn mit dem KI-Arrangeur neu auf, mische ihn im Editor und nimm ihn mit in deine eigene DAW.',
       mapTitle: 'Die Bereiche in der Kopfzeile',
       goTo: 'Dorthin',
       editorGuide: 'Anleitung zum Editor',
@@ -90,7 +90,7 @@ export default {
       ],
     },
     helpSections: {
-      what: { title: 'Was Remiqora ist', text: 'Ein lokales Studio, um Musik mit KI zu machen. Es erzeugt Titel aus einer Beschreibung oder aus Lyrics, zerlegt sie in Stems, holt Melodien als MIDI heraus, trainiert eigene Stil-Adapter (LoRA) und lässt dich alles in einem Timeline-Editor arrangieren und mischen, alles in einer Oberfläche.' },
+      what: { title: 'Was L23 Music Studio ist', text: 'Ein lokales Studio, um Musik mit KI zu machen. Es erzeugt Titel aus einer Beschreibung oder aus Lyrics, zerlegt sie in Stems, holt Melodien als MIDI heraus, trainiert eigene Stil-Adapter (LoRA) und lässt dich alles in einem Timeline-Editor arrangieren und mischen, alles in einer Oberfläche.' },
       idea: { title: 'Aus einer Idee', text: 'Beschreibe einen Song oder ein Instrumental in ein bis zwei Sätzen und wähle eine Engine. Der Prompt-Assistent, ein lokales Qwen3.5-Modell, schreibt den Prompt im Format der Engine: Stil-Tags, Lyrics in Abschnitten, Tempo und Tonart. Bearbeite ihn, schicke ihn zur Erzeugung oder öffne ihn im vollständigen Formular der Engine. Das Modell des Assistenten und das Gerät, auf dem er schreibt, stellst du auf der Seite „Modelle“ ein.' },
       engines: { title: 'Engines und Umschalten', text: 'Drei Engines erzeugen Audio und können sich keine GPU teilen, deshalb läuft nur eine: ACE-Step 1.5, YuE2-3B und Stable Audio 3. Klick in der oberen Leiste auf eine Engine, um sie zu starten; die laufende beendet sich selbst. Der Punkt zeigt ihren Zustand, und der erste Start kann einige Minuten dauern, während das Modell in den GPU-Speicher geladen wird.' },
       ace: { title: 'ACE-Step: schnelle Erzeugung', text: 'Beschreibe die Musik in einfachen Worten (Einfach) oder gib Stil-Tags und Lyrics mit [Verse]- und [Chorus]-Markern an (Individuell), oder setze den Haken bei Instrumental. Hänge einen Referenztitel an, um ein Cover zu machen, einen Abschnitt neu zu malen, eine Stimme zu extrahieren oder zu ergänzen oder eine Komposition zu vervollständigen. Die Länge beträgt 10-300 s, mit 1, 2 oder 4 Varianten pro Lauf und erweiterten Einstellungen (BPM, Tonart, Seed, Schritte). Ein trainiertes LoRA lässt sich mit eigener Stärke zuschalten.' },
@@ -118,7 +118,7 @@ export default {
     local: 'Die Erzeugung läuft auf diesem Computer',
     localHint: 'Titel werden von lokal laufenden Modellen erzeugt, nicht von einem Cloud-Dienst.',
     licenses: 'Modelle und Lizenzen',
-    licensesIntro: 'Remiqora ist ein Orchestrator: Die Musik machen Modelle von Drittanbietern, die separat heruntergeladen werden. Jedes hat eine eigene Lizenz, und ein erzeugter Titel fällt unter die Lizenz des Modells, das ihn gemacht hat, nicht unter die von Remiqora.',
+    licensesIntro: 'L23 Music Studio ist ein Orchestrator: Die Musik machen Modelle von Drittanbietern, die separat heruntergeladen werden. Jedes hat eine eigene Lizenz, und ein erzeugter Titel fällt unter die Lizenz des Modells, das ihn gemacht hat, nicht unter die von L23 Music Studio.',
     remiqoraNote: 'Die App selbst (Oberfläche und Orchestrator). Sagt nichts über die Titel aus, die du erzeugst.',
     aceNote: 'Code und Gewichte stehen unter MIT. Prüfe vor der Veröffentlichung eines Titels die aktuellen Bedingungen des Modells.',
     yueNote: 'Die Gewichte stehen unter CC BY-NC 4.0 mit einer Erlaubnis für einzelne Urheber: Wer in eigenem Namen handelt, darf seine Songs veröffentlichen, verkaufen und monetarisieren, Kundenarbeit eingeschlossen; ein Unternehmen braucht eine Lizenz von den YuE2-Autoren. Die Gewichte selbst dürfen nicht verkauft werden. Mit dem optionalen Adapter erzeugte Instrumentals sind nur für nicht-kommerzielle Nutzung.',

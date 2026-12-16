@@ -28,7 +28,7 @@ export default {
     exportDawproject: 'DAWproject (Bitwig, Studio One, Cubase)',
     exportStretchFailed: 'Không thể co giãn thời gian cho một clip warp, nên việc xuất đã dừng. Hãy thử lại, hoặc tắt Warp cho clip đó.',
     exportedForDaw: 'Xong: mỗi rãnh đã được xuất thành một tệp riêng từ đầu dự án, kèm nhịp độ. Hãy mở nó trong DAW của bạn.',
-    dawReadme: 'Dự án “{name}” từ Remiqora.\n\nNhịp độ: {bpm} BPM, 4/4. Mọi stem đều bắt đầu từ 0:00 và có cùng độ dài: âm lượng rãnh, pan và hiệu ứng đã được áp vào, master giữ nguyên.\n\nReaper: mở tệp .RPP nằm cạnh tệp này.\nCác DAW khác: đặt nhịp độ là {bpm} và kéo các tệp WAV từ thư mục stem về đầu dự án.\n\nCác tệp:\n{files}\n',
+    dawReadme: 'Dự án “{name}” từ L23 Music Studio.\n\nNhịp độ: {bpm} BPM, 4/4. Mọi stem đều bắt đầu từ 0:00 và có cùng độ dài: âm lượng rãnh, pan và hiệu ứng đã được áp vào, master giữ nguyên.\n\nReaper: mở tệp .RPP nằm cạnh tệp này.\nCác DAW khác: đặt nhịp độ là {bpm} và kéo các tệp WAV từ thư mục stem về đầu dự án.\n\nCác tệp:\n{files}\n',
     sourceMissing: 'Thiếu tệp nguồn',
     confirmLeave: 'Dự án có thay đổi chưa lưu. Bạn có thật sự muốn rời khỏi trang?',
     play: 'Phát',

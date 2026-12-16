@@ -3,7 +3,7 @@ export default {
   notInstalled: {
     install: '설치({size})',
     installed: '설치되지 않음',
-    manual: '추가하려면 Remiqora 폴더에서 setup_models.ps1(Windows) 또는 setup_models.sh(Mac)를 실행하세요.',
+    manual: '추가하려면 L23 Music Studio 폴더에서 setup_models.ps1(Windows) 또는 setup_models.sh(Mac)를 실행하세요.',
     yue2: { title: 'YuE2가 설치되어 있지 않습니다', text: 'YuE2는 보컬이 있는 완성곡을 만들고, 멜로디를 바탕으로 곡을 구성하고(SheetSage2), 곡을 MIDI로 변환합니다. 설치할 때 제외되었습니다.', size: '약 8.5 GB' },
     demucs: { title: '스템 분리가 설치되어 있지 않습니다', text: 'Demucs는 곡을 보컬, 드럼, 베이스, 그 외로 분리합니다. 설치할 때 제외되었습니다.', size: '약 4.5 GB' },
     aceBase: { title: 'ACE-Step 베이스 모델이 필요합니다', text: '파트 추가는 베이스 모델만 할 수 있으며 turbo로는 안 됩니다. 편곡기의 다른 모드는 베이스 모델 없이도 동작합니다.', size: '약 4.8 GB' },

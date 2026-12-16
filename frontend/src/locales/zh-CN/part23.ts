@@ -140,7 +140,7 @@ export default {
         advice: "请选择另一个版本来续写。"
       },
       internal: {
-        title: "Remiqora 内部错误",
+        title: "L23 Music Studio 内部错误",
         advice: "请再试一次。如果再次出现，请在报告错误时附上“引擎的输出”下的文字。"
       },
       unknown: {
@@ -162,7 +162,7 @@ export default {
     guide: {
       nextTitle: "接下来做什么",
       glossaryTitle: "这里会遇到的词",
-      lead: "Remiqora 是一个完全在这台电脑上运行的 AI 音乐工作室。下面先讲如何制作第一首歌，再讲各个功能在哪里。",
+      lead: "L23 Music Studio 是一个完全在这台电脑上运行的 AI 音乐工作室。下面先讲如何制作第一首歌，再讲各个功能在哪里。",
       map: {
         ace: "根据描述或你自己的歌词，快速生成歌曲和纯音乐；配合“参考曲目”，还能翻唱、重绘某一段、添加或提取声部、续写。",
         idea: "最简单的入口，就在首页：一句话加“写歌词和风格”，本地语言模型会为引擎写好提示词。修改后即可生成曲目。"
@@ -232,7 +232,7 @@ export default {
         },
         {
           word: "MIDI",
-          text: "没有声音的音符数据，音乐软件都能读懂。Remiqora 可以把音轨或分轨转成 MIDI。"
+          text: "没有声音的音符数据，音乐软件都能读懂。L23 Music Studio 可以把音轨或分轨转成 MIDI。"
         },
         {
           word: "ABC",

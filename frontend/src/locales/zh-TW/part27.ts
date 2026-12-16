@@ -126,7 +126,7 @@ export default {
       "title": "ACE Music V1 Flash 尚未設定",
       "text": "ACE Music V1 Flash 可製作最長 10 分鐘的帶人聲歌曲。本機尚未安裝它。",
       "size": "約 13 GB",
-      "manual": "若要把它加入從原始碼安裝的版本，請在 Remiqora 資料夾中執行 setup_models.bat -AceMusic（Windows）、./setup_models.sh --ace-music（搭載 Apple silicon 的 Mac）或 ACE_MUSIC=1 ./setup_linux.sh（Linux）。",
+      "manual": "若要把它加入從原始碼安裝的版本，請在 L23 Music Studio 資料夾中執行 setup_models.bat -AceMusic（Windows）、./setup_models.sh --ace-music（搭載 Apple silicon 的 Mac）或 ACE_MUSIC=1 ./setup_linux.sh（Linux）。",
       "notOffered": "桌面應用程式只在 Windows 和搭載 Apple silicon 的 Mac 上安裝 ACE Music V1 Flash：此系統上無法使用。"
     }
   },

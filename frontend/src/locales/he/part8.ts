@@ -3,7 +3,7 @@ export default {
   notInstalled: {
     install: 'התקנה ({size})',
     installed: 'לא מותקן',
-    manual: 'כדי להוסיף אותו, יש להריץ את setup_models.ps1 (Windows) או את setup_models.sh (Mac) מתיקיית Remiqora.',
+    manual: 'כדי להוסיף אותו, יש להריץ את setup_models.ps1 (Windows) או את setup_models.sh (Mac) מתיקיית L23 Music Studio.',
     yue2: { title: 'YuE2 אינו מותקן', text: 'YuE2 כותב שירים שלמים עם שירה, יכול לבנות שיר סביב לחן (SheetSage2) ולהפוך שיר ל-MIDI. הוא הושמט בהתקנה.', size: 'כ-8.5 GB' },
     demucs: { title: 'הפרדת סטמים אינה מותקנת', text: 'Demucs מפצל שיר לשירה, תופים, בס ושאר הכלים. הוא הושמט בהתקנה.', size: 'כ-4.5 GB' },
     aceBase: { title: 'נדרש מודל הבסיס של ACE-Step', text: 'רק מודל הבסיס יכול להוסיף חלקים; turbo לא. שאר מצבי המעבד עובדים בלעדיו.', size: 'כ-4.8 GB' },

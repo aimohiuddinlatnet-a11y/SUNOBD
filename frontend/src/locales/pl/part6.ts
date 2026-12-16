@@ -28,7 +28,7 @@ export default {
     exportDawproject: 'DAWproject (Bitwig, Studio One, Cubase)',
     exportStretchFailed: 'Nie udało się rozciągnąć w czasie klipu z włączonym warpem, więc eksport zatrzymano. Spróbuj ponownie albo wyłącz Warp dla tego klipu.',
     exportedForDaw: 'Gotowe: każda ścieżka została wyeksportowana jako osobny plik od początku projektu, wraz z tempem. Otwórz projekt w swoim DAW.',
-    dawReadme: 'Projekt „{name}” z Remiqora.\n\nTempo: {bpm} BPM, 4/4. Wszystkie stemy zaczynają się od 0:00 i mają tę samą długość: głośność ścieżki, panorama i efekty są wyrenderowane, master pozostaje nietknięty.\n\nReaper: otwórz plik .RPP obok tego pliku.\nInne DAW: ustaw tempo {bpm} i przeciągnij pliki WAV z folderu stemów na początek projektu.\n\nPliki:\n{files}\n',
+    dawReadme: 'Projekt „{name}” z L23 Music Studio.\n\nTempo: {bpm} BPM, 4/4. Wszystkie stemy zaczynają się od 0:00 i mają tę samą długość: głośność ścieżki, panorama i efekty są wyrenderowane, master pozostaje nietknięty.\n\nReaper: otwórz plik .RPP obok tego pliku.\nInne DAW: ustaw tempo {bpm} i przeciągnij pliki WAV z folderu stemów na początek projektu.\n\nPliki:\n{files}\n',
     sourceMissing: 'Brak pliku źródłowego',
     confirmLeave: 'W projekcie są niezapisane zmiany. Czy na pewno opuścić stronę?',
     play: 'Odtwarzaj',

@@ -140,7 +140,7 @@ export default {
         advice: "Pilih varian lain untuk dilanjutkan."
       },
       internal: {
-        title: "Error di dalam Remiqora",
+        title: "Error di dalam L23 Music Studio",
         advice: "Coba lagi. Jika terulang, kirim teks di bawah “Yang ditulis engine” bersama laporan bug Anda."
       },
       unknown: {
@@ -162,7 +162,7 @@ export default {
     guide: {
       nextTitle: "Selanjutnya",
       glossaryTitle: "Istilah yang akan Anda temui di sini",
-      lead: "Remiqora adalah studio musik AI yang berjalan sepenuhnya di komputer ini. Berikut ini: pertama cara membuat lagu pertama Anda, lalu di mana letak semuanya.",
+      lead: "L23 Music Studio adalah studio musik AI yang berjalan sepenuhnya di komputer ini. Berikut ini: pertama cara membuat lagu pertama Anda, lalu di mana letak semuanya.",
       map: {
         ace: "Lagu dan instrumental cepat dari deskripsi atau lirik Anda sendiri; dengan Lagu referensi juga bisa cover, repaint satu bagian, menambah atau mengekstrak sebuah part, dan menyelesaikan komposisi.",
         idea: "Cara termudah untuk masuk, langsung di beranda: satu frasa lalu Tulis lirik dan gayanya, dan model bahasa lokal menulis prompt untuk engine. Edit lalu buat lagunya."
@@ -232,7 +232,7 @@ export default {
         },
         {
           word: "MIDI",
-          text: "not tanpa suara yang dipahami program musik. Remiqora mengubah trek atau stem menjadi MIDI."
+          text: "not tanpa suara yang dipahami program musik. L23 Music Studio mengubah trek atau stem menjadi MIDI."
         },
         {
           word: "ABC",

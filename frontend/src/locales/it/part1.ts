@@ -36,7 +36,7 @@ export default {
     help: 'Come funziona',
     helpTitle: 'Che cos’è e come funziona',
     guide: {
-      lead: 'Remiqora è uno studio musicale con IA che funziona interamente su questo computer. Genera un brano, dividilo in stem, ricostruiscilo con l’arrangiatore IA, mixalo nell’editor e portalo nella tua DAW.',
+      lead: 'L23 Music Studio è uno studio musicale con IA che funziona interamente su questo computer. Genera un brano, dividilo in stem, ricostruiscilo con l’arrangiatore IA, mixalo nell’editor e portalo nella tua DAW.',
       mapTitle: 'Le sezioni nell’intestazione',
       goTo: 'Vai',
       editorGuide: 'La guida dell’editor',
@@ -90,7 +90,7 @@ export default {
       ],
     },
     helpSections: {
-      what: { title: 'Che cos’è Remiqora', text: 'Uno studio locale per fare musica con l’IA. Genera brani da una descrizione o da un testo, li divide in stem, estrae le melodie come MIDI, allena i tuoi adattatori di stile (LoRA) e ti permette di arrangiare e mixare tutto in un editor a timeline, il tutto in un’unica interfaccia.' },
+      what: { title: 'Che cos’è L23 Music Studio', text: 'Uno studio locale per fare musica con l’IA. Genera brani da una descrizione o da un testo, li divide in stem, estrae le melodie come MIDI, allena i tuoi adattatori di stile (LoRA) e ti permette di arrangiare e mixare tutto in un editor a timeline, il tutto in un’unica interfaccia.' },
       idea: { title: 'Da un’idea', text: 'Descrivi un brano o uno strumentale in una frase o due e scegli un motore. L’assistente per i prompt, un modello Qwen3.5 locale, scrive il prompt nel formato del motore: tag di stile, testo in sezioni, tempo e tonalità. Modificalo, invialo alla generazione o aprilo nel modulo completo del motore. Il modello dell’assistente e il dispositivo su cui scrive si impostano nella pagina Modelli.' },
       engines: { title: 'Motori e cambio', text: 'Tre motori generano audio e non possono condividere una sola GPU, quindi ne gira uno alla volta: ACE-Step 1.5, YuE2-3B e Stable Audio 3. Fai clic su un motore nella barra in alto per avviarlo; quello in esecuzione si ferma da solo. Il puntino mostra il suo stato e il primo avvio può richiedere qualche minuto mentre il modello si carica nella memoria della GPU.' },
       ace: { title: 'ACE-Step: generazione veloce', text: 'Descrivi la musica a parole (Semplice) oppure indica tag di stile e testo con marcatori [Verse] / [Chorus] (Personalizzata), o spunta Strumentale. Allega un brano di riferimento per fare una cover, ridipingere una sezione, estrarre o aggiungere una parte, o completare una composizione. La durata va da 10 a 300 s, con 1, 2 o 4 varianti per esecuzione e impostazioni avanzate (BPM, tonalità, seed, passi). Un LoRA allenato si può attivare con una sua intensità.' },
@@ -118,7 +118,7 @@ export default {
     local: 'La generazione avviene su questo computer',
     localHint: 'I brani sono generati da modelli eseguiti in locale, non da un servizio cloud.',
     licenses: 'Modelli e licenze',
-    licensesIntro: 'Remiqora è un orchestratore: la musica è creata da modelli di terze parti che si scaricano separatamente. Ognuno ha la propria licenza e un brano generato ricade sotto la licenza del modello che l’ha creato, non di Remiqora.',
+    licensesIntro: 'L23 Music Studio è un orchestratore: la musica è creata da modelli di terze parti che si scaricano separatamente. Ognuno ha la propria licenza e un brano generato ricade sotto la licenza del modello che l’ha creato, non di L23 Music Studio.',
     remiqoraNote: 'L’app in sé (interfaccia e orchestratore). Non dice nulla sui brani che generi.',
     aceNote: 'Codice e pesi sono MIT. Controlla i termini attuali del modello prima di pubblicare un brano.',
     yueNote: 'I pesi sono sotto CC BY-NC 4.0 con un permesso per i singoli autori: chi agisce a proprio nome può pubblicare, vendere e monetizzare i propri brani, lavori per clienti inclusi; un’azienda ha bisogno di una licenza dagli autori di YuE2. I pesi in sé non si possono vendere. Gli strumentali creati con l’adattatore opzionale sono solo per uso non commerciale.',

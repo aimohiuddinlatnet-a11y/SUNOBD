@@ -126,7 +126,7 @@ export default {
       "title": "ACE Music V1 Flash kurulu değil",
       "text": "ACE Music V1 Flash, 10 dakikaya kadar vokalli şarkılar yapar. Bu bilgisayarda kurulu değil.",
       "size": "yaklaşık 13 GB",
-      "manual": "Kaynaktan kurulumuna eklemek için Remiqora klasöründe setup_models.bat -AceMusic (Windows), ./setup_models.sh --ace-music (Apple silicon'lu Mac) veya ACE_MUSIC=1 ./setup_linux.sh (Linux) komutunu çalıştırın.",
+      "manual": "Kaynaktan kurulumuna eklemek için L23 Music Studio klasöründe setup_models.bat -AceMusic (Windows), ./setup_models.sh --ace-music (Apple silicon'lu Mac) veya ACE_MUSIC=1 ./setup_linux.sh (Linux) komutunu çalıştırın.",
       "notOffered": "Masaüstü uygulaması ACE Music V1 Flash'ı yalnızca Windows'a ve Apple silicon'lu Mac'lere kurar: bu sistemde kullanılamaz."
     }
   },

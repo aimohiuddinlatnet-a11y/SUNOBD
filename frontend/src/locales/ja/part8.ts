@@ -3,7 +3,7 @@ export default {
   notInstalled: {
     install: 'インストール（{size}）',
     installed: '未インストール',
-    manual: '追加するには、Remiqora フォルダーから setup_models.ps1（Windows）または setup_models.sh（Mac）を実行してください。',
+    manual: '追加するには、L23 Music Studio フォルダーから setup_models.ps1（Windows）または setup_models.sh（Mac）を実行してください。',
     yue2: { title: 'YuE2 はインストールされていません', text: 'YuE2 はボーカル入りの完全な曲を作り、メロディー（SheetSage2）を軸に曲を組み立てられ、曲を MIDI に変換します。インストール時に省略されました。', size: '約8.5 GB' },
     demucs: { title: 'ステム分離はインストールされていません', text: 'Demucs は曲をボーカル、ドラム、ベース、その他に分離します。インストール時に省略されました。', size: '約4.5 GB' },
     aceBase: { title: 'ACE-Step のベースモデルが必要です', text: 'パートを追加できるのはベースモデルだけで、turbo ではできません。アレンジャーのほかのモードはベースモデルなしで動作します。', size: '約4.8 GB' },

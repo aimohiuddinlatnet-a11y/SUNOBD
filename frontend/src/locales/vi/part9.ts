@@ -227,7 +227,7 @@ export default {
       yue2: 'YuE2 (và chuyển âm sang MIDI)',
       stable_audio: 'Stable Audio 3',
       demucs: 'Demucs (stem)',
-      backend: 'Máy chủ Remiqora',
+      backend: 'Máy chủ L23 Music Studio',
       other: 'Các chương trình khác (trình duyệt, Windows)',
     },
     load: 'Tải GPU {n}%',

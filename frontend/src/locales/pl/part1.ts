@@ -36,7 +36,7 @@ export default {
     help: 'Jak to działa',
     helpTitle: 'Czym to jest i jak działa',
     guide: {
-      lead: 'Remiqora to studio muzyczne AI, które działa w całości na tym komputerze. Wygeneruj utwór, rozdziel go na stemy, zbuduj go od nowa z pomocą aranżera AI, zmiksuj w edytorze i przenieś do własnego DAW.',
+      lead: 'L23 Music Studio to studio muzyczne AI, które działa w całości na tym komputerze. Wygeneruj utwór, rozdziel go na stemy, zbuduj go od nowa z pomocą aranżera AI, zmiksuj w edytorze i przenieś do własnego DAW.',
       mapTitle: 'Sekcje w nagłówku',
       goTo: 'Przejdź',
       editorGuide: 'Przewodnik po edytorze',
@@ -90,7 +90,7 @@ export default {
       ],
     },
     helpSections: {
-      what: { title: 'Czym jest Remiqora', text: 'Lokalne studio do tworzenia muzyki z AI. Generuje utwory na podstawie opisu lub tekstu, rozdziela je na stemy, wyciąga melodie jako MIDI, trenuje własne adaptery stylu (LoRA) i pozwala aranżować oraz miksować wszystko w edytorze z osią czasu, a wszystko to w jednym interfejsie.' },
+      what: { title: 'Czym jest L23 Music Studio', text: 'Lokalne studio do tworzenia muzyki z AI. Generuje utwory na podstawie opisu lub tekstu, rozdziela je na stemy, wyciąga melodie jako MIDI, trenuje własne adaptery stylu (LoRA) i pozwala aranżować oraz miksować wszystko w edytorze z osią czasu, a wszystko to w jednym interfejsie.' },
       idea: { title: 'Z pomysłu', text: 'Opisz utwór lub podkład w zdaniu lub dwóch i wybierz silnik. Asystent promptów, lokalny model Qwen3.5, pisze prompt w formacie silnika: tagi stylu, tekst podzielony na sekcje, tempo i tonację. Edytuj go, wyślij do generowania albo otwórz w pełnym formularzu silnika. Model asystenta i urządzenie, na którym pisze, ustawia się na stronie Modele.' },
       engines: { title: 'Silniki i przełączanie', text: 'Dźwięk generują trzy silniki i nie mogą one dzielić jednego GPU, więc działa tylko jeden naraz: ACE-Step 1.5, YuE2-3B i Stable Audio 3. Kliknij silnik na górnym pasku, aby go uruchomić; działający silnik zatrzyma się sam. Kropka pokazuje jego stan, a pierwsze uruchomienie może potrwać kilka minut, gdy model wczytuje się do pamięci GPU.' },
       ace: { title: 'ACE-Step: szybkie generowanie', text: 'Opisz muzykę zwykłymi słowami (Prosty) albo podaj tagi stylu i tekst ze znacznikami [Verse] / [Chorus] (Własny), albo zaznacz Podkład. Dołącz utwór referencyjny, aby zrobić cover, przemalować fragment, wyodrębnić lub dodać partię albo dokończyć kompozycję. Długość to 10-300 s, z 1, 2 lub 4 wariantami na uruchomienie i ustawieniami zaawansowanymi (BPM, tonacja, seed, kroki). Wytrenowaną LoRA można włączyć z osobną siłą.' },
@@ -118,7 +118,7 @@ export default {
     local: 'Generowanie odbywa się na tym komputerze',
     localHint: 'Utwory generują modele działające lokalnie, a nie usługa w chmurze.',
     licenses: 'Modele i licencje',
-    licensesIntro: 'Remiqora jest orkiestratorem: muzykę tworzą zewnętrzne modele pobierane osobno. Każdy z nich ma własną licencję, a wygenerowany utwór podlega licencji modelu, który go stworzył, a nie licencji Remiqora.',
+    licensesIntro: 'L23 Music Studio jest orkiestratorem: muzykę tworzą zewnętrzne modele pobierane osobno. Każdy z nich ma własną licencję, a wygenerowany utwór podlega licencji modelu, który go stworzył, a nie licencji L23 Music Studio.',
     remiqoraNote: 'Sama aplikacja (interfejs i orkiestrator). Nie mówi nic o generowanych utworach.',
     aceNote: 'Kod i wagi są na licencji MIT. Przed publikacją utworu sprawdź aktualne warunki modelu.',
     yueNote: 'Wagi są na licencji CC BY-NC 4.0 z zezwoleniem dla indywidualnych twórców: osoby działające we własnym imieniu mogą publikować, sprzedawać i monetyzować swoje piosenki, także prace dla klientów; firma potrzebuje licencji od autorów YuE2. Samych wag nie wolno sprzedawać. Podkłady instrumentalne wykonane z opcjonalnym adapterem są tylko do użytku niekomercyjnego.',

@@ -36,7 +36,7 @@ export default {
     help: 'Comment ça marche',
     helpTitle: 'Ce que c’est et comment ça marche',
     guide: {
-      lead: 'Remiqora est un studio de musique IA qui fonctionne entièrement sur cet ordinateur. Générez un morceau, séparez-le en stems, reconstruisez-le avec l’arrangeur IA, mixez-le dans l’éditeur et emportez-le dans votre propre DAW.',
+      lead: 'L23 Music Studio est un studio de musique IA qui fonctionne entièrement sur cet ordinateur. Générez un morceau, séparez-le en stems, reconstruisez-le avec l’arrangeur IA, mixez-le dans l’éditeur et emportez-le dans votre propre DAW.',
       mapTitle: 'Les sections de l’en-tête',
       goTo: 'Y aller',
       editorGuide: 'Le guide de l’éditeur',
@@ -90,7 +90,7 @@ export default {
       ],
     },
     helpSections: {
-      what: { title: 'Ce qu’est Remiqora', text: 'Un studio local pour faire de la musique avec l’IA. Il génère des morceaux à partir d’une description ou de paroles, les sépare en stems, extrait des mélodies en MIDI, entraîne vos propres adaptateurs de style (LoRA) et vous permet d’arranger et de mixer le tout dans un éditeur à timeline, dans une seule interface.' },
+      what: { title: 'Ce qu’est L23 Music Studio', text: 'Un studio local pour faire de la musique avec l’IA. Il génère des morceaux à partir d’une description ou de paroles, les sépare en stems, extrait des mélodies en MIDI, entraîne vos propres adaptateurs de style (LoRA) et vous permet d’arranger et de mixer le tout dans un éditeur à timeline, dans une seule interface.' },
       idea: { title: 'À partir d’une idée', text: 'Décrivez un morceau ou un instrumental en une ou deux phrases et choisissez un moteur. L’assistant de prompt, un modèle Qwen3.5 local, écrit le prompt au format du moteur : tags de style, paroles par sections, tempo et tonalité. Modifiez-le, envoyez-le à la génération ou ouvrez-le dans le formulaire complet du moteur. Le modèle de l’assistant et l’appareil sur lequel il écrit se règlent sur la page Modèles.' },
       engines: { title: 'Moteurs et changement de moteur', text: 'Trois moteurs génèrent de l’audio et ils ne peuvent pas partager un même GPU, donc un seul tourne à la fois : ACE-Step 1.5, YuE2-3B et Stable Audio 3. Cliquez sur un moteur dans la barre du haut pour le démarrer ; celui qui tournait s’arrête de lui-même. Le voyant indique son état, et le premier démarrage peut prendre quelques minutes, le temps que le modèle se charge dans la mémoire du GPU.' },
       ace: { title: 'ACE-Step : génération rapide', text: 'Décrivez la musique avec des mots simples (Simple) ou donnez des tags de style et des paroles avec des repères [Verse] / [Chorus] (Personnalisé), ou cochez Instrumental. Joignez un morceau de référence pour faire une reprise, repeindre une section, extraire ou ajouter une partie, ou terminer une composition. La durée va de 10 à 300 s, avec 1, 2 ou 4 variantes par lancement et des réglages avancés (BPM, tonalité, seed, étapes). Un LoRA entraîné peut être activé avec sa propre intensité.' },
@@ -118,7 +118,7 @@ export default {
     local: 'La génération s’exécute sur cet ordinateur',
     localHint: 'Les morceaux sont générés par des modèles exécutés localement, pas par un service cloud.',
     licenses: 'Modèles et licences',
-    licensesIntro: 'Remiqora est un orchestrateur : la musique est créée par des modèles tiers téléchargés séparément. Chacun a sa propre licence, et un morceau généré relève de la licence du modèle qui l’a créé, pas de celle de Remiqora.',
+    licensesIntro: 'L23 Music Studio est un orchestrateur : la musique est créée par des modèles tiers téléchargés séparément. Chacun a sa propre licence, et un morceau généré relève de la licence du modèle qui l’a créé, pas de celle de L23 Music Studio.',
     remiqoraNote: 'L’application elle-même (interface et orchestrateur). Ne dit rien sur les morceaux que vous générez.',
     aceNote: 'Le code et les poids sont sous licence MIT. Vérifiez les conditions en vigueur du modèle avant de publier un morceau.',
     yueNote: 'Les poids sont sous CC BY-NC 4.0 avec une autorisation pour les auteurs individuels : celui qui agit en son nom propre peut publier, vendre et monétiser ses morceaux, travail pour des clients compris ; une entreprise a besoin d’une licence auprès des auteurs de YuE2. Les poids eux-mêmes ne peuvent pas être vendus. Les instrumentaux réalisés avec l’adaptateur facultatif sont réservés à un usage non commercial.',

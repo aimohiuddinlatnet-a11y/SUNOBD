@@ -3,7 +3,7 @@ export default {
   notInstalled: {
     install: 'Орнату ({size})',
     installed: 'орнатылмаған',
-    manual: 'Қосу үшін Remiqora қалтасынан setup_models.ps1 (Windows) немесе setup_models.sh (Mac) іске қосыңыз.',
+    manual: 'Қосу үшін L23 Music Studio қалтасынан setup_models.ps1 (Windows) немесе setup_models.sh (Mac) іске қосыңыз.',
     yue2: { title: 'YuE2 орнатылмаған', text: 'YuE2 вокалы бар толық әндер жазады, әнді әуен негізінде құра алады (SheetSage2) және тректі MIDI-ге айналдырады. Ол орнату кезінде өткізіліп кеткен.', size: 'шамамен 8.5 ГБ' },
     demucs: { title: 'Стемдерге бөлу орнатылмаған', text: 'Demucs тректі вокалға, барабандарға, басқа және қалғанына бөледі. Ол орнату кезінде өткізіліп кеткен.', size: 'шамамен 4.5 ГБ' },
     aceBase: { title: 'ACE-Step base моделі қажет', text: 'Партияларды тек base моделі қоса алады; turbo қоса алмайды. Аранжировщиктің басқа режимдері онсыз да жұмыс істейді.', size: 'шамамен 4.8 ГБ' },

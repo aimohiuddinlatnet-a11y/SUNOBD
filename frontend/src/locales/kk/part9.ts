@@ -227,7 +227,7 @@ export default {
       yue2: 'YuE2 (және MIDI транскрипциясы)',
       stable_audio: 'Stable Audio 3',
       demucs: 'Demucs (стемдер)',
-      backend: 'Remiqora сервері',
+      backend: 'L23 Music Studio сервері',
       other: 'Басқа бағдарламалар (браузер, Windows)',
     },
     load: 'GPU жүктемесі {n}%',

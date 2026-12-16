@@ -126,7 +126,7 @@ export default {
       "title": "ACE Music V1 Flash가 설정되지 않았습니다",
       "text": "ACE Music V1 Flash는 최대 10분 길이의 보컬이 있는 노래를 만듭니다. 이 컴퓨터에는 설치되어 있지 않습니다.",
       "size": "약 13 GB",
-      "manual": "소스 설치에 추가하려면 Remiqora 폴더에서 setup_models.bat -AceMusic(Windows), ./setup_models.sh --ace-music(Apple silicon이 탑재된 Mac) 또는 ACE_MUSIC=1 ./setup_linux.sh(Linux)를 실행하세요.",
+      "manual": "소스 설치에 추가하려면 L23 Music Studio 폴더에서 setup_models.bat -AceMusic(Windows), ./setup_models.sh --ace-music(Apple silicon이 탑재된 Mac) 또는 ACE_MUSIC=1 ./setup_linux.sh(Linux)를 실행하세요.",
       "notOffered": "데스크톱 앱은 ACE Music V1 Flash를 Windows와 Apple silicon이 탑재된 Mac에만 설치합니다. 이 시스템에서는 사용할 수 없습니다."
     }
   },

@@ -28,7 +28,7 @@ export default {
     exportDawproject: 'DAWproject (Bitwig, Studio One, Cubase)',
     exportStretchFailed: 'Sebuah klip yang di-warp tidak bisa diregangkan waktunya, sehingga ekspor dihentikan. Coba lagi, atau matikan Warp untuk klip itu.',
     exportedForDaw: 'Selesai: setiap trek diekspor sebagai berkas sendiri dari awal proyek, dengan tempo. Buka di DAW Anda.',
-    dawReadme: 'Proyek "{name}" dari Remiqora.\n\nTempo: {bpm} BPM, 4/4. Semua stem dimulai pada 0:00 dan berdurasi sama: volume trek, pan, dan efek sudah dicetak, master tidak disentuh.\n\nReaper: buka berkas .RPP di samping berkas ini.\nDAW lain: atur tempo ke {bpm} dan seret berkas WAV dari folder stem ke awal proyek.\n\nBerkas:\n{files}\n',
+    dawReadme: 'Proyek "{name}" dari L23 Music Studio.\n\nTempo: {bpm} BPM, 4/4. Semua stem dimulai pada 0:00 dan berdurasi sama: volume trek, pan, dan efek sudah dicetak, master tidak disentuh.\n\nReaper: buka berkas .RPP di samping berkas ini.\nDAW lain: atur tempo ke {bpm} dan seret berkas WAV dari folder stem ke awal proyek.\n\nBerkas:\n{files}\n',
     sourceMissing: 'Berkas sumber hilang',
     confirmLeave: 'Ada perubahan yang belum disimpan di proyek. Yakin ingin meninggalkan halaman?',
     play: 'Putar',

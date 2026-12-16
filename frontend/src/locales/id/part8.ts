@@ -3,7 +3,7 @@ export default {
   notInstalled: {
     install: 'Pasang ({size})',
     installed: 'belum terpasang',
-    manual: 'Untuk menambahkannya, jalankan setup_models.ps1 (Windows) atau setup_models.sh (Mac) dari folder Remiqora.',
+    manual: 'Untuk menambahkannya, jalankan setup_models.ps1 (Windows) atau setup_models.sh (Mac) dari folder L23 Music Studio.',
     yue2: { title: 'YuE2 belum terpasang', text: 'YuE2 menulis lagu utuh dengan vokal, bisa menyusun lagu di sekitar sebuah melodi (SheetSage2), dan mengubah lagu menjadi MIDI. Ia dilewati saat pemasangan.', size: 'sekitar 8,5 GB' },
     demucs: { title: 'Pemisahan stem belum terpasang', text: 'Demucs memisahkan lagu menjadi vokal, drum, bass, dan lainnya. Ia dilewati saat pemasangan.', size: 'sekitar 4,5 GB' },
     aceBase: { title: 'Model dasar ACE-Step diperlukan', text: 'Hanya model dasar yang bisa menambah bagian; turbo tidak bisa. Mode arranger lainnya berfungsi tanpanya.', size: 'sekitar 4,8 GB' },

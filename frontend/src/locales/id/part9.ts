@@ -227,7 +227,7 @@ export default {
       yue2: 'YuE2 (dan transkripsi MIDI)',
       stable_audio: 'Stable Audio 3',
       demucs: 'Demucs (stem)',
-      backend: 'Server Remiqora',
+      backend: 'Server L23 Music Studio',
       other: 'Program lain (browser, Windows)',
     },
     load: 'Beban GPU {n}%',

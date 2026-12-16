@@ -36,7 +36,7 @@ export default {
     help: 'Cómo funciona',
     helpTitle: 'Qué es esto y cómo funciona',
     guide: {
-      lead: 'Remiqora es un estudio de música con IA que funciona por completo en este equipo. Genera una canción, sepárala en stems, reconstrúyela con el arreglista de IA, mézclala en el editor y llévala a tu propia DAW.',
+      lead: 'L23 Music Studio es un estudio de música con IA que funciona por completo en este equipo. Genera una canción, sepárala en stems, reconstrúyela con el arreglista de IA, mézclala en el editor y llévala a tu propia DAW.',
       mapTitle: 'Las secciones de la cabecera',
       goTo: 'Ir allí',
       editorGuide: 'La guía del editor',
@@ -90,7 +90,7 @@ export default {
       ],
     },
     helpSections: {
-      what: { title: 'Qué es Remiqora', text: 'Un estudio local para hacer música con IA. Genera temas a partir de una descripción o de una letra, los separa en stems, extrae melodías como MIDI, entrena tus propios adaptadores de estilo (LoRA) y te permite arreglar y mezclar todo en un editor de línea de tiempo, todo en una sola interfaz.' },
+      what: { title: 'Qué es L23 Music Studio', text: 'Un estudio local para hacer música con IA. Genera temas a partir de una descripción o de una letra, los separa en stems, extrae melodías como MIDI, entrena tus propios adaptadores de estilo (LoRA) y te permite arreglar y mezclar todo en un editor de línea de tiempo, todo en una sola interfaz.' },
       idea: { title: 'A partir de una idea', text: 'Describe una canción o un instrumental en una o dos frases y elige un motor. El asistente de prompts, un modelo local Qwen3.5, escribe el prompt en el formato del motor: etiquetas de estilo, letra por secciones, tempo y tonalidad. Edítalo, envíalo a generación o ábrelo en el formulario completo del motor. El modelo del asistente y el dispositivo en el que escribe se configuran en la página Modelos.' },
       engines: { title: 'Motores y cambio entre ellos', text: 'Tres motores generan audio y no pueden compartir una GPU, así que solo funciona uno a la vez: ACE-Step 1.5, YuE2-3B y Stable Audio 3. Haz clic en un motor de la barra superior para iniciarlo; el que estaba en ejecución se detiene solo. El punto muestra su estado, y el primer inicio puede tardar unos minutos mientras el modelo se carga en la memoria de la GPU.' },
       ace: { title: 'ACE-Step: generación rápida', text: 'Describe la música con palabras sencillas (Simple) o da etiquetas de estilo y una letra con marcadores [Verse] / [Chorus] (Personalizado), o marca Instrumental. Adjunta un tema de referencia para hacer un cover, repintar una sección, extraer o añadir una parte, o terminar una composición. La duración es de 10-300 s, con 1, 2 o 4 variantes por ejecución y ajustes avanzados (BPM, tonalidad, seed, pasos). Un LoRA entrenado se puede activar con su propia intensidad.' },
@@ -118,7 +118,7 @@ export default {
     local: 'La generación se ejecuta en este equipo',
     localHint: 'Los temas los generan modelos que se ejecutan localmente, no un servicio en la nube.',
     licenses: 'Modelos y licencias',
-    licensesIntro: 'Remiqora es un orquestador: la música la crean modelos de terceros que se descargan por separado. Cada uno tiene su propia licencia, y un tema generado queda bajo la licencia del modelo que lo creó, no la de Remiqora.',
+    licensesIntro: 'L23 Music Studio es un orquestador: la música la crean modelos de terceros que se descargan por separado. Cada uno tiene su propia licencia, y un tema generado queda bajo la licencia del modelo que lo creó, no la de L23 Music Studio.',
     remiqoraNote: 'La aplicación en sí (interfaz y orquestador). No dice nada sobre los temas que generes.',
     aceNote: 'El código y los pesos son MIT. Consulta las condiciones vigentes del modelo antes de publicar un tema.',
     yueNote: 'Los pesos están bajo CC BY-NC 4.0 con un permiso para autores individuales: quien actúa por cuenta propia puede publicar, vender y monetizar sus canciones, incluido el trabajo para clientes; una empresa necesita una licencia de los autores de YuE2. Los pesos en sí no se pueden vender. Los instrumentales hechos con el adaptador opcional son solo para uso no comercial.',

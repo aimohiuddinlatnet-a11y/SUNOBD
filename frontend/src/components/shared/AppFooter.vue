@@ -1,17 +1,19 @@
 <script setup lang="ts">
 // The footer: who made it, the app's promise (generation runs on this computer) and the licenses,
 // which the user otherwise never sees - the YuE2-3B weights have their own terms, and the license of a
-// generated track is the model's, not Remiqora's.
+// generated track is the model's, not L23 Music Studio's (the upstream app, Remiqora, is named in the list below).
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSettingsStore } from '../../stores/settings'
 import HelpModal from './HelpModal.vue'
+import AboutDialog from './AboutDialog.vue'
 import { PAGE_EDGES } from '../../composables/pageEdges'
 
 const { t } = useI18n()
 const year = new Date().getFullYear()
 const settings = useSettingsStore()
 const open = ref(false)
+const aboutOpen = ref(false)
 
 interface LicenseRow {
   name: string
@@ -57,7 +59,7 @@ const rows: LicenseRow[] = [
             <path d="M7 19V5h5.5a3.75 3.75 0 0 1 0 7.5H7M12.5 12.5 17 19" />
           </svg>
         </span>
-        <span><span class="font-medium text-text">Remiqora</span> · © {{ year }} {{ t('footer.author') }}</span>
+        <span><span class="font-medium text-text">L23 Music Studio</span> · © {{ year }} {{ t('footer.author') }}; {{ t('footer.additions') }}</span>
       </div>
 
       <div class="min-w-0 sm:me-auto">
@@ -74,7 +76,10 @@ const rows: LicenseRow[] = [
       </button>
       <!-- it opens a dialog, it goes nowhere: a button, not a link to "#" -->
       <button type="button" class="shrink-0 py-1.5 text-accent1-text hover:underline" aria-haspopup="dialog" @click="open = true">{{ t('footer.licenses') }}</button>
+      <button type="button" class="shrink-0 py-1.5 text-accent1-text hover:underline" aria-haspopup="dialog" @click="aboutOpen = true">{{ t('footer.about') }}</button>
     </div>
+
+    <AboutDialog :open="aboutOpen" @close="aboutOpen = false" @notices="aboutOpen = false; open = true" />
 
     <HelpModal :open="open" :title="t('footer.licenses')" @close="open = false">
       <p>{{ t('footer.licensesIntro') }}</p>

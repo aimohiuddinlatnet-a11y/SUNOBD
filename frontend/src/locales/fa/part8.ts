@@ -3,7 +3,7 @@ export default {
   notInstalled: {
     install: 'نصب ({size})',
     installed: 'نصب نشده',
-    manual: 'برای افزودن آن، setup_models.ps1 (Windows) یا setup_models.sh (Mac) را از پوشه Remiqora اجرا کنید.',
+    manual: 'برای افزودن آن، setup_models.ps1 (Windows) یا setup_models.sh (Mac) را از پوشه L23 Music Studio اجرا کنید.',
     yue2: { title: 'YuE2 نصب نیست', text: 'YuE2 آهنگ‌های کامل با وکال می‌نویسد، می‌تواند آهنگی را حول یک ملودی بسازد (SheetSage2) و آهنگ را به MIDI تبدیل می‌کند. هنگام نصب کنار گذاشته شد.', size: 'حدود 8.5 GB' },
     demucs: { title: 'جداسازی استم نصب نیست', text: 'Demucs آهنگ را به وکال، درامز، بیس و سایر جدا می‌کند. هنگام نصب کنار گذاشته شد.', size: 'حدود 4.5 GB' },
     aceBase: { title: 'مدل پایه ACE-Step لازم است', text: 'فقط مدل پایه می‌تواند پارت اضافه کند؛ turbo نمی‌تواند. حالت‌های دیگر تنظیم‌کننده بدون آن کار می‌کنند.', size: 'حدود 4.8 GB' },

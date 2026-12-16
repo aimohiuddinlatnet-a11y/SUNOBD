@@ -126,7 +126,7 @@ export default {
       "title": "ACE Music V1 Flash לא הוגדר",
       "text": "ACE Music V1 Flash יוצר שירים עם שירה עד 10 דקות. הוא לא מותקן במחשב הזה.",
       "size": "כ-13 GB",
-      "manual": "כדי להוסיף אותו להתקנה מקוד המקור, הריצו את setup_models.bat -AceMusic (Windows), ‎./setup_models.sh --ace-music (‏Mac עם Apple silicon) או ACE_MUSIC=1 ./setup_linux.sh (Linux) מתיקיית Remiqora.",
+      "manual": "כדי להוסיף אותו להתקנה מקוד המקור, הריצו את setup_models.bat -AceMusic (Windows), ‎./setup_models.sh --ace-music (‏Mac עם Apple silicon) או ACE_MUSIC=1 ./setup_linux.sh (Linux) מתיקיית L23 Music Studio.",
       "notOffered": "אפליקציית שולחן העבודה מתקינה את ACE Music V1 Flash רק ב-Windows וב-Mac עם Apple silicon: במערכת הזו הוא אינו זמין."
     }
   },

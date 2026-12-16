@@ -28,7 +28,7 @@ export default {
     exportDawproject: 'DAWproject (Bitwig, Studio One, Cubase)',
     exportStretchFailed: 'Ein gewarpter Clip konnte nicht zeitgedehnt werden, der Export wurde daher abgebrochen. Versuche es erneut oder schalte Warp für diesen Clip aus.',
     exportedForDaw: 'Fertig: Jede Spur wurde als eigene Datei ab dem Projektanfang exportiert, mit dem Tempo. Öffne sie in deiner DAW.',
-    dawReadme: 'Projekt „{name}“ aus Remiqora.\n\nTempo: {bpm} BPM, 4/4. Alle Stems beginnen bei 0:00 und haben dieselbe Länge: Spurlautstärke, Panorama und Effekte sind eingerechnet, der Master ist unberührt.\n\nReaper: Öffne die .RPP neben dieser Datei.\nAndere DAWs: Stelle das Tempo auf {bpm} und ziehe die WAV-Dateien aus dem Stems-Ordner an den Projektanfang.\n\nDateien:\n{files}\n',
+    dawReadme: 'Projekt „{name}“ aus L23 Music Studio.\n\nTempo: {bpm} BPM, 4/4. Alle Stems beginnen bei 0:00 und haben dieselbe Länge: Spurlautstärke, Panorama und Effekte sind eingerechnet, der Master ist unberührt.\n\nReaper: Öffne die .RPP neben dieser Datei.\nAndere DAWs: Stelle das Tempo auf {bpm} und ziehe die WAV-Dateien aus dem Stems-Ordner an den Projektanfang.\n\nDateien:\n{files}\n',
     sourceMissing: 'Quelldatei fehlt',
     confirmLeave: 'Das Projekt enthält ungespeicherte Änderungen. Willst du die Seite wirklich verlassen?',
     play: 'Wiedergabe',

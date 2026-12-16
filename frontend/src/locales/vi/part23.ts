@@ -140,7 +140,7 @@ export default {
         advice: "Hãy chọn một bản khác để nối tiếp."
       },
       internal: {
-        title: "Lỗi bên trong Remiqora",
+        title: "Lỗi bên trong L23 Music Studio",
         advice: "Hãy thử lại. Nếu lỗi lặp lại, hãy gửi văn bản dưới mục “Engine đã báo gì” kèm báo cáo lỗi của bạn."
       },
       unknown: {
@@ -162,7 +162,7 @@ export default {
     guide: {
       nextTitle: "Tiếp theo",
       glossaryTitle: "Những từ bạn sẽ gặp ở đây",
-      lead: "Remiqora là studio âm nhạc AI chạy hoàn toàn trên máy tính này. Bên dưới: trước hết là cách làm bài hát đầu tiên, rồi đến vị trí của mọi thứ.",
+      lead: "L23 Music Studio là studio âm nhạc AI chạy hoàn toàn trên máy tính này. Bên dưới: trước hết là cách làm bài hát đầu tiên, rồi đến vị trí của mọi thứ.",
       map: {
         ace: "Bài hát và nhạc không lời nhanh từ một mô tả hoặc lời của bạn; với Bản nhạc tham chiếu còn có cover, vẽ lại một đoạn, thêm hoặc tách một phần, và hoàn thiện bản nhạc.",
         idea: "Cách dễ nhất để bắt đầu, ngay trên trang chủ: một cụm từ rồi “Viết lời bài hát và phong cách”, và một mô hình ngôn ngữ cục bộ viết prompt cho engine. Chỉnh sửa nó rồi tạo bản nhạc."
@@ -232,7 +232,7 @@ export default {
         },
         {
           word: "MIDI",
-          text: "nốt nhạc không có âm thanh mà các chương trình âm nhạc hiểu được. Remiqora chuyển một bản nhạc hoặc một stem thành MIDI."
+          text: "nốt nhạc không có âm thanh mà các chương trình âm nhạc hiểu được. L23 Music Studio chuyển một bản nhạc hoặc một stem thành MIDI."
         },
         {
           word: "ABC",

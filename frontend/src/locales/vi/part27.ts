@@ -126,7 +126,7 @@ export default {
       "title": "ACE Music V1 Flash chưa được thiết lập",
       "text": "ACE Music V1 Flash tạo bài hát có giọng hát tối đa 10 phút. Nó chưa được cài đặt trên máy này.",
       "size": "khoảng 13 GB",
-      "manual": "Để thêm nó vào bản cài từ mã nguồn, hãy chạy setup_models.bat -AceMusic (Windows), ./setup_models.sh --ace-music (Mac dùng Apple silicon) hoặc ACE_MUSIC=1 ./setup_linux.sh (Linux) trong thư mục Remiqora.",
+      "manual": "Để thêm nó vào bản cài từ mã nguồn, hãy chạy setup_models.bat -AceMusic (Windows), ./setup_models.sh --ace-music (Mac dùng Apple silicon) hoặc ACE_MUSIC=1 ./setup_linux.sh (Linux) trong thư mục L23 Music Studio.",
       "notOffered": "Ứng dụng máy tính chỉ cài ACE Music V1 Flash trên Windows và trên Mac dùng Apple silicon: hệ thống này không hỗ trợ."
     }
   },

@@ -3,7 +3,7 @@ export default {
   notInstalled: {
     install: '安裝（{size}）',
     installed: '未安裝',
-    manual: '如需新增，請執行 Remiqora 資料夾中的 setup_models.ps1（Windows）或 setup_models.sh（Mac）。',
+    manual: '如需新增，請執行 L23 Music Studio 資料夾中的 setup_models.ps1（Windows）或 setup_models.sh（Mac）。',
     yue2: { title: '未安裝 YuE2', text: 'YuE2 可以生成帶人聲的完整歌曲，能圍繞一段旋律（SheetSage2）編曲，還能把曲目轉成 MIDI。安裝時已將其略過。', size: '約 8.5 GB' },
     demucs: { title: '未安裝分軌功能', text: 'Demucs 可把曲目拆分為人聲、鼓、貝斯和其他聲部。安裝時已將其略過。', size: '約 4.5 GB' },
     aceBase: { title: '需要 ACE-Step 基礎模型', text: '只有基礎模型能新增聲部，turbo 不行。其他編曲模式無需它即可使用。', size: '約 4.8 GB' },

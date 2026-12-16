@@ -28,7 +28,7 @@ export default {
     exportDawproject: 'DAWproject（Bitwig、Studio One、Cubase）',
     exportStretchFailed: 'ワープしたクリップのタイムストレッチに失敗したため、書き出しを中止しました。もう一度試すか、そのクリップのワープをオフにしてください。',
     exportedForDaw: '完了：すべてのトラックを、プロジェクトの先頭から、テンポ付きで個別のファイルとして書き出しました。お使いの DAW で開いてください。',
-    dawReadme: 'Remiqora のプロジェクト「{name}」です。\n\nテンポ：{bpm} BPM、4/4。すべてのステムは 0:00 から始まり、同じ長さです。トラックの音量、パン、エフェクトは反映済みで、マスターには手を加えていません。\n\nReaper：このファイルの隣にある .RPP を開いてください。\nほかの DAW：テンポを {bpm} に設定し、stems フォルダーの WAV ファイルをプロジェクトの先頭にドラッグしてください。\n\nファイル：\n{files}\n',
+    dawReadme: 'L23 Music Studio のプロジェクト「{name}」です。\n\nテンポ：{bpm} BPM、4/4。すべてのステムは 0:00 から始まり、同じ長さです。トラックの音量、パン、エフェクトは反映済みで、マスターには手を加えていません。\n\nReaper：このファイルの隣にある .RPP を開いてください。\nほかの DAW：テンポを {bpm} に設定し、stems フォルダーの WAV ファイルをプロジェクトの先頭にドラッグしてください。\n\nファイル：\n{files}\n',
     sourceMissing: '元のファイルが見つかりません',
     confirmLeave: 'プロジェクトに未保存の変更があります。本当にページを離れますか？',
     play: '再生',

@@ -126,7 +126,7 @@ export default {
       "title": "ACE Music V1 Flash бапталмаған",
       "text": "ACE Music V1 Flash 10 минутқа дейінгі вокалды әндер жасайды. Ол бұл компьютерге орнатылмаған.",
       "size": "шамамен 13 ГБ",
-      "manual": "Оны бастапқы код арқылы орнатылған нұсқаға қосу үшін Remiqora қалтасында setup_models.bat -AceMusic (Windows), ./setup_models.sh --ace-music (Apple silicon бар Mac) немесе ACE_MUSIC=1 ./setup_linux.sh (Linux) іске қосыңыз.",
+      "manual": "Оны бастапқы код арқылы орнатылған нұсқаға қосу үшін L23 Music Studio қалтасында setup_models.bat -AceMusic (Windows), ./setup_models.sh --ace-music (Apple silicon бар Mac) немесе ACE_MUSIC=1 ./setup_linux.sh (Linux) іске қосыңыз.",
       "notOffered": "Жұмыс үстелі қолданбасы ACE Music V1 Flash-ты тек Windows жүйесіне және Apple silicon бар Mac компьютерлеріне орнатады: бұл жүйеде ол қолжетімсіз."
     }
   },

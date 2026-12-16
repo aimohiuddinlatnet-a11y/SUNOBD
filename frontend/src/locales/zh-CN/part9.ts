@@ -227,7 +227,7 @@ export default {
       yue2: 'YuE2（及 MIDI 转录）',
       stable_audio: 'Stable Audio 3',
       demucs: 'Demucs（分轨）',
-      backend: 'Remiqora 服务器',
+      backend: 'L23 Music Studio 服务器',
       other: '其他程序（浏览器、Windows）',
     },
     load: 'GPU 负载 {n}%',

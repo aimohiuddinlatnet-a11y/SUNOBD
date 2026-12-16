@@ -3,7 +3,7 @@ export default {
   notInstalled: {
     install: 'تثبيت ({size})',
     installed: 'غير مثبّت',
-    manual: 'لإضافته، شغّل setup_models.ps1 (على Windows) أو setup_models.sh (على Mac) من مجلد Remiqora.',
+    manual: 'لإضافته، شغّل setup_models.ps1 (على Windows) أو setup_models.sh (على Mac) من مجلد L23 Music Studio.',
     yue2: { title: 'YuE2 غير مثبّت', text: 'يكتب YuE2 أغنيات كاملة بالغناء، ويستطيع بناء أغنية حول لحن (SheetSage2) وتحويل المقطع إلى MIDI. تم استبعاده عند التثبيت.', size: 'نحو 8.5 GB' },
     demucs: { title: 'فصل الـ Stem غير مثبّت', text: 'يفصل Demucs المقطع إلى صوت غنائي وطبول وباس وبقية الأصوات. تم استبعاده عند التثبيت.', size: 'نحو 4.5 GB' },
     aceBase: { title: 'نموذج ACE-Step الأساسي مطلوب', text: 'النموذج الأساسي وحده يستطيع إضافة أجزاء، أما turbo فلا. أوضاع المنسّق الأخرى تعمل بدونه.', size: 'نحو 4.8 GB' },

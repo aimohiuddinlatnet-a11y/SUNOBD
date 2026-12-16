@@ -227,7 +227,7 @@ export default {
       yue2: 'YuE2 (ותמלול MIDI)',
       stable_audio: 'Stable Audio 3',
       demucs: 'Demucs (סטמים)',
-      backend: 'שרת Remiqora',
+      backend: 'שרת L23 Music Studio',
       other: 'תוכנות אחרות (דפדפן, Windows)',
     },
     load: 'עומס GPU {n}%',

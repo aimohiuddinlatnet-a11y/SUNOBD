@@ -3,7 +3,7 @@ export default {
   notInstalled: {
     install: 'Kur ({size})',
     installed: 'kurulu değil',
-    manual: 'Eklemek için Remiqora klasöründen setup_models.ps1 (Windows) ya da setup_models.sh (Mac) çalıştırın.',
+    manual: 'Eklemek için L23 Music Studio klasöründen setup_models.ps1 (Windows) ya da setup_models.sh (Mac) çalıştırın.',
     yue2: { title: 'YuE2 kurulu değil', text: 'YuE2 vokalli tam şarkılar yazar, bir melodinin etrafında şarkı kurabilir (SheetSage2) ve bir parçayı MIDI’ye dönüştürür. Kurulum sırasında atlandı.', size: 'yaklaşık 8,5 GB' },
     demucs: { title: 'Stem ayrıştırma kurulu değil', text: 'Demucs bir parçayı vokal, davul, bas ve diğer olarak ayırır. Kurulum sırasında atlandı.', size: 'yaklaşık 4,5 GB' },
     aceBase: { title: 'ACE-Step base modeli gerekli', text: 'Yalnızca base model partisyon ekleyebilir; turbo ekleyemez. Aranjörün diğer modları onsuz çalışır.', size: 'yaklaşık 4,8 GB' },

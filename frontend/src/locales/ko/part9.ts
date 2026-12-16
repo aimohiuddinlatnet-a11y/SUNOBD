@@ -227,7 +227,7 @@ export default {
       yue2: 'YuE2(및 MIDI 변환)',
       stable_audio: 'Stable Audio 3',
       demucs: 'Demucs(스템)',
-      backend: 'Remiqora 서버',
+      backend: 'L23 Music Studio 서버',
       other: '기타 프로그램(브라우저, Windows)',
     },
     load: 'GPU 사용률 {n}%',

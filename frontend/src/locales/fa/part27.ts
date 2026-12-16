@@ -126,7 +126,7 @@ export default {
       "title": "ACE Music V1 Flash راه‌اندازی نشده است",
       "text": "ACE Music V1 Flash آهنگ‌های با آواز تا ۱۰ دقیقه می‌سازد. روی این دستگاه نصب نیست.",
       "size": "حدود ۱۳ GB",
-      "manual": "برای افزودن آن به نصب از سورس، در پوشهٔ Remiqora دستور setup_models.bat -AceMusic (ویندوز)، ./setup_models.sh --ace-music (مک با Apple silicon) یا ACE_MUSIC=1 ./setup_linux.sh (لینوکس) را اجرا کنید.",
+      "manual": "برای افزودن آن به نصب از سورس، در پوشهٔ L23 Music Studio دستور setup_models.bat -AceMusic (ویندوز)، ./setup_models.sh --ace-music (مک با Apple silicon) یا ACE_MUSIC=1 ./setup_linux.sh (لینوکس) را اجرا کنید.",
       "notOffered": "برنامهٔ دسکتاپ ACE Music V1 Flash را فقط روی ویندوز و مک‌های دارای Apple silicon نصب می‌کند: روی این سیستم در دسترس نیست."
     }
   },

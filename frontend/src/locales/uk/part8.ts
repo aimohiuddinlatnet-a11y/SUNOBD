@@ -3,7 +3,7 @@ export default {
   notInstalled: {
     install: 'Встановити ({size})',
     installed: 'не встановлено',
-    manual: 'Щоб додати, запустіть setup_models.ps1 (Windows) або setup_models.sh (Mac) із папки Remiqora.',
+    manual: 'Щоб додати, запустіть setup_models.ps1 (Windows) або setup_models.sh (Mac) із папки L23 Music Studio.',
     yue2: { title: 'YuE2 не встановлено', text: 'YuE2 пише цілі пісні з вокалом, уміє будувати пісню навколо мелодії (SheetSage2) і перетворює трек на MIDI. Її не вибрано під час встановлення.', size: 'близько 8,5 ГБ' },
     demucs: { title: 'Розділення на стеми не встановлено', text: 'Demucs розділяє трек на вокал, ударні, бас та інше. Його не вибрано під час встановлення.', size: 'близько 4,5 ГБ' },
     aceBase: { title: 'Потрібна базова модель ACE-Step', text: 'Додавати партії може лише базова модель; turbo не вміє. Інші режими аранжувальника працюють без неї.', size: 'близько 4,8 ГБ' },

@@ -227,7 +227,7 @@ export default {
       yue2: 'YuE2 (ve MIDI’ye dönüştürme)',
       stable_audio: 'Stable Audio 3',
       demucs: 'Demucs (stem’ler)',
-      backend: 'Remiqora sunucusu',
+      backend: 'L23 Music Studio sunucusu',
       other: 'Diğer programlar (tarayıcı, Windows)',
     },
     load: 'GPU yükü %{n}',

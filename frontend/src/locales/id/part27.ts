@@ -126,7 +126,7 @@ export default {
       "title": "ACE Music V1 Flash belum disiapkan",
       "text": "ACE Music V1 Flash membuat lagu dengan vokal hingga 10 menit. Belum terpasang di komputer ini.",
       "size": "sekitar 13 GB",
-      "manual": "Untuk menambahkannya ke instalasi dari sumber, jalankan setup_models.bat -AceMusic (Windows), ./setup_models.sh --ace-music (Mac dengan Apple silicon) atau ACE_MUSIC=1 ./setup_linux.sh (Linux) dari folder Remiqora.",
+      "manual": "Untuk menambahkannya ke instalasi dari sumber, jalankan setup_models.bat -AceMusic (Windows), ./setup_models.sh --ace-music (Mac dengan Apple silicon) atau ACE_MUSIC=1 ./setup_linux.sh (Linux) dari folder L23 Music Studio.",
       "notOffered": "Aplikasi desktop memasang ACE Music V1 Flash hanya di Windows dan di Mac dengan Apple silicon: di sistem ini tidak tersedia."
     }
   },

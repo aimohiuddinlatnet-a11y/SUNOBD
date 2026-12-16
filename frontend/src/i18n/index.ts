@@ -4,7 +4,7 @@ import en from '../locales/en'
 
 export type LocaleCode =
   | 'ru' | 'en' | 'kk' | 'es' | 'pt-BR' | 'de' | 'fr' | 'it' | 'pl' | 'uk' | 'tr'
-  | 'zh-CN' | 'zh-TW' | 'ja' | 'ko' | 'vi' | 'id' | 'hi' | 'ar' | 'fa' | 'he'
+  | 'zh-CN' | 'zh-TW' | 'ja' | 'ko' | 'vi' | 'id' | 'hi' | 'bn' | 'ar' | 'fa' | 'he'
 
 /** The languages of the interface, by their own names. Russian and English are always loaded; the rest on demand. */
 export const LOCALES: { code: LocaleCode; name: string; rtl?: boolean }[] = [
@@ -26,6 +26,7 @@ export const LOCALES: { code: LocaleCode; name: string; rtl?: boolean }[] = [
   { code: 'vi', name: 'Tiếng Việt' },
   { code: 'id', name: 'Bahasa Indonesia' },
   { code: 'hi', name: 'हिन्दी' },
+  { code: 'bn', name: 'বাংলা' },
   { code: 'ar', name: 'العربية', rtl: true },
   { code: 'fa', name: 'فارسی', rtl: true },
   { code: 'he', name: 'עברית', rtl: true },
@@ -51,6 +52,7 @@ const LOADERS: Partial<Record<LocaleCode, () => Promise<{ default: Messages }>>>
   vi: () => import('../locales/vi'),
   id: () => import('../locales/id'),
   hi: () => import('../locales/hi'),
+  bn: () => import('../locales/bn'),
   ar: () => import('../locales/ar'),
   fa: () => import('../locales/fa'),
   he: () => import('../locales/he'),

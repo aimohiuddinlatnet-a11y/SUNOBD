@@ -3,7 +3,7 @@ export default {
   notInstalled: {
     install: 'Installa ({size})',
     installed: 'non installato',
-    manual: 'Per aggiungerlo, esegui setup_models.ps1 (Windows) o setup_models.sh (Mac) dalla cartella di Remiqora.',
+    manual: 'Per aggiungerlo, esegui setup_models.ps1 (Windows) o setup_models.sh (Mac) dalla cartella di L23 Music Studio.',
     yue2: { title: 'YuE2 non è installato', text: 'YuE2 scrive brani completi con voce, può costruire un brano attorno a una melodia (SheetSage2) e trasforma un brano in MIDI. È stato escluso all’installazione.', size: 'circa 8.5 GB' },
     demucs: { title: 'La separazione degli stem non è installata', text: 'Demucs divide un brano in voce, batteria, basso e altro. È stato escluso all’installazione.', size: 'circa 4.5 GB' },
     aceBase: { title: 'Serve il modello base di ACE-Step', text: 'Solo il modello base può aggiungere parti; turbo no. Le altre modalità dell’arrangiatore funzionano senza.', size: 'circa 4.8 GB' },

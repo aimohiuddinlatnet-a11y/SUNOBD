@@ -227,7 +227,7 @@ export default {
       yue2: 'YuE2 (و تبدیل به MIDI)',
       stable_audio: 'Stable Audio 3',
       demucs: 'Demucs (استم‌ها)',
-      backend: 'سرور Remiqora',
+      backend: 'سرور L23 Music Studio',
       other: 'برنامه‌های دیگر (مرورگر، Windows)',
     },
     load: 'بار GPU {n}%',

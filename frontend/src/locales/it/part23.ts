@@ -140,7 +140,7 @@ export default {
         advice: "Scegli un’altra variante da proseguire."
       },
       internal: {
-        title: "Un errore dentro Remiqora",
+        title: "Un errore dentro L23 Music Studio",
         advice: "Riprova. Se si ripete, invia il testo sotto «Cosa ha scritto il motore» insieme alla segnalazione del bug."
       },
       unknown: {
@@ -162,7 +162,7 @@ export default {
     guide: {
       nextTitle: "Cosa fare dopo",
       glossaryTitle: "Parole che incontrerai qui",
-      lead: "Remiqora è uno studio di musica con l’IA che funziona interamente su questo computer. Qui sotto: prima come fare la tua prima canzone, poi dove si trova ogni cosa.",
+      lead: "L23 Music Studio è uno studio di musica con l’IA che funziona interamente su questo computer. Qui sotto: prima come fare la tua prima canzone, poi dove si trova ogni cosa.",
       map: {
         ace: "Canzoni e strumentali veloci da una descrizione o dal tuo testo; con un brano di riferimento anche una cover, una sezione ridipinta, una parte aggiunta o estratta, un completamento.",
         idea: "Il modo più semplice per cominciare, proprio nella home: una frase e «Scrivi il testo e lo stile», e un modello linguistico locale scrive il prompt per il motore. Modificalo e genera il brano."
@@ -232,7 +232,7 @@ export default {
         },
         {
           word: "MIDI",
-          text: "note senza suono che i programmi musicali capiscono. Remiqora trasforma un brano o uno stem in MIDI."
+          text: "note senza suono che i programmi musicali capiscono. L23 Music Studio trasforma un brano o uno stem in MIDI."
         },
         {
           word: "ABC",

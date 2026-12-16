@@ -3,7 +3,7 @@ export default {
   notInstalled: {
     install: 'इंस्टॉल करें ({size})',
     installed: 'इंस्टॉल नहीं है',
-    manual: 'इसे जोड़ने के लिए Remiqora फ़ोल्डर से setup_models.ps1 (Windows) या setup_models.sh (Mac) चलाएँ।',
+    manual: 'इसे जोड़ने के लिए L23 Music Studio फ़ोल्डर से setup_models.ps1 (Windows) या setup_models.sh (Mac) चलाएँ।',
     yue2: { title: 'YuE2 इंस्टॉल नहीं है', text: 'YuE2 वोकल के साथ पूरे गाने लिखता है, धुन के आधार पर गाना बना सकता है (SheetSage2) और गाने को MIDI में बदलता है। इंस्टॉल के समय इसे छोड़ दिया गया था।', size: 'लगभग 8.5 GB' },
     demucs: { title: 'स्टेम अलग करना इंस्टॉल नहीं है', text: 'Demucs गाने को वोकल, ड्रम, बास और अन्य में बाँटता है। इंस्टॉल के समय इसे छोड़ दिया गया था।', size: 'लगभग 4.5 GB' },
     aceBase: { title: 'ACE-Step base मॉडल चाहिए', text: 'पार्ट केवल base मॉडल जोड़ सकता है; turbo नहीं। अरेंजर के बाकी मोड इसके बिना काम करते हैं।', size: 'लगभग 4.8 GB' },
