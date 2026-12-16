@@ -2,7 +2,7 @@ import { acceptHMRUpdate, defineStore } from 'pinia'
 import * as api from '../api/videoScore.ts'
 import type {
   Attestation, Capabilities, CueSheet, CueSheetOp, ExportRequest, Mode, ProjectSettings, ScoreProject, ScenesResponse,
-  SyncReport, Take, VideoAsset, IntensityCurve,
+  SyncReport, Take, VideoAsset, IntensityCurve, RevisionState,
 } from '../api/videoScore.ts'
 import { errorKey, isStaleRevision, sortedCues } from '../components/score/studio/studioMath.ts'
 
@@ -49,12 +49,15 @@ export const useVideoScoreStore = defineStore('videoScore', {
     pending: null as Pending | null,
     selectedCueId: null as string | null,
     playheadUs: 0,
+    canUndo: false,
     redoAvailable: false,
     busy: '' as '' | 'upload' | 'ingest' | 'analyze' | 'draft' | 'edit' | 'generate' | 'export' | 'load',
     error: null as UiError | null,
     notice: '' as '' | 'stale',
     exportState: { jobId: null, status: 'idle', artifactIds: [], error: null } as ExportState,
     _timer: null as ReturnType<typeof setTimeout> | null,
+    _jobTimer: null as ReturnType<typeof setTimeout> | null,
+    _jobs: new Set<string>(),
   }),
   getters: {
     attested: (s): boolean => s.attestation?.owns_or_licensed === true,
@@ -185,17 +188,20 @@ export const useVideoScoreStore = defineStore('videoScore', {
         if (this.busy === 'load') this.busy = ''
       }
     },
-    applyState(s: { project: ScoreProject; cuesheet: CueSheet; revisionId: string | null; targetCurve: IntensityCurve | null }) {
-      this.project = s.project
+    /** Take the answer of the backend as the truth. Revision answers carry no project row: the held one is kept. */
+    applyState(s: RevisionState & { project?: ScoreProject }) {
+      if (s.project) this.project = s.project
       this.cuesheet = s.cuesheet
       this.revisionId = s.revisionId
-      if (s.targetCurve) this.targetCurve = s.targetCurve
+      this.targetCurve = s.targetCurve
+      this.canUndo = s.canUndo
+      this.redoAvailable = s.canRedo
       if (this.selectedCueId && !s.cuesheet.cues.some((c) => c.id === this.selectedCueId)) this.selectedCueId = null
     },
     async refreshTakes() {
       if (!this.project) return
       try { this.takes = await api.listTakes(this.project.id) } catch (e) {
-        // The takes list route is not in the architecture: a missing route is reported, not hidden.
+        // A failing takes list is reported, not hidden.
         this.takes = []
         this.fail(e)
       }
@@ -212,7 +218,6 @@ export const useVideoScoreStore = defineStore('videoScore', {
       this.busy = 'edit'
       try {
         this.applyState(await api.editCuesheet(this.project.id, this.revisionId, ops))
-        this.redoAvailable = false
         this.notice = ''
         return true
       } catch (e) {
@@ -225,18 +230,18 @@ export const useVideoScoreStore = defineStore('videoScore', {
         this.busy = ''
       }
     },
-    updateCue(cueId: string, patch: Partial<CueSheet['cues'][number]>) { return this.edit([{ op: 'cue.update', cue_id: cueId, patch }]) },
+    updateCue(cueId: string, patch: Partial<CueSheet['cues'][number]>) { return this.edit([{ op: 'cue.update', cue_id: cueId, fields: patch }]) },
     moveCue(cueId: string, startUs: number, endUs: number) { return this.edit([{ op: 'cue.move', cue_id: cueId, start_us: startUs, end_us: endUs }]) },
     splitCue(cueId: string, atUs: number) { return this.edit([{ op: 'cue.split', cue_id: cueId, at_us: atUs }]) },
     mergeCue(cueId: string, withCueId: string) { return this.edit([{ op: 'cue.merge', cue_id: cueId, with_cue_id: withCueId }]) },
     addCue(startUs: number, endUs: number) { return this.edit([{ op: 'cue.add', start_us: startUs, end_us: endUs }]) },
     deleteCue(cueId: string) { return this.edit([{ op: 'cue.delete', cue_id: cueId }]) },
     addHit(cueId: string, targetUs: number, kind: 'cut' | 'accent' | 'impact' | 'climax' | 'ending' = 'accent') {
-      return this.edit([{ op: 'hit.add', cue_id: cueId, target_us: targetUs, kind, weight: 0.5 }])
+      return this.edit([{ op: 'hit.add', hit: { cue_id: cueId, target_us: targetUs, kind, weight: 0.5 } }])
     },
-    updateHit(hitId: string, patch: Partial<CueSheet['hit_points'][number]>) { return this.edit([{ op: 'hit.update', hit_id: hitId, patch }]) },
+    updateHit(hitId: string, patch: Partial<CueSheet['hit_points'][number]>) { return this.edit([{ op: 'hit.update', hit_id: hitId, fields: patch }]) },
     removeHit(hitId: string) { return this.edit([{ op: 'hit.remove', hit_id: hitId }]) },
-    updateSettings(patch: Partial<ProjectSettings>) { return this.edit([{ op: 'settings.update', patch }]) },
+    updateSettings(patch: Partial<ProjectSettings>) { return this.edit([{ op: 'settings.update', fields: patch }]) },
     setTargetCurve(values: number[], hz: number) { return this.edit([{ op: 'curve.update', kind: 'target', sample_hz: hz, values }]) },
 
     async draft(prompt: string, useLlm: boolean) {
@@ -245,32 +250,29 @@ export const useVideoScoreStore = defineStore('videoScore', {
       this.busy = 'draft'
       try {
         this.applyState(await api.draftCuesheet(this.project.id, { prompt, use_llm: useLlm }))
-        this.redoAvailable = false
       } catch (e) { this.fail(e) } finally { this.busy = '' }
     },
-    /** The mode belongs to the project and no op changes it: a different mode makes a NEW project on the same video
-     *  (the current one stays in the project list untouched) and drafts its cue sheet. */
+    /** The mode is a project attribute (PATCH /projects/{id}), not a cue sheet op: the project keeps its history and the
+     *  new draft becomes a revision that undo can step back from. */
     async switchMode(mode: Mode, prompt = '') {
       if (mode === this.mode) return
       if (!this.project) { this.mode = mode; return }
       this.error = null
       this.busy = 'draft'
       try {
-        const p = await api.createProject({ asset_id: this.project.video_id, name: this.project.name, mode, settings: this.project.settings })
+        this.project = await api.setProjectMode(this.project.id, mode)
         this.mode = mode
-        this.applyState(await api.draftCuesheet(p.id, { prompt, use_llm: false }))
-        this.takes = []
+        this.applyState(await api.draftCuesheet(this.project.id, { prompt, use_llm: false }))
         this.syncReport = null
       } catch (e) { this.fail(e) } finally { this.busy = '' }
     },
-    async undo() { await this._history(api.undo, true) },
-    async redo() { await this._history(api.redo, false) },
-    async _history(fn: (id: string) => Promise<api.ProjectState>, isUndo: boolean) {
+    async undo() { await this._history(api.undo) },
+    async redo() { await this._history(api.redo) },
+    async _history(fn: (id: string) => Promise<RevisionState>) {
       if (!this.project) return
       this.error = null
       try {
         this.applyState(await fn(this.project.id))
-        this.redoAvailable = isUndo ? true : this.redoAvailable
       } catch (e) { this.fail(e) }
     },
 
@@ -281,8 +283,9 @@ export const useVideoScoreStore = defineStore('videoScore', {
         this.error = null
         this.busy = 'generate'
         try {
-          await api.generate(this.project.id, { scope, cue_ids: cueIds, variants })
+          const { job_ids } = await api.generate(this.project.id, { scope, cue_ids: cueIds, variants })
           await this.reload()
+          this.watchJobs(job_ids)
           this.schedulePoll()
         } catch (e) { this.fail(e) } finally { this.busy = '' }
       })
@@ -293,8 +296,9 @@ export const useVideoScoreStore = defineStore('videoScore', {
         this.error = null
         this.busy = 'generate'
         try {
-          await api.regenerateCue(this.project.id, cueId, opts)
+          const { job_id } = await api.regenerateCue(this.project.id, cueId, opts)
           await this.reload()
+          this.watchJobs([job_id])
           this.schedulePoll()
         } catch (e) { this.fail(e) } finally { this.busy = '' }
       })
@@ -311,6 +315,26 @@ export const useVideoScoreStore = defineStore('videoScore', {
         await this.refreshTakes()
       } catch (e) { this.fail(e) }
     },
+    /** The backend runs generation as queue jobs (cue gen_status is not set to "queued"): poll the jobs, then reload the
+     *  project and its takes once they finish. Failures reach the user through the job error. */
+    watchJobs(ids: Array<string | number>) {
+      for (const id of ids) this._jobs.add(String(id))
+      if (this._jobTimer) return
+      const tick = async () => {
+        this._jobTimer = null
+        for (const id of [...this._jobs]) {
+          try {
+            const j = await api.getJob(id)
+            if (j.status === 'queued' || j.status === 'running') continue
+            this._jobs.delete(id)
+            if (j.status === 'failed') this.error = { code: j.error?.code ?? 'GENERIC', key: errorKey(j.error?.code ?? ''), message: j.error?.message ?? '', hint: '' }
+          } catch (e) { this._jobs.delete(id); this.fail(e) }
+        }
+        await this.reload()
+        if (this._jobs.size) this._jobTimer = setTimeout(tick, POLL_MS)
+      }
+      this._jobTimer = setTimeout(tick, POLL_MS)
+    },
     /** Poll the project while any cue is queued; stops by itself. */
     schedulePoll() {
       if (this._timer || !this.generating) return
@@ -320,7 +344,11 @@ export const useVideoScoreStore = defineStore('videoScore', {
         this.schedulePoll()
       }, POLL_MS)
     },
-    stopPolling() { if (this._timer) clearTimeout(this._timer); this._timer = null },
+    stopPolling() {
+      if (this._timer) clearTimeout(this._timer)
+      if (this._jobTimer) clearTimeout(this._jobTimer)
+      this._timer = null; this._jobTimer = null; this._jobs.clear()
+    },
 
     async loadSyncReport() {
       if (!this.project) return
@@ -338,8 +366,8 @@ export const useVideoScoreStore = defineStore('videoScore', {
           const { job_id } = await api.startExport(this.project.id, req, newKey())
           this.exportState.jobId = job_id
           for (let i = 0; i < 1200; i++) {
-            const j = await api.getExportJob(this.project.id, job_id)
-            if (j.status === 'done') { this.exportState = { jobId: job_id, status: 'done', artifactIds: j.artifact_ids ?? [], error: null }; return }
+            const j = await api.getExportJob(job_id)
+            if (j.status === 'done') { this.exportState = { jobId: job_id, status: 'done', artifactIds: j.artifact_ids, error: null }; return }
             if (j.status === 'failed' || j.status === 'cancelled') { this.exportState = { jobId: job_id, status: 'failed', artifactIds: [], error: j.error ?? null }; return }
             await sleep(POLL_MS)
           }

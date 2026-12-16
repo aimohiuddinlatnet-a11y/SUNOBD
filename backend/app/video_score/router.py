@@ -559,7 +559,13 @@ class _NewProject(_In):
 def _project_view(p: dict) -> dict:
     cur = revisions.current(p["id"])
     return {**p, "revision_id": cur["revision_id"], "seq": cur["seq"], "cuesheet": cur["cuesheet"],
-            "can_undo": cur["can_undo"], "can_redo": cur["can_redo"]}
+            "can_undo": cur["can_undo"], "can_redo": cur["can_redo"], "target_curve": cur["target_curve"]}
+
+
+def _rev_out(v: dict, **extra: Any) -> dict:
+    """Answer of every call that moves the revision pointer: the new revision, its cue sheet and the history flags."""
+    return _w(revision_id=v["revision_id"], cuesheet=v["cuesheet"], seq=v["seq"], can_undo=v["can_undo"],
+              can_redo=v["can_redo"], target_curve=v["target_curve"], **extra)
 
 
 @router.post("/projects", status_code=201)
@@ -584,6 +590,20 @@ def list_projects():
 @router.get("/projects/{project_id}")
 def get_project(project_id: str):
     return _w(project=_project_view(_project_or_404(project_id)))
+
+
+class _PatchProject(_In):
+    mode: str
+
+
+@router.patch("/projects/{project_id}")
+def patch_project(project_id: str, body: dict = Depends(json_body)):
+    _project_or_404(project_id)
+    b = _parse(_PatchProject, body)
+    if b.mode not in ("emotional", "scene_sync", "precision"):
+        raise _bad("mode must be emotional, scene_sync or precision")
+    p = revisions.set_mode(project_id, b.mode, "ui")  # type: ignore[arg-type]
+    return _w(project=_project_view(p))
 
 
 @router.delete("/projects/{project_id}")
@@ -626,7 +646,7 @@ def draft(project_id: str, body: dict = Depends(json_body)):
                                    prompt=b.prompt)
     view = apply_cuesheet(project_id, cur["revision_id"], json.loads(sheet.to_json()), author="system",
                           scenes=scenes, actor="ui")
-    return _w(revision_id=view["revision_id"], cuesheet=view["cuesheet"], report={
+    return _rev_out(view, report={
         k: report[k] for k in ("mode", "cues", "hits", "scene_sources", "unmapped_scenes", "warnings", "llm")})
 
 
@@ -640,21 +660,19 @@ def edit_cuesheet(project_id: str, body: dict = Depends(json_body)):
     _project_or_404(project_id)
     b = _parse(_Edit, body)
     v = revisions.edit(project_id, b.base_revision_id, b.ops, author="user", actor="ui")
-    return _w(revision_id=v["revision_id"], cuesheet=v["cuesheet"], seq=v["seq"])
+    return _rev_out(v)
 
 
 @router.post("/projects/{project_id}/undo")
 def undo(project_id: str):
     _project_or_404(project_id)
-    v = revisions.undo(project_id, "ui")
-    return _w(revision_id=v["revision_id"], cuesheet=v["cuesheet"], can_undo=v["can_undo"], can_redo=v["can_redo"])
+    return _rev_out(revisions.undo(project_id, "ui"))
 
 
 @router.post("/projects/{project_id}/redo")
 def redo(project_id: str):
     _project_or_404(project_id)
-    v = revisions.redo(project_id, "ui")
-    return _w(revision_id=v["revision_id"], cuesheet=v["cuesheet"], can_undo=v["can_undo"], can_redo=v["can_redo"])
+    return _rev_out(revisions.redo(project_id, "ui"))
 
 
 @router.get("/projects/{project_id}/revisions")
@@ -667,8 +685,7 @@ def list_revisions(project_id: str):
 @router.post("/projects/{project_id}/revisions/{revision_id}/checkout")
 def checkout(project_id: str, revision_id: str):
     _project_or_404(project_id)
-    v = revisions.checkout(project_id, _id(revision_id, "revision id"), "ui")
-    return _w(revision_id=v["revision_id"], cuesheet=v["cuesheet"])
+    return _rev_out(revisions.checkout(project_id, _id(revision_id, "revision id"), "ui"))
 
 
 # --- generation ------------------------------------------------------------------------------------------------
@@ -739,13 +756,28 @@ def select_take(project_id: str, take_id: str, body: dict = Depends(json_body)):
     _project_or_404(project_id)
     b = _parse(_Select, body)
     v = generate.select_take(project_id, b.cue_id, _id(take_id, "take id"), "ui")
-    return _w(revision_id=v["revision_id"], cuesheet=v["cuesheet"])
+    return _rev_out(v)
 
 
 @router.get("/projects/{project_id}/takes")
 def list_takes(project_id: str, cue_id: Optional[str] = None):
     _project_or_404(project_id)
     return _w(items=store.list_takes(project_id, cue_id))
+
+
+@router.get("/projects/{project_id}/takes/{take_id}/audio")
+def take_audio(project_id: str, take_id: str):
+    """Take audio for the audition. Only a take row of THIS project is served, only its app-owned file (inside the
+    video-score data root, a .wav), by id and never by path. Range requests are answered by FileResponse (206)."""
+    p = _project_or_404(project_id)
+    t = store.get_take(_id(take_id, "take id"), include_path=True)
+    if t is None or t["project_id"] != project_id:
+        raise _nf("take")
+    rights.check_video_attestation(p["video_id"], "analysis", "api")
+    path = Path(t["audio_path"])
+    if path.suffix.lower() != ".wav":
+        raise _nf("file")
+    return _file(path, jobs.data_root(), media_type="audio/wav")
 
 
 # --- render / export -------------------------------------------------------------------------------------------

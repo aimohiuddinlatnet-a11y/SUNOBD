@@ -210,7 +210,7 @@ export default {
       emotionalHint: 'Follows the mood and arc of the whole video; looser timing.',
       scene_syncHint: 'Follows scenes and cuts; changes land near scene boundaries.',
       precisionHint: 'Aims for exact hit points; hits that need too much stretch are dropped and reported.',
-      confirmTitle: 'Change mode', confirm: 'Switching to {mode} creates a new project on this video and drafts its cue sheet. The current project stays in the list.', apply: 'Switch mode',
+      confirmTitle: 'Change mode', confirm: 'Switching to {mode} drafts a new cue sheet for this project with that mode. The current cue sheet stays in the undo history.', apply: 'Switch mode',
     },
     draft: { prompt: 'Brief for the cue sheet', promptPh: 'For example: tense, sparse start, big hit at the reveal', llm: 'Use the assistant to write the draft', run: 'Draft cue sheet', replaces: 'A new draft is saved as a revision; Undo brings the previous cue sheet back.' },
     controls: {

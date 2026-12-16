@@ -23,7 +23,7 @@ SnapMode = Literal["beat", "onset", "downbeat", "free"]
 CurveKind = Literal["visual", "target", "music"]
 Author = Literal["user", "system", "mcp"]
 RevisionOp = Literal[
-    "project.create", "cuesheet.draft", "cue.update", "cue.move", "cue.split", "cue.merge", "hit.add",
+    "project.create", "cuesheet.draft", "cue.update", "cue.move", "cue.add", "cue.delete", "cue.split", "cue.merge", "hit.add",
     "hit.update", "hit.remove", "settings.update", "curve.update", "take.select"]
 AssetStatus = Literal["pending", "ingesting", "ready", "failed", "deleted"]
 

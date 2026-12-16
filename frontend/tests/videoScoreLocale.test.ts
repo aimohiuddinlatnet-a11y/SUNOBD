@@ -55,10 +55,12 @@ test('dynamic scoreStudio key families are complete', () => {
   }
 })
 
-test('the API client documents every route in a ROUTES table and marks guesses', async () => {
+test('the API client documents every route in a verified ROUTES table with no GUESS left', async () => {
   const api = await readFile(new URL('api/videoScore.ts', root), 'utf8')
   assert.match(api, /ROUTES \(path under BASE\)/)
-  assert.match(api, /GUESS/)
+  // every row was verified against the real router by backend/tests/video_score/test_wp11_ui_contract.py
+  assert.match(api, /ROUTE_TABLE_BEGIN[\s\S]*ROUTE_TABLE_END/)
+  assert.doesNotMatch(api, /GUESS/)
   // all HTTP lives in this file
   for (const f of files) {
     const src = await readFile(new URL(f, root), 'utf8')

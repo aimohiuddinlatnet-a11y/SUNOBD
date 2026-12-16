@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Mode selector (Emotional / Scene Sync / Precision), the 12 creative controls (each one sends a settings.update op)
-// and the cue sheet draft. A mode change makes a new project; the confirmation says so.
+// and the cue sheet draft. A mode change re-drafts the cue sheet of this project (undoable); the confirmation says so.
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Mode, ProjectSettings } from '../../../api/videoScore'
