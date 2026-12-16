@@ -19,6 +19,7 @@ from .api import Api, ApiError
 from .config import Config
 from .plans import APPROVAL_TASKS, ENGINES, TASKS, PlanError, PlanStore, build_spec, needs_approval
 from .redact import clean_text, preview, redact
+from .video_tools import register_video_tools
 
 log = logging.getLogger("l23_mcp")
 MAX_LIMIT = 50
@@ -293,6 +294,7 @@ def build_server(api: Api, store: PlanStore | None = None) -> MCPServer:
                 "keep a consistent meter and rhyme scheme, and add a one-line English gloss per line. Offer 2 variants. "
                 "Do not submit anything; I will review the draft first.")
 
+    register_video_tools(mcp, api, store, guarded)  # WP-09: 14 vs_* video-score tools
     return mcp
 
 
