@@ -1,4 +1,5 @@
 'use strict';
+const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 
@@ -40,17 +41,65 @@ function resourcePaths(isPackaged) {
   };
 }
 
-/** Default data root. Models and generated audio are large, so it is per-user and never inside the install dir. */
-function defaultDataRoot() {
-  if (process.env.REMIQORA_HOME) return path.resolve(process.env.REMIQORA_HOME);
-  switch (process.platform) {
+/** Data folder names: the current one, and the one used before the rename to L23 Music Studio. */
+const DATA_FOLDER = 'L23';
+const LEGACY_DATA_FOLDER = 'Remiqora';
+
+/** The per-user parent folder that holds the data folder on this OS. */
+function dataParent(env = process.env, platform = process.platform, homedir = os.homedir()) {
+  switch (platform) {
     case 'win32':
-      return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Remiqora');
+      return env.LOCALAPPDATA || path.join(homedir, 'AppData', 'Local');
     case 'darwin':
-      return path.join(os.homedir(), 'Library', 'Application Support', 'Remiqora');
+      return path.join(homedir, 'Library', 'Application Support');
     default:
-      return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'Remiqora');
+      return env.XDG_DATA_HOME || path.join(homedir, '.local', 'share');
   }
+}
+
+/** An explicit data root from the environment: L23_HOME, or the older REMIQORA_HOME. Null when neither is set. */
+function dataRootOverride(env = process.env) {
+  const value = env.L23_HOME || env.REMIQORA_HOME;
+  return value ? path.resolve(value) : null;
+}
+
+function legacyDataRoot(env = process.env, platform = process.platform, homedir = os.homedir()) {
+  return path.join(dataParent(env, platform, homedir), LEGACY_DATA_FOLDER);
+}
+
+/** Default data root. Models and generated audio are large, so it is per-user and never inside the install dir. */
+function defaultDataRoot(env = process.env, platform = process.platform, homedir = os.homedir()) {
+  return dataRootOverride(env) || path.join(dataParent(env, platform, homedir), DATA_FOLDER);
+}
+
+function isDirectory(p) {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Picks the data root when the saved config names none (a first start of this app, or an install left by Remiqora).
+ * Nothing is moved, copied or deleted. Order: an explicit override; the L23 folder when it exists; an existing
+ * Remiqora folder, used in place (source 'legacy') so its models and projects are not silently ignored; else the
+ * new L23 folder (source 'new'). `legacyFound` tells the caller that old data exists, whichever root is used.
+ */
+function resolveDataRoot({
+  env = process.env,
+  platform = process.platform,
+  homedir = os.homedir(),
+  exists = isDirectory,
+} = {}) {
+  const legacyRoot = legacyDataRoot(env, platform, homedir);
+  const legacyFound = exists(legacyRoot);
+  const override = dataRootOverride(env);
+  if (override) return { root: override, source: 'override', legacyRoot, legacyFound };
+  const root = defaultDataRoot(env, platform, homedir);
+  if (exists(root)) return { root, source: 'l23', legacyRoot, legacyFound };
+  if (legacyFound) return { root: legacyRoot, source: 'legacy', legacyRoot, legacyFound };
+  return { root, source: 'new', legacyRoot, legacyFound };
 }
 
 /** Every path the installer and the server use, all under one root the user can pick. */
@@ -89,4 +138,7 @@ function layout(root, platform = PLATFORM, manifest = null) {
   };
 }
 
-module.exports = { PLATFORM, IS_WINDOWS, repoRoot, resourcePaths, defaultDataRoot, layout };
+module.exports = {
+  PLATFORM, IS_WINDOWS, repoRoot, resourcePaths, defaultDataRoot, layout,
+  resolveDataRoot, legacyDataRoot, dataRootOverride, DATA_FOLDER, LEGACY_DATA_FOLDER,
+};

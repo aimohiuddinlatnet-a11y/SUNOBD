@@ -190,7 +190,7 @@ test('the Windows FFmpeg asset keeps its recorded version and folder layout', ()
   const resources = { backend: path.join(__dirname, '..', '..', 'backend'), acePatch: path.join(__dirname, '..', '..', 'external', 'patches', 'ace-step.patch') };
   const ffmpeg = buildComponents({ L, manifest, platform: 'win32-x64', resources }).find((c) => c.id === 'ffmpeg');
   assert.equal(ffmpeg.version, manifest.ffmpeg.version, 'unchanged, so existing installs are not re-downloaded');
-  assert.match(ffmpegExecutable(L, manifest, 'win32-x64'), /ffmpeg-9\.0\.1-essentials_build[\\/]bin[\\/]ffmpeg\.exe$/);
+  assert.match(ffmpegExecutable(L, manifest, 'win32-x64'), /ffmpeg-n9\.1-53-gc00b149001-win64-lgpl-shared-9\.1[\\/]bin[\\/]ffmpeg\.exe$/);
 });
 
 test('every uv asset in the manifest names a binary that is "uv" or ends in "/uv"', () => {

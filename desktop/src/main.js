@@ -2,7 +2,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { PLATFORM, resourcePaths, defaultDataRoot, layout } = require('./paths');
+const { PLATFORM, resourcePaths, resolveDataRoot, layout, DATA_FOLDER } = require('./paths');
 const manifest = require('../manifest.json');
 const { runChecks } = require('./bootstrap/checks');
 const { describePlan, runSetup, isSetupComplete } = require('./bootstrap/run');
@@ -14,7 +14,7 @@ const { signInWithHuggingFace } = require('./hfLogin');
 // Only these links can be opened from the first-run screen.
 const EXTERNAL = {
   'nvidia-drivers': 'https://www.nvidia.com/drivers',
-  issues: 'https://github.com/inikolax/remiqora/issues/new',
+  issues: 'https://github.com/inikolax/remiqora/issues/new', // the upstream repo until L23 has its own tracker
   'hf-token': 'https://huggingface.co/settings/tokens/new?tokenType=read',
   // each Stable Audio 3 page, where the licence is accepted
   ...Object.fromEntries(Object.entries(manifest.stableAudio.models).map(([id, m]) => [`hf-${id}`, `https://huggingface.co/${m.repo}`])),
@@ -144,7 +144,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 620,
     show: false,
-    title: 'Remiqora',
+    title: 'L23 Music Studio',
     backgroundColor: '#0f0f14',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
@@ -311,7 +311,7 @@ function registerIpc() {
     const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
     if (r.canceled || !r.filePaths[0]) return null;
     const picked = r.filePaths[0];
-    return path.basename(picked).toLowerCase() === 'remiqora' ? picked : path.join(picked, 'Remiqora');
+    return path.basename(picked).toLowerCase() === DATA_FOLDER.toLowerCase() ? picked : path.join(picked, DATA_FOLDER);
   });
   ipcMain.handle('setup:set-root', async (_e, dir) => {
     try {
@@ -349,7 +349,10 @@ async function boot() {
   const config = await loadConfig(app.getPath('userData'));
   savedPort = config.port || null;
   savedFeatures = config.features || null;
-  ctx = buildContext(config.dataRoot || defaultDataRoot());
+  // No saved folder (first start of the renamed app): an existing Remiqora folder is used in place, never moved.
+  const found = config.dataRoot ? null : resolveDataRoot();
+  if (found && found.source === 'legacy') console.warn(`L23: using the existing Remiqora data folder ${found.root} (nothing was moved)`);
+  ctx = buildContext(config.dataRoot || found.root);
   // ACE Music installed: its language models are the ones on disk (see settledAceMusicLms), not the first run's pick
   if (savedFeatures) {
     savedFeatures = { ...savedFeatures, aceMusicLms: settledAceMusicLms(savedFeatures.aceMusicLms, ctx.installed, ctx.L) };
@@ -373,7 +376,7 @@ if (!app.requestSingleInstanceLock()) {
     if (win.isMinimized()) win.restore();
     win.focus();
   });
-  app.whenReady().then(boot).catch((err) => { dialog.showErrorBox('Remiqora', err.stack || String(err)); app.exit(1); });
+  app.whenReady().then(boot).catch((err) => { dialog.showErrorBox('L23 Music Studio', err.stack || String(err)); app.exit(1); });
 
   app.on('window-all-closed', () => app.quit());
 

@@ -1,5 +1,5 @@
-appId: io.github.inikolax.remiqora
-productName: Remiqora
+appId: net.latitude23.musicstudio
+productName: L23 Music Studio
 copyright: Copyright © 2026 Nikolay Cherkashin
 directories:
   output: dist
@@ -37,8 +37,8 @@ nsis:
   oneClick: true            # per-user install, no administrator prompt
   perMachine: false
   deleteAppDataOnUninstall: false   # models and projects are the user's data, not ours to delete
-  artifactName: Remiqora-Setup-${version}.${ext}
-  shortcutName: Remiqora
+  artifactName: L23-Music-Studio-Setup.${ext}
+  shortcutName: L23 Music Studio
 
 mac:
   target:
@@ -55,7 +55,7 @@ mac:
   # makes library validation reject Electron's frameworks. A Developer ID and notarization is the real fix.
   identity: "-"
   hardenedRuntime: false
-  artifactName: Remiqora-${version}-${arch}.${ext}
+  artifactName: L23-Music-Studio-${version}-${arch}.${ext}
 
 # Not released: Linux installs from source with setup_linux.sh. Packaging still works, and the first-run screen
 # reports "unsupported" and points to the README.
@@ -63,4 +63,4 @@ linux:
   target: [AppImage]
   category: AudioVideo
   icon: build/icon.png
-  artifactName: Remiqora-${version}-${arch}.${ext}
+  artifactName: L23-Music-Studio-${version}-${arch}.${ext}

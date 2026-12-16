@@ -36,13 +36,14 @@
     }
   },
   "ffmpeg": {
-    "version": "9.0.1",
+    "_comment": "Windows: BtbN FFmpeg-Builds, LGPL shared variant, pinned to a dated autobuild tag (not the rolling 'latest'). Built without --enable-gpl and --enable-nonfree (LGPLv3, --enable-version3); the app only runs ffmpeg.exe as a separate process. See docs/FFMPEG_LICENSING.md. Never switch this to a gpl build or to Gyan.",
+    "version": "n9.1-53-gc00b149001-lgpl-shared",
     "assets": {
       "win32-x64": {
-        "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.0.1/ffmpeg-9.0.1-essentials_build.zip",
-        "sha256": "fec81ae03971d9dd4be3ebe02e263bd2ec1d789483f931bdba5f5715e65da2e9",
-        "bytes": 111253802,
-        "binDir": "ffmpeg-9.0.1-essentials_build/bin"
+        "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-16-13-58/ffmpeg-n9.1-53-gc00b149001-win64-lgpl-shared-9.1.zip",
+        "sha256": "fece908bfa11802a2feaceb4604111f794d55c3635fe80cfac0fee4c1565ca94",
+        "bytes": 82626659,
+        "binDir": "ffmpeg-n9.1-53-gc00b149001-win64-lgpl-shared-9.1/bin"
       },
       "darwin-arm64": {
         "version": "n8.1.2-1",
