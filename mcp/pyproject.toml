@@ -1,0 +1,25 @@
+[project]
+name = "l23-mcp"
+version = "0.1.0"
+description = "Local stdio MCP server for L23 Music Studio (talks only to the loopback backend API)"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = ["mcp==2.3.0", "httpx>=0.27"]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[project.scripts]
+l23-mcp = "l23_mcp.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/l23_mcp"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
