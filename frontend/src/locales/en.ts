@@ -18,6 +18,7 @@ export default {
     secondsUnit: 's',
   },
   header: {
+    theme: { auto: 'Auto (system)', dark: 'Dark', light: 'Light', title: 'Theme: {mode}. Click to change' },
     models: 'Models and settings',
     editor: 'Editor',
     home: 'Home',

@@ -2702,8 +2702,8 @@ onBeforeRouteLeave((_to, _from, next) => {
           />
           <ScorePopover :open="addMenuOpen" :anchor="addMenuBtn" :label="t('editor.addTrack')" :width="340" @close="addMenuOpen = false">
             <div class="se-menu" role="menu">
-              <button type="button" role="menuitem" class="it" @click="addMenuOpen = false; onAddLaneClick()"><span class="ic" style="color: #a855f7"><LibraryIcon /></span><span><b>{{ t('editor.start.library') }}</b><small>{{ t('editor.start.libraryHint') }}</small></span></button>
-              <button type="button" role="menuitem" class="it" @click="addMenuOpen = false; fileInput?.click()"><span class="ic" style="color: #ec4899"><UploadIcon /></span><span><b>{{ t('editor.start.file') }}</b><small>{{ t('editor.start.fileHint') }}</small></span></button>
+              <button type="button" role="menuitem" class="it" @click="addMenuOpen = false; onAddLaneClick()"><span class="ic" style="color: #e66b30"><LibraryIcon /></span><span><b>{{ t('editor.start.library') }}</b><small>{{ t('editor.start.libraryHint') }}</small></span></button>
+              <button type="button" role="menuitem" class="it" @click="addMenuOpen = false; fileInput?.click()"><span class="ic" style="color: #f59e4b"><UploadIcon /></span><span><b>{{ t('editor.start.file') }}</b><small>{{ t('editor.start.fileHint') }}</small></span></button>
               <button type="button" role="menuitem" class="it" @click="addNoteLane('instrument')"><span class="ic" style="color: #06b6d4"><PianoKeysIcon /></span><span><b>{{ t('sampler.track.instrument') }}</b><small>{{ t('editor.start.instrumentHint') }}</small></span></button>
               <button type="button" role="menuitem" class="it" @click="addNoteLane('drums')"><span class="ic" style="color: #eab308"><ScoreIcon name="grid" /></span><span><b>{{ t('sampler.track.drums') }}</b><small>{{ t('editor.start.drumsHint') }}</small></span></button>
               <div class="hr" role="separator"></div>

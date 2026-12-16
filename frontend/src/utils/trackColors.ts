@@ -9,7 +9,13 @@ export interface TrackColorTheme {
   peakMain: string
 }
 
+// Orange (the brand accent) first, so a new project's first lanes start in the brand colour; the saved ids are unchanged.
 export const TRACK_COLORS: TrackColorTheme[] = [
+  {
+    id: 'orange', name: 'Orange', baseHex: '#f97316',
+    rmsLight: 'rgba(251, 146, 60, 0.9)', rmsMain: 'rgba(249, 115, 22, 0.95)', rmsDark: 'rgba(194, 65, 12, 0.5)',
+    peakLight: 'rgba(253, 186, 116, 0.35)', peakMain: 'rgba(249, 115, 22, 0.4)'
+  },
   {
     id: 'purple', name: 'Purple', baseHex: '#a855f7',
     rmsLight: 'rgba(192, 132, 252, 0.9)', rmsMain: 'rgba(168, 85, 247, 0.95)', rmsDark: 'rgba(126, 34, 206, 0.5)',
@@ -39,11 +45,6 @@ export const TRACK_COLORS: TrackColorTheme[] = [
     id: 'yellow', name: 'Yellow', baseHex: '#eab308',
     rmsLight: 'rgba(250, 204, 21, 0.9)', rmsMain: 'rgba(234, 179, 8, 0.95)', rmsDark: 'rgba(161, 98, 7, 0.5)',
     peakLight: 'rgba(253, 224, 71, 0.35)', peakMain: 'rgba(234, 179, 8, 0.4)'
-  },
-  {
-    id: 'orange', name: 'Orange', baseHex: '#f97316',
-    rmsLight: 'rgba(251, 146, 60, 0.9)', rmsMain: 'rgba(249, 115, 22, 0.95)', rmsDark: 'rgba(194, 65, 12, 0.5)',
-    peakLight: 'rgba(253, 186, 116, 0.35)', peakMain: 'rgba(249, 115, 22, 0.4)'
   },
   {
     id: 'red', name: 'Red', baseHex: '#ef4444',

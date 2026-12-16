@@ -44,7 +44,7 @@ function onFile(e: Event): void {
         <div class="hr"></div>
         <button type="button" role="menuitem" class="it" @click="pick('pasteAbc')"><span class="ic"><ScoreIcon name="paste" /></span><span><b>{{ t('score.import.paste') }}</b><small>{{ t('score.import.pasteHint') }}</small></span></button>
         <div class="hr"></div>
-        <div class="px-2.5 pb-0.5 pt-1 text-[12px] text-[#8a8a9c]">{{ t('score.import.exportCap') }}</div>
+        <div class="px-2.5 pb-0.5 pt-1 text-[12px] text-text-dim">{{ t('score.import.exportCap') }}</div>
         <button type="button" role="menuitem" class="it" :disabled="props.empty" @click="pick('exportAbc')"><span class="ic"><ScoreIcon name="abc" /></span><span><b>{{ t('score.import.exportAbc') }}</b><small>{{ t('score.import.exportAbcHint') }}</small></span></button>
         <button type="button" role="menuitem" class="it" :disabled="props.empty" @click="pick('exportMidi')"><span class="ic"><ScoreIcon name="midi" /></span><span><b>{{ t('score.import.exportMidi') }}</b><small>{{ t('score.import.exportMidiHint') }}</small></span></button>
       </div>

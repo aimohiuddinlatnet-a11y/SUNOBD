@@ -107,7 +107,7 @@ defineExpose({ place })
   <Teleport to="body">
     <div
       v-if="open" ref="el" role="dialog" :aria-label="label || undefined"
-      class="score-pop fixed z-[70] max-w-[calc(100vw-16px)] rounded-xl border border-[#3a3a4a] bg-[#1e1e28] text-text shadow-[0_18px_50px_rgba(0,0,0,.55),0_2px_8px_rgba(0,0,0,.4)]"
+      class="score-pop fixed z-[70] max-w-[calc(100vw-16px)] rounded-xl border border-border bg-panel text-text shadow-[0_18px_50px_rgba(0,0,0,.55),0_2px_8px_rgba(0,0,0,.4)]"
       :style="{ left: `${pos.left}px`, top: `${pos.top}px`, width: width ? `${width}px` : undefined, maxHeight: pos.maxHeight != null ? `${pos.maxHeight}px` : undefined, overflowY: pos.maxHeight != null ? 'auto' : undefined }"
     >
       <slot />

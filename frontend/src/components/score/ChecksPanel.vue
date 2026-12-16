@@ -51,7 +51,7 @@ function show(c: Check): void {
       <ScoreIcon
         :name="r.c.level === 'ok' ? 'check' : r.c.level === 'warn' ? 'warn' : 'info'"
         class="mt-px h-[14px] w-[14px] shrink-0"
-        :style="{ color: r.c.level === 'ok' ? '#4ade80' : r.c.level === 'warn' ? '#facc15' : '#7dd3fc' }"
+        :style="{ color: r.c.level === 'ok' ? 'var(--color-status-done)' : r.c.level === 'warn' ? 'var(--color-status-queued)' : 'var(--color-status-running)' }"
         role="img" aria-hidden="false"
         :aria-label="t(`score.checks.level.${r.c.level}`)"
       />
@@ -68,22 +68,22 @@ function show(c: Check): void {
     <button v-if="props.collapsible" type="button" class="flex w-full min-w-0 items-center gap-2 text-start" :aria-expanded="open" @click="open = !open">
       <ScoreIcon :name="open ? 'down' : 'right'" class="h-3.5 w-3.5 shrink-0 text-text-dim" />
       <h4 class="m-0 shrink-0 text-[12.5px] font-semibold">{{ checksTitle }}</h4>
-      <span v-if="warnCount" class="shrink-0 rounded-md bg-[#eab308]/15 px-1.5 text-[11px] font-semibold text-[#facc15]">! {{ warnCount }}</span>
-      <span v-if="okCount" class="shrink-0 rounded-md bg-[#22c55e]/15 px-1.5 text-[11px] font-semibold text-[#4ade80]">✓ {{ okCount }}</span>
-      <span class="min-w-0 truncate text-[11.5px] text-[#8a8a9c]">{{ firstRemark || t('score.checks.allOk') }}</span>
+      <span v-if="warnCount" class="shrink-0 rounded-md bg-status-queued/15 px-1.5 text-[11px] font-semibold text-status-queued">! {{ warnCount }}</span>
+      <span v-if="okCount" class="shrink-0 rounded-md bg-status-done/15 px-1.5 text-[11px] font-semibold text-status-done">✓ {{ okCount }}</span>
+      <span class="min-w-0 truncate text-[11.5px] text-text-dim">{{ firstRemark || t('score.checks.allOk') }}</span>
     </button>
     <h4 v-else class="m-0 flex items-center gap-2 text-[12.5px] font-semibold">
       <ScoreIcon name="wand" class="h-3.5 w-3.5 text-accent" />{{ checksTitle }}
-      <small class="font-medium text-[#8a8a9c]">{{ warnCount ? t('score.checks.warnCount', { n: warnCount }, warnCount) : t('score.checks.allOk') }}</small>
+      <small class="font-medium text-text-dim">{{ warnCount ? t('score.checks.warnCount', { n: warnCount }, warnCount) : t('score.checks.allOk') }}</small>
     </h4>
     <ul v-show="open" class="mt-1.5" :class="props.collapsible ? 'max-h-[45vh] overflow-y-auto' : ''" aria-live="polite">
-      <li v-for="r in rows" :key="r.c.id" class="flex items-start gap-2.5 border-t border-[#2a2a36] py-2 text-[12px] leading-snug first:border-t-0">
+      <li v-for="r in rows" :key="r.c.id" class="flex items-start gap-2.5 border-t border-border py-2 text-[12px] leading-snug first:border-t-0">
         <span
           class="mt-px grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full"
-          :class="r.c.level === 'ok' ? 'bg-[#22c55e]/15 text-[#4ade80]' : r.c.level === 'warn' ? 'bg-[#eab308]/15 text-[#facc15]' : 'bg-[#38bdf8]/15 text-[#7dd3fc]'"
+          :class="r.c.level === 'ok' ? 'bg-status-done/15 text-status-done' : r.c.level === 'warn' ? 'bg-status-queued/15 text-status-queued' : 'bg-status-running/15 text-status-running'"
           :aria-label="t(`score.checks.level.${r.c.level}`)"
         ><ScoreIcon :name="r.c.level === 'ok' ? 'check' : r.c.level === 'warn' ? 'warn' : 'info'" class="h-3 w-3" /></span>
-        <span class="min-w-0 flex-1">{{ r.title }}<small v-if="r.sub" class="block text-[11px] text-[#8a8a9c]">{{ r.sub }}</small></span>
+        <span class="min-w-0 flex-1">{{ r.title }}<small v-if="r.sub" class="block text-[11px] text-text-dim">{{ r.sub }}</small></span>
         <span v-if="r.c.level !== 'ok'" class="flex shrink-0 gap-1">
           <button v-if="r.c.noteIds?.length || r.c.bars?.length" type="button" class="h-6 rounded-md border border-border px-2 text-[11.5px] text-text-dim hover:text-text" @click="show(r.c)">{{ t('score.checks.show') }}</button>
           <button v-if="r.c.fix && !ed.readOnly" type="button" class="h-6 rounded-md border border-accent1/50 px-2 text-[11.5px] text-accent hover:bg-accent1/10" @click="fix(r.c)">{{ t('score.checks.fix') }}</button>

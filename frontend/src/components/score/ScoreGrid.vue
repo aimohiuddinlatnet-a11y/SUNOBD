@@ -267,20 +267,20 @@ defineExpose({ focusGrid })
 
 <template>
   <div
-    ref="root" class="relative flex select-none flex-col overflow-hidden rounded-[10px] border border-border bg-[#14141b] outline-none focus-visible:ring-2 focus-visible:ring-accent1/70"
+    ref="root" class="relative flex select-none flex-col overflow-hidden rounded-[10px] border border-border bg-bg outline-none focus-visible:ring-2 focus-visible:ring-accent1/70"
     :class="{ 'h-full': fill }"
     dir="ltr" tabindex="0" role="group" :aria-label="t('score.grid.label')" :aria-describedby="helpId"
     @keydown="ed.onKey" @wheel="onWheel"
   >
     <p :id="helpId" class="sr-only">{{ t('score.grid.keysHelp') }}</p>
-    <div class="flex h-[30px] shrink-0 border-b border-[#22222c]">
-      <div class="grid shrink-0 place-items-center border-e border-border bg-panel text-[#6e6e80]" :style="{ width: `${keysW}px` }" :title="t('score.grid.sections')">
+    <div class="flex h-[30px] shrink-0 border-b border-border">
+      <div class="grid shrink-0 place-items-center border-e border-border bg-panel text-text-dim" :style="{ width: `${keysW}px` }" :title="t('score.grid.sections')">
         <ScoreIcon name="section" class="h-3.5 w-3.5" aria-hidden="true" /><span class="sr-only">{{ t('score.grid.sections') }}</span>
       </div>
       <div class="min-w-0 flex-1"><SectionsRibbon /></div>
     </div>
-    <div class="flex h-5 shrink-0 border-b border-[#22222c]">
-      <div class="grid shrink-0 place-items-center border-e border-border bg-panel text-[#6e6e80]" :style="{ width: `${keysW}px` }" :title="t('score.grid.bars')">
+    <div class="flex h-5 shrink-0 border-b border-border">
+      <div class="grid shrink-0 place-items-center border-e border-border bg-panel text-text-dim" :style="{ width: `${keysW}px` }" :title="t('score.grid.bars')">
         <ScoreIcon name="bars" class="h-3.5 w-3.5" aria-hidden="true" /><span class="sr-only">{{ t('score.grid.bars') }}</span>
       </div>
       <div class="min-w-0 flex-1"><BarRuler /></div>
@@ -299,10 +299,10 @@ defineExpose({ focusGrid })
         <!-- the form's "Sing with the chords of the notes": pinned over the row's end (the row scrolls under it, and
              the grid's scroll range grows by its width, so the last bars come out from under it) -->
         <div
-          v-if="showSing" ref="singBox" class="sg-sing absolute inset-y-0 end-0 z-[1] flex items-center gap-2.5 border-s border-[#22222c] bg-[#14141b] text-[11.5px]"
+          v-if="showSing" ref="singBox" class="sg-sing absolute inset-y-0 end-0 z-[1] flex items-center gap-2.5 border-s border-border bg-bg text-[11.5px]"
           :class="singMode === 'box' ? 'px-2' : 'ps-2.5 pe-3'" :title="singTitle"
         >
-          <label class="flex items-center gap-1.5 whitespace-nowrap" :class="chordsLocked ? 'cursor-default text-[#6e6e80]' : 'cursor-pointer text-[#a1a1b3] hover:text-text'">
+          <label class="flex items-center gap-1.5 whitespace-nowrap" :class="chordsLocked ? 'cursor-default text-text-dim' : 'cursor-pointer text-text-dim hover:text-text'">
             <input
               type="checkbox" class="sg-sing-box h-3.5 w-3.5 shrink-0 accent-accent1" :checked="!!singChords" :disabled="chordsLocked"
               :aria-label="singMode === 'box' ? t('score.chords.sing') : undefined" :aria-describedby="chordsLocked ? `${helpId}-sing` : undefined"
@@ -343,16 +343,16 @@ defineExpose({ focusGrid })
 
 <style scoped>
 /* the lanes' border: a thin line with a grip in the middle, brighter on hover and while dragged */
-.sg-split::after{content:'';position:absolute;left:50%;top:1px;width:36px;height:4px;margin-left:-18px;border-radius:99px;background:#3a3a48;opacity:0;transition:opacity .12s}
-.sg-split:hover::after,.sg-split:focus-visible::after,.sg-split:active::after{opacity:1;background:#6e6e80}
+.sg-split::after{content:'';position:absolute;left:50%;top:1px;width:36px;height:4px;margin-left:-18px;border-radius:99px;background:var(--sc-edge-strong);opacity:0;transition:opacity .12s}
+.sg-split:hover::after,.sg-split:focus-visible::after,.sg-split:active::after{opacity:1;background:var(--color-text-dim)}
 .sg-split:focus-visible{outline:none}
 .sg-split:focus-visible::after{background:var(--color-accent1)}
 /* the chords gutter button: a quiet square that fits the 30 px row */
-.se-q.sg-mus{width:24px;height:24px;color:#6e6e80}
+.se-q.sg-mus{width:24px;height:24px;color:var(--color-text-dim)}
 .se-q.sg-mus svg{width:14px;height:14px}
 .se-q.sg-mus[aria-pressed=true]{color:var(--color-accent)}
 /* the chords switch over the row's end: a short fade on its start side, so chips slide under it rather than being cut */
-.sg-sing::before{content:'';position:absolute;inset-block:0;inset-inline-end:100%;width:14px;background:linear-gradient(to right,transparent,#14141b);pointer-events:none}
+.sg-sing::before{content:'';position:absolute;inset-block:0;inset-inline-end:100%;width:14px;background:linear-gradient(to right,transparent,var(--sc-surface));pointer-events:none}
 .sg-sing-box:focus-visible,.sg-auto:focus-visible{outline:2px solid var(--color-accent1);outline-offset:2px}
 .sg-sing-box:disabled{opacity:.5;cursor:default}
 </style>

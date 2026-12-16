@@ -103,8 +103,8 @@ function draw(): void {
     // the played part is the same shape under a clip: its edge moves evenly, not a bar at a time
     const played = width * Math.max(0, Math.min(1, props.progress))
     const gradient = ctx.createLinearGradient(0, 0, width, 0)
-    gradient.addColorStop(0, token('--color-accent1', '#a855f7'))
-    gradient.addColorStop(1, token('--color-accent2', '#ec4899'))
+    gradient.addColorStop(0, token('--color-accent1', '#e66b30'))
+    gradient.addColorStop(1, token('--color-accent2', '#f59e4b'))
     ctx.save()
     ctx.beginPath()
     ctx.rect(0, 0, played, height)

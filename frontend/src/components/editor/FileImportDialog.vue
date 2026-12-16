@@ -44,7 +44,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" @mousedown.self="emit('close')">
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] p-4" @mousedown.self="emit('close')">
       <div ref="dialogEl" class="fi" role="dialog" aria-modal="true" aria-labelledby="file-import-title" @keydown="onKeydown">
         <header>
           <div>

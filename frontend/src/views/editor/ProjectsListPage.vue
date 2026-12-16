@@ -166,7 +166,7 @@ onMounted(load)
     <!-- no projects yet: what a project is, and the way to start one -->
     <div v-else-if="projects.length === 0 && !error" class="rounded-2xl border border-dashed border-border bg-panel/40 px-6 py-12 text-center">
       <svg viewBox="0 0 240 64" class="mx-auto h-16 w-60" aria-hidden="true">
-        <rect v-for="(lane, i) in [[8, 70, '#a855f7'], [40, 120, '#3b82f6'], [96, 60, '#ec4899']]" :key="i" :x="lane[0]" :y="6 + i * 20" :width="lane[1]" height="12" rx="3" :fill="String(lane[2])" opacity="0.35" />
+        <rect v-for="(lane, i) in [[8, 70, '#e66b30'], [40, 120, '#3b82f6'], [96, 60, '#f59e4b']]" :key="i" :x="lane[0]" :y="6 + i * 20" :width="lane[1]" height="12" rx="3" :fill="String(lane[2])" opacity="0.35" />
         <line x1="0" x2="240" y1="2" y2="2" stroke="currentColor" class="text-border" />
       </svg>
       <h2 class="mt-5 text-lg font-semibold text-text">{{ t('projectsPage.emptyTitle') }}</h2>

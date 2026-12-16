@@ -47,7 +47,7 @@ function closeFromBackdrop(): void {
     <Transition name="fade">
       <div
         v-if="show"
-        class="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm sm:p-6"
+        class="fixed inset-0 z-[100] flex items-center justify-center bg-[var(--scrim-soft)] p-4 backdrop-blur-sm sm:p-6"
         @pointerdown.self="downOnBackdrop = true"
         @click.self="closeFromBackdrop"
       >

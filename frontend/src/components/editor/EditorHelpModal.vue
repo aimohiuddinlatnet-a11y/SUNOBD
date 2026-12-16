@@ -19,7 +19,7 @@ interface Step { title: string; text: string }
 interface Effect { key: string; text: string }
 /** Clip bars for the tracks zone of the screen map: lane colors, rough lengths. */
 const MAP_CLIPS = [
-  { color: '#ec4899', parts: [[4, 38], [48, 30]] },
+  { color: '#f59e4b', parts: [[4, 38], [48, 30]] },
   { color: '#f97316', parts: [[10, 80]] },
   { color: '#3b82f6', parts: [[4, 50], [58, 34]] },
 ]

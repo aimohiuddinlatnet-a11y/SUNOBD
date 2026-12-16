@@ -136,7 +136,7 @@ watch(() => props.open, async (o) => {
 <template>
   <!-- Teleported: a fixed overlay inside a transformed or filtered parent would be sized to it, not to the screen -->
   <Teleport to="body">
-    <div v-if="open" class="fixed inset-0 z-[60] flex justify-center bg-black/60 sm:items-center sm:p-4" @click.self="emit('close')">
+    <div v-if="open" class="fixed inset-0 z-[60] flex justify-center bg-[var(--scrim)] sm:items-center sm:p-4" @click.self="emit('close')">
       <div
         ref="dialogEl" role="dialog" aria-modal="true" :aria-labelledby="`${uid}-title`"
         class="flex h-full w-full min-w-0 max-w-6xl flex-col overflow-hidden bg-panel shadow-2xl sm:h-[min(880px,calc(100dvh-2rem))] sm:rounded-xl sm:border sm:border-border"
@@ -339,7 +339,7 @@ watch(() => props.open, async (o) => {
 .nh-h{display:flex;align-items:center;gap:10px;margin:0;font-size:18px;font-weight:600;line-height:1.3;color:var(--color-text);scroll-margin-top:8px}
 .nh-h:focus{outline:none}
 .nh-h:focus-visible{outline:2px solid var(--color-accent1);outline-offset:3px;border-radius:4px}
-.nh-n{display:grid;place-items:center;min-width:26px;height:26px;padding:0 6px;border-radius:8px;background:rgba(168,85,247,.18);color:var(--color-accent);font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;flex:none}
+.nh-n{display:grid;place-items:center;min-width:26px;height:26px;padding:0 6px;border-radius:8px;background:rgba(230,107,48,.18);color:var(--color-accent);font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;flex:none}
 .nh-h4{margin:18px 0 0;font-size:14px;font-weight:600;color:var(--color-text)}
 .nh-ul{margin:0;padding-inline-start:1.1rem;list-style:disc}
 .nh-ul>li+li{margin-top:6px}

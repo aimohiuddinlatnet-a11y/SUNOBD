@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./theme/tokens.css";
 
 /* Inter, served from this app (public/fonts, SIL OFL). The page makes no request to any third-party server. */
 @font-face {
@@ -19,11 +20,13 @@
 }
 
 /*
- * Dark-only theme, matching the accent gradient + status-color language both
- * original per-model UIs already used (purple->pink accent, yellow=queued,
- * purple=running, green=done, red=failed, gray=cancelled).
+ * Themes. Dark is the default; light is switched on by <html data-theme="light"> (theme/themeStore.ts: Auto follows
+ * the system, Dark and Light override it and are remembered). The values below are the dark set; the light set and the
+ * non-utility tokens (waveform, timeline, piano roll, mixer, dialogs) are in theme/tokens.css. `static` keeps every
+ * variable in the output, so canvas code can read them with getComputedStyle even when no class uses them.
+ * Accent: Latitude-23 orange #E66B30. Status language: yellow=queued, blue=running, green=done, red=failed, grey=cancelled.
  */
-@theme {
+@theme static {
   --color-bg: #0f0f14;
   --color-panel: #1a1a22;
   --color-panel-2: #20202b;
@@ -32,31 +35,31 @@
   --color-slider-track: #6b6b82;
   --color-text: #e4e4ec;
   --color-text-dim: #9a9aab;
-  --color-accent1: #a855f7;
-  --color-accent2: #ec4899;
-  /* Plain accent, a light text color: the clip M/S/W toggles and the unsaved
-   * dot (text-accent, bg-accent/20). Without this token those classes
-   * generate no CSS at all. Lighter than accent1 so small text stays above
-   * 4.5:1 on panel, panel-2, the clip header and its own /20 tint, where
-   * accent1 drops to about 3:1. Too light for a fill behind white text. */
-  --color-accent: #d8b4fe;
-  /* Fills behind white text (filled buttons, the accent gradient): white on accent1 is 3.96:1 and on accent2
-   * 3.53:1, under AA's 4.5:1. These darker ones give 5.38:1 (#9333ea) and 4.60:1 (#db2777). accent1/accent2
-   * stay for text, borders, lights and the waveform. */
-  --color-accent1-strong: #9333ea;
-  --color-accent2-strong: #db2777;
-  /* Accent-coloured text such as a link: accent1 is 4.37:1 on the panel; this one is 5.82:1 on the page (#0f0f14),
-   * 5.27:1 on the panel (#1a1a22) and 4.91:1 on panel-2 (#20202b). */
-  --color-accent1-text: #b46bf8;
+  --color-brand: #e66b30;
+  --color-accent1: #e66b30;
+  --color-accent2: #f59e4b;
+  /* Plain accent, a light text color (the clip M/S/W toggles, the unsaved dot): 7.85:1 on panel-2. */
+  --color-accent: #f7a072;
+  /* Fills behind white text (filled buttons, the accent gradient): white on #e66b30 is only 3.23:1; these give 5.18:1
+   * (#c2410c) and 5.02:1 (#b45309). accent1/accent2 stay for text on dark, borders, lights and the waveform. */
+  --color-accent1-strong: #c2410c;
+  --color-accent2-strong: #b45309;
+  /* Accent-coloured text such as a link: 6.66:1 on panel-2, more on the others. */
+  --color-accent1-text: #f28c5a;
+  --color-focus: #f28c5a;
+  --color-hover: rgba(255, 255, 255, 0.06);
   --color-status-queued: #eab308;
   --color-status-running: #38bdf8;
   --color-status-done: #22c55e;
   --color-status-failed: #ef4444;
-  --color-status-cancelled: #6b7280;
+  --color-status-cancelled: #8b92a0;
 }
 
 html {
   color-scheme: dark;
+}
+html[data-theme='light'] {
+  color-scheme: light;
 }
 
 body {
@@ -138,7 +141,7 @@ input[type="range"]::-webkit-slider-runnable-track {
 }
 
 input[type="range"]:hover::-webkit-slider-runnable-track {
-  background: color-mix(in srgb, var(--color-slider-track) 70%, white);
+  background: color-mix(in srgb, var(--color-slider-track) 70%, var(--color-text));
 }
 
 input[type="range"]::-webkit-slider-thumb {
@@ -149,7 +152,7 @@ input[type="range"]::-webkit-slider-thumb {
   height: 12px;
   width: 12px;
   border-radius: 50%;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--slider-thumb-shadow);
   transition: transform 0.1s, box-shadow 0.2s, background-color 0.2s;
 }
 
@@ -171,7 +174,7 @@ input[type="range"]:focus:not(:focus-visible) {
 }
 
 input[type="range"]:focus-visible {
-  outline: 2px solid var(--color-accent1);
+  outline: 2px solid var(--color-focus);
   outline-offset: 3px;
   border-radius: 99px;
 }
@@ -188,7 +191,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--scroll-track);
   border-radius: 8px;
 }
 

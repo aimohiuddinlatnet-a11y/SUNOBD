@@ -128,7 +128,7 @@ const titleId = computed(() => `assist-title-${props.engine}`)
 <template>
   <Teleport to="body">
     <div
-      v-if="open" class="as-backdrop fixed inset-0 z-50 flex justify-center bg-black/60 sm:items-center sm:p-4 max-md:items-end"
+      v-if="open" class="as-backdrop fixed inset-0 z-50 flex justify-center bg-[var(--scrim)] sm:items-center sm:p-4 max-md:items-end"
       @mousedown.self="closeAssistant"
     >
       <form

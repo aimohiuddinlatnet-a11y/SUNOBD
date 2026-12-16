@@ -78,22 +78,22 @@ function toggleTwo(): void {
       <button
         v-for="c in triads" :key="c.name" type="button" class="sc-tile h-10"
         :class="{ on: current === c.name }" :aria-pressed="current === c.name" @click="pick(c.name)"
-      ><b class="text-[13px] font-semibold">{{ displayChord(c.name) }}</b><small v-if="musicianView" class="font-mono text-[10px] text-[#8a8a9c]">{{ c.roman }}</small></button>
+      ><b class="text-[13px] font-semibold">{{ displayChord(c.name) }}</b><small v-if="musicianView" class="font-mono text-[10px] text-text-dim">{{ c.roman }}</small></button>
     </div>
-    <p class="mb-1.5 mt-3 text-[12px] text-[#8a8a9c]">{{ minor ? t('score.chords.oftenMinor') : t('score.chords.oftenMajor') }}</p>
+    <p class="mb-1.5 mt-3 text-[12px] text-text-dim">{{ minor ? t('score.chords.oftenMinor') : t('score.chords.oftenMajor') }}</p>
     <div class="grid grid-cols-3 gap-1.5">
       <button v-for="c in extras" :key="c.name" type="button" class="sc-tile h-8" :class="{ on: current === c.name }" :aria-pressed="current === c.name" @click="pick(c.name)">
-        <span class="text-[12.5px]">{{ displayChord(c.name) }}<small v-if="c.roman && musicianView" class="ms-1 text-[10px] text-[#8a8a9c]">{{ c.roman }}</small></span>
+        <span class="text-[12.5px]">{{ displayChord(c.name) }}<small v-if="c.roman && musicianView" class="ms-1 text-[10px] text-text-dim">{{ c.roman }}</small></span>
       </button>
     </div>
-    <button type="button" class="mb-1.5 mt-3 flex items-center gap-1 text-[12px] text-[#8a8a9c] hover:text-text" :aria-expanded="moreOpen" @click="moreOpen = !moreOpen">
+    <button type="button" class="mb-1.5 mt-3 flex items-center gap-1 text-[12px] text-text-dim hover:text-text" :aria-expanded="moreOpen" @click="moreOpen = !moreOpen">
       {{ t('score.chords.more') }}<ScoreIcon :name="moreOpen ? 'up' : 'down'" class="h-3 w-3" />
     </button>
     <div v-if="moreOpen" class="grid grid-cols-3 gap-1.5">
       <button v-for="c in more" :key="c" type="button" class="sc-tile h-8" :class="{ on: current === c }" :aria-pressed="current === c" :title="musicianView ? chordRoman(c, key) : undefined" @click="pick(c)"><span class="text-[12.5px]">{{ displayChord(c) }}</span></button>
     </div>
     <!-- what else can be done with this bar's chord: rows with icons, not a second set of bordered buttons -->
-    <div class="se-list -mx-1.5 -mb-1.5 mt-2.5 border-t border-[#33333f] !px-0 pt-1.5">
+    <div class="se-list -mx-1.5 -mb-1.5 mt-2.5 border-t border-border !px-0 pt-1.5">
       <button type="button" class="it" :disabled="!current" @click="listen()"><ScoreIcon name="play" />{{ t('score.chords.listen') }}</button>
       <button type="button" class="it" :disabled="beat > 0" @click="toggleTwo"><ScoreIcon name="section" />{{ twoInBar ? t('score.chords.oneInBar') : t('score.chords.twoInBar') }}</button>
       <button type="button" class="it" :disabled="!current" @click="remove"><ScoreIcon name="trash" />{{ t('score.chords.remove') }}</button>
@@ -103,8 +103,8 @@ function toggleTwo(): void {
 
 <style scoped>
 .sc-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;border-radius:8px;border:1px solid var(--color-border);background:var(--color-panel-2);color:var(--color-text)}
-.sc-tile:hover{border-color:#3d3d4d}
-.sc-tile.on{border-color:rgba(236,72,153,.7);background:rgba(236,72,153,.15);color:#f9a8d4}
+.sc-tile:hover{border-color:var(--sc-edge-strong)}
+.sc-tile.on{border-color:color-mix(in srgb,var(--color-accent1) 70%,transparent);background:color-mix(in srgb,var(--color-accent1) 15%,transparent);color:var(--color-accent1-text)}
 .se-list .it:disabled{opacity:.4;cursor:default}
 .se-list .it:disabled:hover{background:transparent}
 </style>

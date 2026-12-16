@@ -258,7 +258,7 @@ watch([() => store.session, candidateLanes], ([session, lanes]) => {
 }, { immediate: true })
 
 function laneColor(colorId?: string): string {
-  return TRACK_COLORS.find((c) => c.id === colorId)?.baseHex ?? '#a855f7'
+  return TRACK_COLORS.find((c) => c.id === colorId)?.baseHex ?? '#e66b30'
 }
 
 // ---- Where ----

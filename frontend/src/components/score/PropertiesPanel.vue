@@ -104,7 +104,7 @@ defineExpose({ focusAbc: () => abcPane.value?.focus() })
         >
           <span class="truncate">{{ tabLabel(id) }}</span>
           <span v-if="id === 'checks' && warnCount" class="se-count warn !h-4 !px-1.5 !text-[11px]" :aria-label="t('score.checks.warnCount', { n: warnCount }, warnCount)">{{ warnCount }}</span>
-          <ScoreIcon v-else-if="id === 'abc' && ed.warnings.value.length" name="warn" class="!h-3 !w-3 text-[#facc15]" role="img" aria-hidden="false" :aria-label="t('score.abc.warnings', { n: ed.warnings.value.length }, ed.warnings.value.length)" />
+          <ScoreIcon v-else-if="id === 'abc' && ed.warnings.value.length" name="warn" class="!h-3 !w-3 text-status-queued" role="img" aria-hidden="false" :aria-label="t('score.abc.warnings', { n: ed.warnings.value.length }, ed.warnings.value.length)" />
         </button>
       </div>
       <button v-if="overlay" type="button" class="se-q icon" :title="`${t('score.common.close')} · Esc`" :aria-label="t('score.common.close')" @click="emit('close')"><ScoreIcon name="close" /></button>
@@ -137,7 +137,7 @@ defineExpose({ focusAbc: () => abcPane.value?.focus() })
             </div>
             <div class="se-row justify-between">
               <button type="button" class="se-q" :title="`${t('score.selection.duplicate')} · Ctrl D`" @click="ed.duplicateSelection()"><ScoreIcon name="copy" />{{ t('score.selection.duplicate') }}</button>
-              <button type="button" class="se-q" style="color:#fca5a5" :title="`${t('score.selection.delete')} · Del`" @click="ed.deleteSelection()"><ScoreIcon name="trash" />{{ t('score.selection.delete') }}</button>
+              <button type="button" class="se-q" style="color:var(--color-status-failed)" :title="`${t('score.selection.delete')} · Del`" @click="ed.deleteSelection()"><ScoreIcon name="trash" />{{ t('score.selection.delete') }}</button>
             </div>
             <ScorePopover :open="durOpen" :anchor="durBtn" :label="t('score.selection.duration')" @close="durOpen = false">
               <div class="se-list" role="menu">

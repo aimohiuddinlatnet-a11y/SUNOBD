@@ -79,7 +79,7 @@ function pickGrid(g: number | 'off' | 'dur'): void {
         <button
           v-for="d in TRIPLET_DURATIONS" :key="d.ticks" type="button" role="menuitemradio" class="it" :aria-checked="ui.dur === d.ticks"
           :title="t('score.tools.tripletTip')" @click="pickDur(d.ticks)"
-        ><ScoreIcon name="note" />{{ durLabel(d.ticks) }}<span class="k text-[12px] text-[#8a8a9c]">{{ t('score.tools.triplet') }}</span></button>
+        ><ScoreIcon name="note" />{{ durLabel(d.ticks) }}<span class="k text-[12px] text-text-dim">{{ t('score.tools.triplet') }}</span></button>
         <button type="button" role="menuitemradio" class="it" :aria-checked="ui.dur === 0" :title="t('score.tools.restTip')" @click="pickDur(0)">
           <ScoreIcon name="rest" />{{ t('score.tools.rest') }}<span class="se-kbd k">6</span>
         </button>
@@ -89,10 +89,10 @@ function pickGrid(g: number | 'off' | 'dur'): void {
       <div class="se-list" role="menu" :aria-label="t('score.rollUi.grid')">
         <p class="cap m-0">{{ t('score.rollUi.gridMenu') }}</p>
         <button type="button" role="menuitemradio" class="it" :aria-checked="ui.snapGrid === 'off'" @click="pickGrid('off')">
-          <ScoreIcon name="close" />{{ t('score.rollUi.gridOff') }}<span class="k text-[12px] text-[#8a8a9c]">{{ t('score.rollUi.gridOffSub') }}</span>
+          <ScoreIcon name="close" />{{ t('score.rollUi.gridOff') }}<span class="k text-[12px] text-text-dim">{{ t('score.rollUi.gridOffSub') }}</span>
         </button>
         <button type="button" role="menuitemradio" class="it" :aria-checked="ui.snapGrid === 'dur'" @click="pickGrid('dur')">
-          <ScoreIcon name="note" />{{ t('score.rollUi.gridDur') }}<span class="k text-[12px] text-[#8a8a9c]">{{ durLabel(ui.dur || ui.restDur) }}</span>
+          <ScoreIcon name="note" />{{ t('score.rollUi.gridDur') }}<span class="k text-[12px] text-text-dim">{{ durLabel(ui.dur || ui.restDur) }}</span>
         </button>
         <div class="hr" role="separator"></div>
         <div class="px-1.5 pb-1">
@@ -104,7 +104,7 @@ function pickGrid(g: number | 'off' | 'dur'): void {
           </div>
         </div>
         <div class="flex items-center gap-2 px-1.5 pb-1">
-          <span class="ps-1 text-[11.5px] text-[#8a8a9c]">{{ t('score.tools.triplets') }}</span>
+          <span class="ps-1 text-[11.5px] text-text-dim">{{ t('score.tools.triplets') }}</span>
           <div class="se-tray" role="radiogroup" :aria-label="t('score.tools.triplets')">
             <button
               v-for="g in TRIPLET_GRIDS" :key="g.ticks" type="button" role="radio" :aria-checked="ui.snapGrid === g.ticks"
@@ -112,7 +112,7 @@ function pickGrid(g: number | 'off' | 'dur'): void {
             >{{ durLabel(g.ticks) }}</button>
           </div>
         </div>
-        <p class="m-0 max-w-[230px] px-2.5 pb-1.5 pt-0.5 text-[11px] leading-snug text-[#6e6e80]">{{ t('score.rollUi.tripletsHint') }}</p>
+        <p class="m-0 max-w-[230px] px-2.5 pb-1.5 pt-0.5 text-[11px] leading-snug text-text-dim">{{ t('score.rollUi.tripletsHint') }}</p>
       </div>
     </ScorePopover>
   </div>

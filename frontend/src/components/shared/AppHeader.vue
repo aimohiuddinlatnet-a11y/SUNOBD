@@ -12,6 +12,7 @@ import IdeaGuide from '../idea/IdeaGuide.vue'
 import ResourceMeters from './ResourceMeters.vue'
 import HeaderLanguage from './HeaderLanguage.vue'
 import HeaderMore from './HeaderMore.vue'
+import ThemeToggle from '../../theme/ThemeToggle.vue'
 import TimelineIcon from './icons/TimelineIcon.vue'
 import SparklesIcon from './icons/SparklesIcon.vue'
 import LibraryIcon from './icons/LibraryIcon.vue'
@@ -66,7 +67,7 @@ const sections = computed(() => [
   { to: '/library', label: t('header.library'), title: t('header.desc.library'), icon: LibraryIcon, current: onLibrary.value },
   { to: '/editor', label: t('header.editor'), title: t('header.desc.editor'), icon: TimelineIcon, current: onEditor.value },
 ])
-const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1'
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
 </script>
 
 <template>
@@ -124,6 +125,8 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
       <div class="ms-auto flex shrink-0 items-center gap-1 sm:min-w-0 sm:shrink sm:gap-1.5">
         <!-- the status unit: what holds the GPU and how full the memory is; a click opens the details -->
         <ResourceMeters class="sm:me-1 md:me-2" />
+        <!-- the theme: Auto (system), Dark, Light - always visible, also on a phone -->
+        <ThemeToggle />
         <div class="hidden items-center gap-1 md:flex">
           <HeaderLanguage />
           <!-- Models and settings: a settings page, so a gear beside the help rather than a section -->

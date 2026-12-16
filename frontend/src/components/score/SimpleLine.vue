@@ -8,6 +8,9 @@ import type { LineMap } from '../../audio/score/lyricsMap'
 import { pianoKey } from '../../audio/pianoSynth'
 import { useScoreEditor } from './useScoreEditor'
 import ScoreIcon from './ScoreIcon.vue'
+import { useScoreColor } from './scoreUi'
+
+const c = useScoreColor()
 
 /**
  * One lyrics line of the simple view: its melody as joined dots, the syllables under them, one count row under that,
@@ -228,11 +231,11 @@ const btnPlay = computed(() => (linePlaying.value ? t('score.simple.stop') : t('
         <svg :width="drawW" :height="H" :viewBox="`0 0 ${drawW} ${H}`" class="block select-none" @pointermove="onMove" @pointerup="onUp" @pointercancel="onUp" @lostpointercapture="onUp">
           <g class="sl-grid" aria-hidden="true">
             <template v-for="g in grid" :key="g.y">
-              <line x1="0" :x2="drawW" :y1="g.y" :y2="g.y" :stroke="g.tonic ? 'rgba(168,85,247,.22)' : 'rgba(255,255,255,.045)'" />
-              <text v-if="g.label" x="2" :y="g.y + 3" fill="#6e6e80" font-size="9.5">{{ g.label }}</text>
+              <line x1="0" :x2="drawW" :y1="g.y" :y2="g.y" :stroke="g.tonic ? c('rgba(230,107,48,.22)') : c('rgba(255,255,255,.045)')" />
+              <text v-if="g.label" x="2" :y="g.y + 3" :fill="c('#6e6e80')" font-size="9.5">{{ g.label }}</text>
             </template>
           </g>
-          <path v-if="notes.length > 1" :d="path" fill="none" stroke="#a855f7" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" opacity=".6" aria-hidden="true" />
+          <path v-if="notes.length > 1" :d="path" fill="none" :stroke="c('#e66b30')" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" opacity=".6" aria-hidden="true" />
           <g>
             <circle
               v-for="(n, k) in notes" :key="n.id" data-dot
@@ -252,8 +255,8 @@ const btnPlay = computed(() => (linePlaying.value ? t('score.simple.stop') : t('
             <circle class="sl-ring-c" :cx="r.x" :cy="r.y" r="5" fill="none" stroke-width="1.5" stroke-dasharray="2.5 2.5" />
           </g>
           <g v-if="tip" pointer-events="none">
-            <rect :x="tip.x" :y="tip.y" :width="tip.w" height="20" rx="6" fill="#0b0b10" stroke="#3a3a48" />
-            <text :x="tip.x + tip.w / 2" :y="tip.y + 14" fill="#e4e4ec" font-size="11" text-anchor="middle">{{ tip.text }}</text>
+            <rect :x="tip.x" :y="tip.y" :width="tip.w" height="20" rx="6" :fill="c('#0b0b10')" :stroke="c('#3a3a48')" />
+            <text :x="tip.x + tip.w / 2" :y="tip.y + 14" :fill="c('#e4e4ec')" font-size="11" text-anchor="middle">{{ tip.text }}</text>
           </g>
         </svg>
         <div class="sl-syl" :style="{ width: drawW + 'px' }">
@@ -302,37 +305,37 @@ const btnPlay = computed(() => (linePlaying.value ? t('score.simple.stop') : t('
 
 <style scoped>
 .sl-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 8px;border-radius:10px;transition:background-color .15s}
-.sl-line.hand{background:rgba(255,255,255,.03)}
+.sl-line.hand{background:color-mix(in srgb,var(--color-text) 3%,transparent)}
 .compact{grid-template-columns:minmax(0,1fr)}
 .sl-box{position:relative;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
 .sl-grid{opacity:0;transition:opacity .15s}
 .sl-line:hover .sl-grid,.sl-line.hand .sl-grid,.sl-line.held .sl-grid{opacity:1}
 .sl-ctr{display:flex;align-items:center;gap:2px}
 .sl-ctr svg{width:13px;height:13px}
-.sl-cnt{display:flex;align-items:center;gap:6px;height:28px;padding-inline-start:12px;font-size:12px;color:#8a8a9c;min-width:0;white-space:nowrap}
+.sl-cnt{display:flex;align-items:center;gap:6px;height:28px;padding-inline-start:12px;font-size:12px;color:var(--color-text-dim);min-width:0;white-space:nowrap}
 .sl-cnt>svg{width:13px;height:13px;flex:none}
-.sl-cnt .ok{color:#4ade80}
-.sl-cnt .warn{color:#facc15}
-.sl-cnt .dim{color:#6e6e80}
+.sl-cnt .ok{color:var(--color-status-done)}
+.sl-cnt .warn{color:var(--color-status-queued)}
+.sl-cnt .dim{color:var(--color-text-dim)}
 .sl-link{color:var(--color-accent1-text);font-size:12px;flex:none;border-radius:4px;padding:0 2px}
 .sl-link:hover{text-decoration:underline;text-underline-offset:2px}
-.sl-dot{fill:#e879f9;stroke:transparent;stroke-width:2;cursor:ns-resize;outline:none}
-.sl-dot.mel{fill:#8a8a9c}
-.sl-dot.oor{fill:#f87171}
-.sl-dot.sel{stroke:#fff}
-.sl-dot.play{stroke:#fff;stroke-width:3;filter:drop-shadow(0 0 4px #ec4899)}
-.sl-dot.dragging{fill:#fff;stroke:#e879f9;stroke-width:3}
-.sl-dot:focus-visible{stroke:#fff;stroke-width:3;filter:drop-shadow(0 0 3px #a855f7)}
+.sl-dot{fill:var(--color-accent1);stroke:transparent;stroke-width:2;cursor:ns-resize;outline:none}
+.sl-dot.mel{fill:var(--color-text-dim)}
+.sl-dot.oor{fill:var(--color-status-failed)}
+.sl-dot.sel{stroke:var(--sc-sel)}
+.sl-dot.play{stroke:var(--sc-sel);stroke-width:3;filter:drop-shadow(0 0 4px #f59e4b)}
+.sl-dot.dragging{fill:var(--color-text);stroke:var(--color-accent1);stroke-width:3}
+.sl-dot:focus-visible{stroke:var(--sc-sel);stroke-width:3;filter:drop-shadow(0 0 3px #e66b30)}
 .sl-ring{cursor:pointer;outline:none}
-.sl-ring-c{stroke:#facc15;opacity:.85}
+.sl-ring-c{stroke:var(--color-status-queued);opacity:.85}
 .sl-ring:hover .sl-ring-c{opacity:1;stroke-width:2}
 .sl-syl{position:relative;height:20px;font-size:13px}
 .sl-s{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap;color:var(--color-text);line-height:20px;padding:0 1px;border-radius:4px}
-.sl-s:hover{background:rgba(168,85,247,.18)}
-.sl-s.mel{color:#6e6e80}
-.sl-s.sel{color:#f9a8d4}
-.sl-s.miss{color:#facc15}
+.sl-s:hover{background:rgba(230,107,48,.18)}
+.sl-s.mel{color:var(--color-text-dim)}
+.sl-s.sel{color:var(--color-accent1-text)}
+.sl-s.miss{color:var(--color-status-queued)}
 .sl-s.miss:hover{background:none}
-.sl-text{color:#6e6e80;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;padding-inline-start:12px}
+.sl-text{color:var(--color-text-dim);line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;padding-inline-start:12px}
 @media (prefers-reduced-motion: reduce){.sl-line,.sl-grid{transition:none}}
 </style>

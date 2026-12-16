@@ -164,7 +164,7 @@ function onDrop(e: DragEvent): void {
           <select v-model.number="tonic" class="bg-transparent font-semibold text-text outline-none" :aria-label="t('score.chips.key')">
             <option v-for="(k, i) in TONICS" :key="k.label" :value="i" class="bg-panel">{{ k.label }}</option>
           </select>
-          <select v-model="minor" class="bg-transparent text-[11.5px] text-[#8a8a9c] outline-none" :aria-label="t('score.chips.mode')">
+          <select v-model="minor" class="bg-transparent text-[11.5px] text-text-dim outline-none" :aria-label="t('score.chips.mode')">
             <option :value="true" class="bg-panel">{{ t('score.chips.minor') }}</option>
             <option :value="false" class="bg-panel">{{ t('score.chips.major') }}</option>
           </select>
@@ -205,22 +205,22 @@ function onDrop(e: DragEvent): void {
 
 <style scoped>
 .se-empty{outline:2px dashed transparent;outline-offset:-2px;transition:outline-color .12s,background-color .12s}
-.se-empty.over{outline-color:var(--color-accent1);background:rgba(168,85,247,.06)}
+.se-empty.over{outline-color:var(--color-accent1);background:rgba(230,107,48,.06)}
 .se-way{display:flex;flex-wrap:wrap;align-items:center;gap:14px;border-radius:12px;padding:16px;background:var(--color-panel-2)}
-.se-way .ic{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:10px;background:rgba(168,85,247,.14)}
+.se-way .ic{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:10px;background:rgba(230,107,48,.14)}
 .se-way .tx{flex:1 1 240px;min-width:0}
 .se-way h3{margin:0;font-size:14.5px;font-weight:600}
 .se-way p{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--color-text-dim)}
 /* the row is panel-2 already: a quiet button needs a lighter hover to show */
-.se-way .se-btn.plain:hover:not(:disabled){background:#282836}
+.se-way .se-btn.plain:hover:not(:disabled){background:var(--color-hover)}
 .se-tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;padding:14px;border-radius:10px;background:var(--color-panel-2);text-align:left;color:var(--color-text);transition:background-color .12s}
 .se-tile svg{margin-bottom:8px;color:var(--color-text-dim)}
 .se-tile b{font-size:13px;font-weight:600}
 .se-tile span{font-size:12px;line-height:1.4;color:var(--color-text-dim)}
-.se-tile:hover{background:#282836}
+.se-tile:hover{background:var(--color-hover)}
 .se-tile:focus-visible{outline:2px solid var(--color-accent1);outline-offset:2px}
-.se-tile.on{background:rgba(168,85,247,.16)}
+.se-tile.on{background:rgba(230,107,48,.16)}
 .se-tile.on svg{color:var(--color-accent)}
-.se-btn.se-make:hover:not(:disabled){background:rgba(168,85,247,.28)}
+.se-btn.se-make:hover:not(:disabled){background:rgba(230,107,48,.28)}
 @media (prefers-reduced-motion: reduce){.se-empty,.se-tile{transition:none}}
 </style>

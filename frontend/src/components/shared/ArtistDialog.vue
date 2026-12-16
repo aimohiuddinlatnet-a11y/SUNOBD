@@ -30,7 +30,7 @@ function submit() {
 
 <template>
   <Teleport to="body">
-    <div v-if="settings.dialogOpen" class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 sm:items-center" @mousedown.self="settings.closeDialog()">
+    <div v-if="settings.dialogOpen" class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[var(--scrim)] p-4 sm:items-center" @mousedown.self="settings.closeDialog()">
       <form
         ref="dialogEl"
         role="dialog"

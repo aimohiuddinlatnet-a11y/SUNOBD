@@ -1,31 +1,59 @@
 /**
  * Drawing helpers shared by the Sampler's piano roll, drum grid and loop lane (canvas, so a few thousand notes stay
- * smooth): a canvas sized to its box at the screen's pixel ratio, the bar ruler and the time grid. The colours are the
- * score editor's (a dark panel, violet notes).
+ * smooth): a canvas sized to its box at the screen's pixel ratio, the bar ruler and the time grid. The colours come from the theme's CSS
+ * tokens (COLORS, refreshed when the theme changes).
  */
 
 import { noteLabel } from '../../audio/score/theory'
+import { cssVar } from '../../theme/cssVars'
+import { THEME_EVENT } from '../../theme/themeStore'
 
-export const COLORS = {
-  bg: '#16161e',
-  rowBlack: '#13131a',
-  rowScale: '#1b1b25',
-  rowC: '#2a2a36',
-  line: 'rgba(255,255,255,0.035)',
-  beat: 'rgba(255,255,255,0.07)',
-  bar: 'rgba(255,255,255,0.16)',
-  note: '#9333ea',
-  noteHi: '#c084fc',
-  noteEdge: 'rgba(255,255,255,0.18)',
-  sel: '#e9d5ff',
-  ghost: 'rgba(154,154,171,0.16)',
-  playhead: '#f472b6',
-  loop: 'rgba(168,85,247,0.16)',
-  loopEdge: 'rgba(216,180,254,0.7)',
-  text: '#9a9aab',
-  textHi: '#e4e4ec',
-  band: 'rgba(216,180,254,0.12)',
-  bandEdge: 'rgba(216,180,254,0.6)',
+/** CSS token (theme/tokens.css, dark and light) behind each colour, and the dark fallback for when styles are absent. */
+const TOKENS: Record<string, [string, string]> = {
+  bg: ['--roll-bg', '#16161e'],
+  rowBlack: ['--roll-row-black', '#13131a'],
+  rowScale: ['--roll-row-scale', '#1b1b25'],
+  rowC: ['--roll-row-c', '#2a2a36'],
+  line: ['--roll-line', 'rgba(255,255,255,0.035)'],
+  beat: ['--roll-beat', 'rgba(255,255,255,0.07)'],
+  bar: ['--roll-bar', 'rgba(255,255,255,0.16)'],
+  note: ['--roll-note', '#c2410c'],
+  noteHi: ['--roll-note-hi', '#f59e4b'],
+  noteEdge: ['--roll-note-edge', 'rgba(255,255,255,0.18)'],
+  sel: ['--roll-sel', '#ffe2cf'],
+  ghost: ['--roll-ghost', 'rgba(154,154,171,0.16)'],
+  playhead: ['--roll-playhead', '#f59e4b'],
+  loop: ['--roll-loop', 'rgba(230,107,48,0.16)'],
+  loopEdge: ['--roll-loop-edge', 'rgba(247,160,114,0.7)'],
+  text: ['--roll-text', '#9a9aab'],
+  textHi: ['--roll-text-hi', '#e4e4ec'],
+  band: ['--roll-band', 'rgba(247,160,114,0.12)'],
+  bandEdge: ['--roll-band-edge', 'rgba(247,160,114,0.6)'],
+  endShade: ['--roll-end-shade', 'rgba(0,0,0,0.35)'],
+  ruler: ['--roll-ruler', '#1a1a22'],
+  keyWhite: ['--roll-key-white', '#d8d8e0'],
+  keyBlack: ['--roll-key-black', '#1f1f27'],
+  keyLine: ['--roll-key-line', 'rgba(0,0,0,0.18)'],
+  keyText: ['--roll-key-text', 'rgba(255,255,255,0.75)'],
+  keyTextSel: ['--roll-key-text-sel', '#431407'],
+  keyLabel: ['--roll-key-label', '#44444f'],
+  keyLit: ['--roll-key-lit', 'rgba(194,65,12,0.55)'],
+  velBg: ['--roll-vel-bg', '#121218'],
+  drumAlt: ['--roll-drum-alt', 'rgba(255,255,255,0.045)'],
+  drumLine: ['--roll-drum-line', 'rgba(255,255,255,0.055)'],
+  drumBeat: ['--roll-drum-beat', 'rgba(255,255,255,0.10)'],
+  drumLoop: ['--roll-drum-loop', 'rgba(194,65,12,0.16)'],
+}
+
+/** The colours in use now; read from the CSS tokens, so the theme decides them. Mutated in place on a theme change (refreshColors), so a redraw picks up the new ones. */
+export const COLORS: Record<keyof typeof TOKENS, string> = Object.fromEntries(Object.entries(TOKENS).map(([k, [, d]]) => [k, d])) as Record<keyof typeof TOKENS, string>
+
+export function refreshColors(): void {
+  for (const k in TOKENS) COLORS[k] = cssVar(TOKENS[k][0], TOKENS[k][1])
+}
+if (typeof window !== 'undefined') {
+  refreshColors()
+  window.addEventListener(THEME_EVENT, refreshColors)
 }
 
 /** The 2D context of a canvas sized to its CSS box (crisp on a HiDPI screen); null when it has no size. */
@@ -70,14 +98,14 @@ export function drawTimeLines(g: CanvasRenderingContext2D, v: TimeView, h: numbe
   // the song's end
   const endX = v.totalTicks * v.ppt - v.scrollPx
   if (endX < v.width) {
-    g.fillStyle = 'rgba(0,0,0,0.35)'
+    g.fillStyle = COLORS.endShade
     g.fillRect(endX, 0, v.width - endX, h)
   }
 }
 
 /** The bar ruler: bar numbers, beat ticks, the looped range, the playhead's head. */
 export function drawRuler(g: CanvasRenderingContext2D, v: TimeView, h: number, loop: [number, number] | null, playhead: number | null): void {
-  g.fillStyle = '#1a1a22'
+  g.fillStyle = COLORS.ruler
   g.fillRect(0, 0, v.width, h)
   if (loop) {
     const a = loop[0] * v.ppt - v.scrollPx

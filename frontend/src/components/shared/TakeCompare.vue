@@ -144,7 +144,7 @@ async function undo(): Promise<void> {
 <template>
   <!-- Teleported: inside the header or a scrolled panel a fixed overlay would be sized to it, not the screen -->
   <Teleport to="body">
-    <div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 sm:items-center" @mousedown.self="emit('close')">
+    <div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[var(--scrim)] p-4 sm:items-center" @mousedown.self="emit('close')">
       <div
         ref="dialogEl" role="dialog" aria-modal="true" aria-labelledby="take-compare-title" aria-describedby="take-compare-keys"
         class="my-8 w-full max-w-2xl rounded-xl border border-border bg-panel p-5 shadow-2xl" @keydown="onKeydown"

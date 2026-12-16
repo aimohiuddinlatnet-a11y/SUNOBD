@@ -48,7 +48,7 @@ onBeforeUnmount(() => ro?.disconnect())
   <section class="es" :style="width ? { width: `${width}px` } : undefined" :aria-label="t('editor.start.title')" :aria-busy="busy">
     <h2>{{ t('editor.start.title') }}</h2>
     <div class="ways" :class="{ narrow: width > 0 && width < 720 }">
-      <button type="button" style="--c: #a855f7" :disabled="busy" @click="emit('library')">
+      <button type="button" style="--c: #e66b30" :disabled="busy" @click="emit('library')">
         <LibraryIcon /><span><b>{{ t('editor.start.library') }}</b><small>{{ t('editor.start.libraryHint') }}</small></span>
       </button>
       <button type="button" style="--c: #06b6d4" :disabled="busy" @click="emit('instrument')">

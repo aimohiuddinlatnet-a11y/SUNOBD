@@ -1812,14 +1812,14 @@ const sheetMelody = useSheetMelody(byNotes, fieldText, notesLyrics, 'YuE2')
                   <span :class="[DOT, melodyWay === 'write' ? DOT_ON : DOT_OFF]" aria-hidden="true"></span>
                   <span class="min-w-0">
                     <span class="block text-[13px] font-semibold text-text">{{ t('yueGen.melody.writeTitle') }}</span>
-                    <span v-if="armed === 'write'" class="block text-xs text-[#facc15]" role="status">{{ t('yueGen.melody.replaceConfirm') }}</span>
+                    <span v-if="armed === 'write'" class="block text-xs text-status-queued" role="status">{{ t('yueGen.melody.replaceConfirm') }}</span>
                     <span v-else class="block text-xs text-text-dim">{{ t('yueGen.melody.writeHint') }}</span>
                   </span>
                 </button>
                 <!-- YuE2's notes in the form: open them to fix, or have them written anew (undoable) -->
                 <div v-if="melodyWay === 'write' && hasScore && !planning" class="flex flex-wrap items-center gap-1 pb-1 ps-7">
                   <button type="button" :class="QUIET" @click="notesView.open()"><ScoreIcon name="notes" />{{ t('create.notes.open') }}</button>
-                  <button type="button" :class="[QUIET, armed === 'rewrite' && 'text-[#facc15] hover:text-[#facc15]']" @click="rewriteNotes" @pointerleave="armed === 'rewrite' && disarm()">
+                  <button type="button" :class="[QUIET, armed === 'rewrite' && 'text-status-queued hover:text-status-queued']" @click="rewriteNotes" @pointerleave="armed === 'rewrite' && disarm()">
                     <ScoreIcon name="wand" />{{ armed === 'rewrite' ? t('yueGen.melody.replaceConfirm') : t('yueGen.melody.writeAgain') }}
                   </button>
                 </div>
@@ -1842,7 +1842,7 @@ const sheetMelody = useSheetMelody(byNotes, fieldText, notesLyrics, 'YuE2')
               />
               <!-- the user's notes are sung: with their chords, or YuE2 makes up the accompaniment -->
               <MelodyCheck v-if="singSpot === 'mine'" class="mt-1" v-bind="singCheck" @change="setSingChords" @auto="planToAuto" />
-              <p v-if="staleNotes" class="mt-2 flex items-start gap-1.5 px-1 text-xs text-[#facc15]" role="status">
+              <p v-if="staleNotes" class="mt-2 flex items-start gap-1.5 px-1 text-xs text-status-queued" role="status">
                 <svg viewBox="0 0 24 24" class="mt-0.5 h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 21 20H3z" /><path d="M12 10v4M12 17v.01" /></svg>
                 <span>{{ t('yueGen.melody.stale', { why: staleNotes }) }}</span>
               </p>

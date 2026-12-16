@@ -155,7 +155,7 @@ const ITEM = 'flex min-h-8 w-full items-center gap-2.5 rounded-md px-2 py-1 text
       <OverviewStrip v-if="hasNotes" pick :frame="shownHere" @pick="(bar) => openAt(Math.max(0, bar - 2))" />
       <!-- one line; the whole list is in the tooltip and in the workspace's check -->
       <p v-if="remarks.length" class="flex items-center gap-1.5 text-xs text-text-dim" :title="t('create.notes.remarks', { n: remarks.length, list: remarksText }, remarks.length)">
-        <span class="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-[#eab308]/15 text-[#facc15]"><ScoreIcon name="warn" class="h-3 w-3" /></span>
+        <span class="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-status-queued/15 text-status-queued"><ScoreIcon name="warn" class="h-3 w-3" /></span>
         <span class="min-w-0 truncate">{{ t('create.notes.remarks', { n: remarks.length, list: remarksText }, remarks.length) }}</span>
       </p>
       <div class="flex flex-wrap items-center gap-1.5">

@@ -2,13 +2,15 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useScoreEditor } from './useScoreEditor'
-import { SECTION_COLORS } from './scoreUi'
+import { scorePalette, sectionBg } from './scoreUi'
+import { useThemeRevision } from '../../theme/cssVars'
 
 /**
  * The whole song in one strip: sections in colour, notes as dashes, a frame round what the grid shows (drag it).
  * `pick`: a summary (the form's score card) — a click names the bar instead of scrolling; `frame` off hides the frame.
  * `slim`: the grid's own scroll bar under the note area, 18 px: sections as a thin band, the notes under it.
  */
+const themeRev = useThemeRevision()
 const props = withDefaults(defineProps<{ pick?: boolean; frame?: boolean; slim?: boolean }>(), { pick: false, frame: true, slim: false })
 const emit = defineEmits<{ pick: [bar: number] }>()
 const ed = useScoreEditor()
@@ -35,12 +37,13 @@ function draw(): void {
   const g = cv.getContext('2d')
   if (!g) return
   g.setTransform(dpr, 0, 0, dpr, 0, 0)
-  g.fillStyle = '#14141b'
+  const P = scorePalette()
+  g.fillStyle = P.surface
   g.fillRect(0, 0, W.value, H)
   const s = ed.score.value
   for (const sec of s.sections) {
     const a = ed.barStart(sec.startBar)
-    g.fillStyle = SECTION_COLORS[sec.type][0]
+    g.fillStyle = sectionBg(sec.type)
     g.fillRect(a * k.value, 0, Math.max(1, (ed.barStart(sec.startBar + sec.bars) - a) * k.value - 1), BAND)
   }
   const all = [...s.voices.vocal, ...s.voices.ins]
@@ -50,16 +53,16 @@ function draw(): void {
   const span = Math.max(12, hi - lo)
   const yOf = (p: number): number => NOTES_TOP + (hi - p) * ((H - NOTES_TOP - 4) / span)
   const [rlo, rhi] = ed.vocalRange.value
-  for (const n of s.voices.ins) { g.fillStyle = '#2dd4bf'; g.fillRect(n.start * k.value, yOf(n.pitch), Math.max(1, n.dur * k.value), DASH) }
-  for (const n of s.voices.vocal) { g.fillStyle = n.pitch > rhi || n.pitch < rlo ? '#ef4444' : '#c084fc'; g.fillRect(n.start * k.value, yOf(n.pitch), Math.max(1, n.dur * k.value), DASH) }
-  if (ui.playTick != null) { g.fillStyle = '#ef4444'; g.fillRect(ui.playTick * k.value, 0, 1.5, H) }
+  for (const n of s.voices.ins) { g.fillStyle = P.noteIns; g.fillRect(n.start * k.value, yOf(n.pitch), Math.max(1, n.dur * k.value), DASH) }
+  for (const n of s.voices.vocal) { g.fillStyle = n.pitch > rhi || n.pitch < rlo ? P.playhead : '#f59e4b'; g.fillRect(n.start * k.value, yOf(n.pitch), Math.max(1, n.dur * k.value), DASH) }
+  if (ui.playTick != null) { g.fillStyle = P.playhead; g.fillRect(ui.playTick * k.value, 0, 1.5, H) }
 }
 const frame = computed(() => {
   const left = (ui.scrollX / ui.ppt) * k.value
   const width = (ui.areaW / ui.ppt) * k.value
   return { left: Math.max(0, left), width: Math.min(W.value, Math.max(8, width)) }
 })
-watch(() => [ed.score.value, ui.playTick, W.value, ui.rangePreset], () => requestAnimationFrame(draw))
+watch(() => [ed.score.value, ui.playTick, W.value, ui.rangePreset, themeRev.value], () => requestAnimationFrame(draw))
 let ro: ResizeObserver | null = null
 onMounted(() => {
   if (wrap.value) { ro = new ResizeObserver(() => { W.value = wrap.value?.clientWidth ?? 800; draw() }); ro.observe(wrap.value) }
@@ -99,7 +102,7 @@ function onDbl(e: MouseEvent): void {
     @pointerdown="onDown" @keydown.enter.prevent="emit('pick', 0)" @keydown.space.prevent="emit('pick', 0)"
   >
     <canvas ref="canvas" class="block"></canvas>
-    <div v-if="props.frame" class="pointer-events-none absolute inset-y-0 rounded-[5px] border-[1.5px] border-white/75 bg-white/5" :style="{ left: `${frame.left}px`, width: `${frame.width}px` }"></div>
+    <div v-if="props.frame" class="pointer-events-none absolute inset-y-0 rounded-[5px] border-[1.5px] border-text/75 bg-text/5" :style="{ left: `${frame.left}px`, width: `${frame.width}px` }"></div>
   </div>
   <div
     v-else-if="props.slim" ref="wrap" dir="ltr" class="relative h-[18px] cursor-pointer overflow-hidden" :title="t('score.overview.hint')"
@@ -107,7 +110,7 @@ function onDbl(e: MouseEvent): void {
     @pointerdown="onDown" @pointermove="onMove" @pointerup="drag = null" @pointercancel="drag = null" @dblclick="onDbl"
   >
     <canvas ref="canvas" class="block"></canvas>
-    <div v-if="props.frame" class="pointer-events-none absolute inset-y-px rounded-[4px] border border-white/70 bg-white/[.06]" :style="{ left: `${frame.left}px`, width: `${frame.width}px` }"></div>
+    <div v-if="props.frame" class="pointer-events-none absolute inset-y-px rounded-[4px] border border-text/70 bg-text/[.06]" :style="{ left: `${frame.left}px`, width: `${frame.width}px` }"></div>
   </div>
   <div
     v-else ref="wrap" dir="ltr" class="relative h-11 cursor-pointer overflow-hidden rounded-lg border border-border" :title="t('score.overview.hint')"
@@ -115,6 +118,6 @@ function onDbl(e: MouseEvent): void {
     @pointerdown="onDown" @pointermove="onMove" @pointerup="drag = null" @pointercancel="drag = null" @dblclick="onDbl"
   >
     <canvas ref="canvas" class="block"></canvas>
-    <div v-if="props.frame" class="pointer-events-none absolute inset-y-0 rounded-[5px] border-[1.5px] border-white/75 bg-white/5" :style="{ left: `${frame.left}px`, width: `${frame.width}px` }"></div>
+    <div v-if="props.frame" class="pointer-events-none absolute inset-y-0 rounded-[5px] border-[1.5px] border-text/75 bg-text/5" :style="{ left: `${frame.left}px`, width: `${frame.width}px` }"></div>
   </div>
 </template>

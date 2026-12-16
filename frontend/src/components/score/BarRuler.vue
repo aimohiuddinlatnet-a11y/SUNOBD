@@ -107,22 +107,22 @@ function pickMeter(m: Meter): void {
 
 <template>
   <div
-    class="relative h-full cursor-pointer select-none overflow-hidden bg-[#17171f]" :title="t('score.ruler.hint')"
+    class="relative h-full cursor-pointer select-none overflow-hidden bg-[var(--sc-ruler)]" :title="t('score.ruler.hint')"
     @pointerdown="onDown" @pointermove="onMove" @pointerup="onUp" @pointercancel="drag = null" @contextmenu="onContext"
   >
     <div
       v-if="loopBox" class="absolute top-0.5 flex h-4 items-center justify-end rounded border pe-1 text-[10px]"
-      :class="ui.loopOn ? 'border-[#38bdf8]/50 bg-[#38bdf8]/15 text-[#7dd3fc]' : 'border-border bg-transparent text-text-dim'"
+      :class="ui.loopOn ? 'border-status-running/50 bg-status-running/15 text-status-running' : 'border-border bg-transparent text-text-dim'"
       :style="{ left: `${loopBox.left}px`, width: `${loopBox.width}px` }"
     ><span v-if="loopBox.width > 50" class="truncate">{{ t('score.ruler.loop') }}</span></div>
     <span
       v-for="x in bars" :key="x.b"
-      class="absolute top-0 h-5 whitespace-nowrap border-s border-[#2a2a36] ps-[5px] text-[10.5px] leading-5 tabular-nums"
-      :class="x.b === curBar ? 'font-semibold text-white' : 'text-[#6e6e80]'"
+      class="absolute top-0 h-5 whitespace-nowrap border-s border-border ps-[5px] text-[10.5px] leading-5 tabular-nums"
+      :class="x.b === curBar ? 'font-semibold text-text' : 'text-text-dim'"
       :style="{ left: `${x.x}px` }"
-    >{{ x.b + 1 }}<span v-if="x.meter" class="ms-1 rounded-sm bg-[#2a2a36] px-[3px] font-semibold text-[#c4b5fd]" :title="t('score.ruler.meterFrom', { meter: x.meter, n: x.b + 1 })">{{ x.meter }}</span></span>
-    <span v-if="cursorX >= -6" class="pointer-events-none absolute bottom-0 h-0 w-0 border-x-[5px] border-t-[7px] border-x-transparent border-t-[#ef4444]/70" :style="{ left: `${cursorX - 5}px` }" aria-hidden="true"></span>
-    <span v-if="playX != null && playX >= 0" class="pointer-events-none absolute inset-y-0 w-0.5 bg-[#ef4444]" :style="{ left: `${playX - 1}px` }" aria-hidden="true"></span>
+    >{{ x.b + 1 }}<span v-if="x.meter" class="ms-1 rounded-sm bg-[var(--sc-ruler-meter)] px-[3px] font-semibold text-accent1-text" :title="t('score.ruler.meterFrom', { meter: x.meter, n: x.b + 1 })">{{ x.meter }}</span></span>
+    <span v-if="cursorX >= -6" class="pointer-events-none absolute bottom-0 h-0 w-0 border-x-[5px] border-t-[7px] border-x-transparent border-t-status-failed/70" :style="{ left: `${cursorX - 5}px` }" aria-hidden="true"></span>
+    <span v-if="playX != null && playX >= 0" class="pointer-events-none absolute inset-y-0 w-0.5 bg-status-failed" :style="{ left: `${playX - 1}px` }" aria-hidden="true"></span>
     <ScorePopover ref="menuPop" :open="!!menu" :anchor="null" :at="menu" :label="menuTitle" :width="236" @close="menu = null">
       <div v-if="menu" class="se-list" role="menu" :aria-label="menuTitle">
         <p class="cap m-0">{{ menuTitle }}</p>
@@ -134,7 +134,7 @@ function pickMeter(m: Meter): void {
             >{{ m[0] }}/{{ m[1] }}</button>
           </div>
         </div>
-        <p class="m-0 max-w-[220px] px-2.5 pb-1.5 pt-0.5 text-[11px] leading-snug text-[#6e6e80]">{{ t('score.ruler.meterHint') }}</p>
+        <p class="m-0 max-w-[220px] px-2.5 pb-1.5 pt-0.5 text-[11px] leading-snug text-text-dim">{{ t('score.ruler.meterHint') }}</p>
       </div>
     </ScorePopover>
   </div>

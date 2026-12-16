@@ -50,7 +50,7 @@ async function render(): Promise<void> {
     abcjs.renderAbc(el, forDisplay(props.abc || '').replace(/\r/g, '').replace(/\n[ \t]*(?=\n)/g, ''), {
       add_classes: true,
       foregroundColor: theme.value === 'dark' ? '#e2e8f0' : '#000000',
-      selectionColor: '#ec4899',
+      selectionColor: '#f59e4b',
       staffwidth: width,
       paddingtop: 8, paddingbottom: 8, paddingleft: 4, paddingright: 4,
       wrap: { preferredMeasuresPerLine: props.large ? 4 : 3, minSpacing: 1.6, maxSpacing: 2.8 },
@@ -77,7 +77,7 @@ onBeforeUnmount(() => { ro?.disconnect(); if (timer) clearTimeout(timer) })
 </script>
 
 <template>
-  <div class="relative overflow-y-auto rounded-[10px] border border-border p-3" :class="[large ? 'min-h-[200px] flex-1' : 'h-[400px]', theme === 'dark' ? 'bg-[#14141b] text-slate-200' : 'bg-[#f5efe4] text-black']">
+  <div class="relative overflow-y-auto rounded-[10px] border border-border p-3" :class="[large ? 'min-h-[200px] flex-1' : 'h-[400px]', theme === 'dark' ? 'bg-bg text-slate-200' : 'bg-[#f5efe4] text-black']">
     <button type="button" class="absolute end-2 top-2 z-10 rounded-md border px-2 py-0.5 text-[11px]" :class="theme === 'dark' ? 'border-slate-600 text-slate-300 hover:text-white' : 'border-slate-400 text-slate-600 hover:text-black'" @click="toggleTheme">{{ theme === 'dark' ? t('score.sheet.paper') : t('score.sheet.dark') }}</button>
     <div ref="sheet" dir="ltr"></div>
     <p v-if="!abc.trim()" class="py-6 text-center text-xs text-slate-500">{{ t('score.sheet.empty') }}</p>

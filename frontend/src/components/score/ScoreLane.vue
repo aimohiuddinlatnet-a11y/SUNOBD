@@ -5,7 +5,8 @@ import { T32, addNote, clearVoice, deleteNotes, restRange, moveNotes, noteName, 
 import type { Note, Score, VoiceId } from '../../audio/score'
 import { pianoKey } from '../../audio/pianoSynth'
 import { laneRange, useScoreEditor } from './useScoreEditor'
-import { SECTION_COLORS, durLabel, isBlackKey } from './scoreUi'
+import { durLabel, isBlackKey, sectionBg, scorePalette } from './scoreUi'
+import { useThemeRevision } from '../../theme/cssVars'
 import ScoreIcon from './ScoreIcon.vue'
 import ScorePopover from './ScorePopover.vue'
 import { vTip } from './quickTip'
@@ -28,6 +29,8 @@ const emit = defineEmits<{ keyNote: [pitch: number] }>()
 const ed = useScoreEditor()
 const { ui } = ed
 const { t } = useI18n()
+/** Bumps on a theme switch: the canvas is painted again in the new colours. */
+const themeRev = useThemeRevision()
 
 const notes = computed(() => ed.score.value.voices[props.voice])
 /** The lane's pitch range: C2-C7 at least, wider (with a margin) when notes of the lane lie outside it. */
@@ -117,6 +120,7 @@ function draw(): void {
   const g = cv.getContext('2d')
   if (!g) return
   g.setTransform(dpr, 0, 0, dpr, 0, 0)
+  const P = scorePalette()
   const s = ed.score.value
   const rowH = props.rowH
   const kw = props.keysW
@@ -128,23 +132,22 @@ function draw(): void {
   const tonic = parseKey(s.key)?.tonic ?? 0
   const [rlo, rhi] = ed.vocalRange.value
 
-  g.fillStyle = '#14141b'
+  g.fillStyle = P.surface
   g.fillRect(0, 0, w, h)
   // rows
   for (let p = pFirst; p <= pLast; p++) {
     const y = yOf(p)
     const pc = p % 12
     if (ui.snapKey) {
-      if (pc === tonic) { g.fillStyle = 'rgba(168,85,247,.11)'; g.fillRect(kw, y, w, rowH) }
-      else if (scalePcs.has(pc)) { g.fillStyle = 'rgba(168,85,247,.055)'; g.fillRect(kw, y, w, rowH) }
-    } else if (isBlackKey(p)) { g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(kw, y, w, rowH) }
-    if (pc === 0) { g.fillStyle = 'rgba(148,163,184,.10)'; g.fillRect(kw, y + rowH - 1, w, 1) }
+      if (pc === tonic) { g.fillStyle = P.rowTonic; g.fillRect(kw, y, w, rowH) }
+      else if (scalePcs.has(pc)) { g.fillStyle = P.rowScale; g.fillRect(kw, y, w, rowH) }
+    } else if (isBlackKey(p)) { g.fillStyle = P.rowBlack; g.fillRect(kw, y, w, rowH) }
+    if (pc === 0) { g.fillStyle = P.rowC; g.fillRect(kw, y + rowH - 1, w, 1) }
   }
   // sections tint their bars (the start lines come after the grid, so the bar lines do not hide them)
   const secX: { x: number; color: string }[] = []
   for (const sec of s.sections) {
-    const color = SECTION_COLORS[sec.type]?.[0]
-    if (!color) continue
+    const color = sectionBg(sec.type)
     const a = xOf(ed.barStart(sec.startBar))
     const b = xOf(ed.barStart(sec.startBar + sec.bars))
     if (b <= kw || a >= w) continue
@@ -154,19 +157,19 @@ function draw(): void {
   }
   // past the end of the score
   const endX = xOf(total)
-  if (endX < w) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(Math.max(kw, endX), 0, w, h) }
+  if (endX < w) { g.fillStyle = P.endShade; g.fillRect(Math.max(kw, endX), 0, w, h) }
   // the loop region and the bar being played
   if (ui.loopOn && ui.loop) {
     const a = xOf(ed.barStart(ui.loop[0]))
     const b = xOf(ed.barStart(ui.loop[1]))
-    g.fillStyle = 'rgba(56,189,248,.05)'
+    g.fillStyle = P.loop
     g.fillRect(Math.max(kw, a), 0, Math.max(0, b - Math.max(kw, a)), h)
   }
   const curTick = ui.playTick ?? (ui.hover?.voice === props.voice ? ui.hover.tick : null)
   if (curTick != null) {
     const b = ed.barAt(curTick)
     const x = xOf(ed.barStart(b))
-    g.fillStyle = 'rgba(255,255,255,.028)'
+    g.fillStyle = P.playBar
     g.fillRect(Math.max(kw, x), 0, ed.barLen(b) * ppt, h)
   }
   // grid, beats, bars: bar by bar, each with its own meter (the grid and the beats start again at every bar line)
@@ -187,11 +190,11 @@ function draw(): void {
       if (b0 + k < t0) continue
       if (b0 + k > t1) break
       const onBeat = Math.abs(k / beat - Math.round(k / beat)) < 1e-6
-      line(b0 + k, onBeat ? '#262632' : '#1d1d26')
+      line(b0 + k, onBeat ? P.gridBeat : P.gridSub)
     }
-    line(b0, '#3a3a4a')
+    line(b0, P.gridBar)
   }
-  if (t1 >= total) line(total, '#3a3a4a')
+  if (t1 >= total) line(total, P.gridBar)
   for (const sx of secX) { g.fillStyle = rgba(sx.color, 0.7); g.fillRect(sx.x, 0, 1, h) }
   // out of the singer's range: hatched, with a word
   if (isVocal.value) {
@@ -203,12 +206,12 @@ function draw(): void {
       g.beginPath()
       g.rect(kw, a, w - kw, b - a)
       g.clip()
-      g.strokeStyle = 'rgba(239,68,68,.10)'
+      g.strokeStyle = P.oorHatch
       g.lineWidth = 4
       for (let x = kw - (b - a) - 20; x < w + 20; x += 12) { g.beginPath(); g.moveTo(x, b); g.lineTo(x + (b - a), a); g.stroke() }
       g.restore()
       g.setLineDash([3, 3])
-      g.strokeStyle = 'rgba(239,68,68,.35)'
+      g.strokeStyle = P.oorLine
       g.lineWidth = 1
       g.beginPath()
       if (yA >= 0) { g.moveTo(kw, yA + 0.5); g.lineTo(w, yA + 0.5) }
@@ -219,9 +222,9 @@ function draw(): void {
       if (ly > -2 && ly < h - 12) {
         g.font = '10px Inter, system-ui, sans-serif'
         const tw = g.measureText(label).width
-        g.fillStyle = 'rgba(20,20,27,.85)'
+        g.fillStyle = P.oorLabelBg
         g.beginPath(); g.roundRect(kw + 6, ly, tw + 12, 14, 4); g.fill()
-        g.fillStyle = '#fca5a5'
+        g.fillStyle = P.oorText
         g.fillText(label, kw + 12, ly + 10.5)
       }
     }
@@ -233,8 +236,8 @@ function draw(): void {
   const active = ui.activeVoice === props.voice
   const muted = ui.solo.vocal || ui.solo.ins ? !ui.solo[props.voice] : ui.mute[props.voice]
   const grad = g.createLinearGradient(kw, 0, w, 0)
-  grad.addColorStop(0, '#a855f7')
-  grad.addColorStop(1, '#ec4899')
+  grad.addColorStop(0, '#e66b30')
+  grad.addColorStop(1, '#f59e4b')
   const tickLo = tickAt(kw) - 1
   const tickHi = tickAt(w) + 1
   const pad = rowH >= 9 ? 1 : 0.5
@@ -247,18 +250,18 @@ function draw(): void {
     const y = yOf(n.pitch) + pad
     const nw = Math.max(3, n.dur * ppt - 2)
     const nh = rowH - pad * 2
-    g.fillStyle = isVocal.value ? grad : '#2dd4bf'
+    g.fillStyle = isVocal.value ? grad : P.noteIns
     g.beginPath()
     g.roundRect(x, y, nw, nh, Math.min(3, nh / 3))
     g.fill()
     const oor = isVocal.value && (n.pitch < rlo || n.pitch > rhi)
     if (sel.has(n.id)) {
-      g.strokeStyle = '#ffffff'; g.lineWidth = 2; g.stroke()
+      g.strokeStyle = P.sel; g.lineWidth = 2; g.stroke()
     } else if (oor) {
-      g.strokeStyle = '#ef4444'; g.lineWidth = 1.5; g.stroke()
+      g.strokeStyle = P.oorKey; g.lineWidth = 1.5; g.stroke()
     }
     if (rowH >= 12 && nw >= 22) {
-      g.fillStyle = isVocal.value ? 'rgba(255,255,255,.92)' : '#063b36'
+      g.fillStyle = isVocal.value ? P.noteVocalText : P.noteInsText
       g.fillText(noteName(n.pitch, s.key, false), x + 3, y + nh / 2 + 3)
     }
   }
@@ -270,9 +273,9 @@ function draw(): void {
     const y = yOf(gh.pitch) + pad
     const gw = Math.max(3, gh.dur * ppt - 2)
     g.setLineDash([3, 2])
-    g.strokeStyle = '#ffffff'
+    g.strokeStyle = P.sel
     g.lineWidth = 1.5
-    g.fillStyle = 'rgba(255,255,255,.12)'
+    g.fillStyle = P.ghostFill
     g.beginPath(); g.roundRect(x, y, gw, rowH - pad * 2, 3); g.fill(); g.stroke()
     g.setLineDash([])
     const label = ui.dur ? `${noteName(gh.pitch, s.key)} · ${durLabel(gh.dur)}` : `${t('score.tools.rest')} · ${durLabel(gh.dur)}`
@@ -280,18 +283,18 @@ function draw(): void {
     const tw = g.measureText(label).width
     const lx = Math.min(w - tw - 16, Math.max(kw + 2, x - 4))
     const ly = y - 22 < 0 ? y + rowH + 4 : y - 22
-    g.fillStyle = '#0b0b10'
-    g.strokeStyle = '#3a3a48'
+    g.fillStyle = P.popBg
+    g.strokeStyle = P.popEdge
     g.lineWidth = 1
     g.beginPath(); g.roundRect(lx, ly, tw + 14, 18, 6); g.fill(); g.stroke()
-    g.fillStyle = '#e4e4ec'
+    g.fillStyle = P.popText
     g.fillText(label, lx + 7, ly + 12.5)
   }
   // marquee
   const m = marquee.value
   if (m) {
-    g.fillStyle = 'rgba(168,85,247,.12)'
-    g.strokeStyle = 'rgba(216,180,254,.8)'
+    g.fillStyle = 'rgba(230,107,48,.12)'
+    g.strokeStyle = P.marqueeEdge
     g.lineWidth = 1
     const x = Math.min(m.x0, m.x1)
     const y = Math.min(m.y0, m.y1)
@@ -300,14 +303,14 @@ function draw(): void {
   }
   // where playback starts, and where it is
   const cx = xOf(ui.cursorTick)
-  if (cx >= kw) { g.fillStyle = 'rgba(239,68,68,.45)'; g.fillRect(cx, 0, 1.5, h) }
+  if (cx >= kw) { g.fillStyle = P.cursor; g.fillRect(cx, 0, 1.5, h) }
   if (ui.playTick != null) {
     const px = xOf(ui.playTick)
-    if (px >= kw) { g.fillStyle = '#ef4444'; g.fillRect(px - 1, 0, 2, h) }
+    if (px >= kw) { g.fillStyle = P.playhead; g.fillRect(px - 1, 0, 2, h) }
   }
 
   // the keys
-  g.fillStyle = '#1a1a22'
+  g.fillStyle = P.panel
   g.fillRect(0, 0, kw, h)
   const hot = keyFlash.value ?? (ui.hover?.voice === props.voice ? ui.hover.pitch : null)
   for (let p = pFirst; p <= pLast; p++) {
@@ -315,36 +318,36 @@ function draw(): void {
     const black = isBlackKey(p)
     const isHot = hot === p
     if (!black) {
-      g.fillStyle = isHot ? '#e9b8ff' : '#d6d6e0'
+      g.fillStyle = isHot ? P.keyWhiteHot : P.keyWhite
       g.fillRect(0, y, kw - 1, rowH)
-      g.fillStyle = 'rgba(0,0,0,.25)'
+      g.fillStyle = P.keySep
       g.fillRect(0, y + rowH - 0.5, kw - 1, 0.5)
     }
   }
   for (let p = pFirst; p <= pLast; p++) {
     if (!isBlackKey(p)) continue
     const y = yOf(p)
-    g.fillStyle = hot === p ? '#a855f7' : '#24242e'
+    g.fillStyle = hot === p ? '#e66b30' : P.keyBlack
     g.fillRect(0, y, kw * 0.62, rowH)
   }
   for (let p = pFirst; p <= pLast; p++) {
     const y = yOf(p)
     // just past the lane's colour bar, which covers the first 3 px
-    if (isVocal.value && (p < rlo || p > rhi)) { g.fillStyle = 'rgba(239,68,68,.75)'; g.fillRect(3, y, 3, rowH) }
+    if (isVocal.value && (p < rlo || p > rhi)) { g.fillStyle = P.oorKey; g.fillRect(3, y, 3, rowH) }
     if (p % 12 === 0 && rowH >= 7) {
-      g.fillStyle = '#3a3a48'
+      g.fillStyle = P.keyLabel
       g.font = `600 ${Math.min(9, rowH - 1)}px Inter, system-ui, sans-serif`
       const label = `C${p / 12 - 1}`
       g.fillText(label, kw - g.measureText(label).width - 4, y + rowH - 2)
     }
   }
-  g.fillStyle = '#22222c'
+  g.fillStyle = P.keyEdge
   g.fillRect(kw - 1, 0, 1, h)
 }
 
 watch(
   () => [ed.score.value, ed.selection.value, ui.ppt, ui.scrollX, top.value, ui.snapKey, ui.playTick, ui.cursorTick, ui.loopOn, ui.loop,
-    ui.activeVoice, ui.mute[props.voice], ui.solo.vocal, ui.solo.ins, ui.rangePreset, ui.grid, ui.hover, props.height, props.rowH, width.value, collapsed.value],
+    ui.activeVoice, ui.mute[props.voice], ui.solo.vocal, ui.solo.ins, ui.rangePreset, ui.grid, ui.hover, props.height, props.rowH, width.value, collapsed.value, themeRev.value],
   () => invalidate(),
 )
 
@@ -646,11 +649,11 @@ function clearVocal(): void {
 
 <template>
   <div class="relative" :class="{ 'border-t border-border': !isVocal }">
-    <span class="pointer-events-none absolute inset-y-0 start-0 z-[1] w-[3px]" :style="{ background: isVocal ? 'linear-gradient(180deg,#a855f7,#ec4899)' : '#2dd4bf' }" aria-hidden="true"></span>
+    <span class="pointer-events-none absolute inset-y-0 start-0 z-[1] w-[3px]" :style="{ background: isVocal ? 'linear-gradient(180deg,#e66b30,#f59e4b)' : 'var(--sc-note-ins)' }" aria-hidden="true"></span>
     <!-- the head row: a click on the name makes this the voice the pencil writes into -->
     <div
       class="flex h-[26px] min-w-0 items-center gap-1 bg-panel pe-1 ps-2"
-      :class="{ 'border-b border-[#22222c]': !collapsed }"
+      :class="{ 'border-b border-border': !collapsed }"
       @pointerdown="ui.activeVoice = voice"
     >
       <button
@@ -674,10 +677,10 @@ function clearVocal(): void {
       ><span class="dim truncate">{{ rangeValue }}</span><ScoreIcon name="down" class="chev" /></button>
       <template v-else>
         <button
-          v-if="collapsed" type="button" class="min-w-0 truncate rounded px-1 text-[12px] text-[#8a8a9c] hover:text-text"
+          v-if="collapsed" type="button" class="min-w-0 truncate rounded px-1 text-[12px] text-text-dim hover:text-text"
           :title="t('score.lane.expand')" @click="ui.insCollapsed = false"
         >{{ t('score.selection.notes', { n: notes.length }, notes.length) }}</button>
-        <span v-else-if="!compact" class="min-w-0 truncate text-[12px] text-[#6e6e80]">{{ t('score.lane.insHint') }}</span>
+        <span v-else-if="!compact" class="min-w-0 truncate text-[12px] text-text-dim">{{ t('score.lane.insHint') }}</span>
       </template>
       <span class="flex-1"></span>
       <button
@@ -709,7 +712,7 @@ function clearVocal(): void {
       <div v-if="menu" class="se-list" role="menu" :aria-label="t('score.rollUi.menu')">
         <template v-if="menu.onNote && !ed.readOnly">
           <button type="button" role="menuitem" class="it" @click="act(ed.copySelection)"><ScoreIcon name="copy" />{{ t('score.rollUi.copy') }}<span class="se-kbd k">Ctrl C</span></button>
-          <button type="button" role="menuitem" class="it" :disabled="!canPaste" @click="pasteHere"><ScoreIcon name="paste" />{{ t('score.rollUi.pasteHere') }}<span class="k text-[11.5px] text-[#8a8a9c]">{{ menuAt }}</span></button>
+          <button type="button" role="menuitem" class="it" :disabled="!canPaste" @click="pasteHere"><ScoreIcon name="paste" />{{ t('score.rollUi.pasteHere') }}<span class="k text-[11.5px] text-text-dim">{{ menuAt }}</span></button>
           <button type="button" role="menuitem" class="it" @click="act(ed.duplicateSelection)"><ScoreIcon name="copy" />{{ t('score.selection.duplicate') }}<span class="se-kbd k">Ctrl D</span></button>
           <div class="hr" role="separator"></div>
           <button type="button" role="menuitem" class="it" @click="act(ed.quantizeSelection)"><ScoreIcon name="quant" />{{ t('score.rollUi.quantize', { grid: durLabel(ui.grid) }) }}<span class="se-kbd k">Q</span></button>
@@ -726,12 +729,12 @@ function clearVocal(): void {
           </div>
           <button type="button" role="menuitem" class="it" @click="act(ed.zoomToSelection)"><ScoreIcon name="zoomin" />{{ t('score.rollUi.zoomSel') }}</button>
           <div class="hr" role="separator"></div>
-          <button type="button" role="menuitem" class="it" style="color:#fca5a5" @click="act(ed.deleteSelection)"><ScoreIcon name="trash" class="!text-[#fca5a5]" />{{ t('score.selection.delete') }}<span class="se-kbd k">Del</span></button>
+          <button type="button" role="menuitem" class="it" style="color:var(--color-status-failed)" @click="act(ed.deleteSelection)"><ScoreIcon name="trash" class="!text-status-failed" />{{ t('score.selection.delete') }}<span class="se-kbd k">Del</span></button>
         </template>
         <template v-else>
-          <button v-if="!ed.readOnly" type="button" role="menuitem" class="it" :disabled="!canPaste" @click="pasteHere"><ScoreIcon name="paste" />{{ t('score.rollUi.pasteHere') }}<span class="k text-[11.5px] text-[#8a8a9c]">{{ menuAt }}</span></button>
+          <button v-if="!ed.readOnly" type="button" role="menuitem" class="it" :disabled="!canPaste" @click="pasteHere"><ScoreIcon name="paste" />{{ t('score.rollUi.pasteHere') }}<span class="k text-[11.5px] text-text-dim">{{ menuAt }}</span></button>
           <button v-if="menu.onNote" type="button" role="menuitem" class="it" @click="act(ed.zoomToSelection)"><ScoreIcon name="zoomin" />{{ t('score.rollUi.zoomSel') }}</button>
-          <button type="button" role="menuitem" class="it" @click="startHere"><ScoreIcon name="tostart" />{{ t('score.rollUi.setStart') }}<span class="k text-[11.5px] text-[#8a8a9c]">{{ menuAt }}</span></button>
+          <button type="button" role="menuitem" class="it" @click="startHere"><ScoreIcon name="tostart" />{{ t('score.rollUi.setStart') }}<span class="k text-[11.5px] text-text-dim">{{ menuAt }}</span></button>
           <button type="button" role="menuitem" class="it" :disabled="!notes.length" @click="selectLane"><ScoreIcon name="cursor" />{{ t('score.rollUi.selectLane') }}<span class="se-kbd k">Ctrl A</span></button>
         </template>
       </div>
@@ -744,7 +747,7 @@ function clearVocal(): void {
         >
           <ScoreIcon name="check" :class="{ invisible: ui.rangePreset !== p }" />
           <span>{{ t(`score.lane.${p}`) }}</span>
-          <span class="k text-[12px] text-[#8a8a9c]">{{ rangeLabel(p) }}</span>
+          <span class="k text-[12px] text-text-dim">{{ rangeLabel(p) }}</span>
         </button>
       </div>
     </ScorePopover>
@@ -756,8 +759,8 @@ function clearVocal(): void {
 .se-q.ln-sq{width:24px;height:24px}
 .se-q.ln-sq svg{width:14px;height:14px}
 .se-q.ln-range{height:22px;padding:0 6px;font-size:12px;gap:4px;min-width:0;flex-shrink:1}
-.se-q.ln-mute[aria-pressed=true]{background:rgba(234,179,8,.16);color:#eab308}
-.se-q.ln-solo[aria-pressed=true]{background:rgba(56,189,248,.16);color:#38bdf8}
+.se-q.ln-mute[aria-pressed=true]{background:color-mix(in srgb,var(--color-status-queued) 16%,transparent);color:var(--color-status-queued)}
+.se-q.ln-solo[aria-pressed=true]{background:color-mix(in srgb,var(--color-status-running) 16%,transparent);color:var(--color-status-running)}
 /* a notes-menu row with its own down / up buttons (steps, octaves) */
 .ln-mrow{display:flex;align-items:center;gap:9px;height:30px;padding:0 4px 0 9px;font-size:12.5px;color:var(--color-text)}
 .ln-mrow>svg{width:14px;height:14px;flex:none;color:var(--color-text-dim)}

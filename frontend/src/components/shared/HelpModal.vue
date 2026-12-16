@@ -15,7 +15,7 @@ const { onKeydown } = useDialogA11y(dialogEl, () => props.open, () => emit('clos
 <template>
   <!-- Teleported: inside the header (backdrop-filter) a fixed overlay would be sized to the header, not the screen -->
   <Teleport to="body">
-    <div v-if="open" class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 sm:items-center" @click.self="emit('close')">
+    <div v-if="open" class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[var(--scrim)] p-4 sm:items-center" @click.self="emit('close')">
       <div
         ref="dialogEl"
         role="dialog"

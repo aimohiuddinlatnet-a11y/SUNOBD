@@ -6,6 +6,7 @@ import type { Clip, EditorTool } from '../../audio/timelineTypes'
 import { bufferPeaks, PEAK_BLOCK } from '../../audio/waveformPeaks'
 import { maxFade, snapMove, snapNoteMove, snapTime } from '../../audio/timelineMath'
 import { clipLoopSec, unrollNotes } from '../../audio/noteClips'
+import { cssVar, isLightTheme, useThemeRevision } from '../../theme/cssVars'
 
 const MIN_CLIP_SEC = 0.05
 const SNAP_PX = 8
@@ -374,6 +375,11 @@ function onPointerUp(): void {
 // squeezing the old picture, which read as time-stretching.
 const MAX_CANVAS_PX = 16384
 
+/** The lane colour for waves and notes: the pale tone on the dark theme, the saturated one on the light (pale ink vanishes on white). */
+function waveColor(): string {
+  return isLightTheme() ? props.theme.rmsMain : props.theme.rmsLight
+}
+
 function drawPeaks(): void {
   const canvas = canvasEl.value
   if (!canvas) return
@@ -402,7 +408,7 @@ function drawPeaks(): void {
     const notes = period ? unrollNotes(props.clip.notes, period, props.clip.trimStart, props.clip.trimEnd) : props.clip.notes
     if (period) {
       // where the pattern starts again: thin dashed lines
-      ctx.strokeStyle = 'rgba(255,255,255,0.35)'
+      ctx.strokeStyle = cssVar('--clip-edge', 'rgba(255,255,255,0.35)')
       ctx.setLineDash([3, 3])
       const pxPerSrc = w / Math.max(1e-6, props.clip.trimEnd - props.clip.trimStart)
       for (let k = Math.ceil(props.clip.trimStart / period + 1e-6); k * period < props.clip.trimEnd - 1e-6; k++) {
@@ -426,7 +432,7 @@ function drawPeaks(): void {
     if (clipDuration <= 0) return
     
     // the lane's colour, so a note clip reads as its track like a waveform does
-    ctx.fillStyle = props.theme.rmsLight || props.theme.baseHex || '#6366f1'
+    ctx.fillStyle = waveColor() || props.theme.baseHex || '#e66b30'
     
     for (const n of notes) {
       const startSec = n.startSec * sf
@@ -464,7 +470,7 @@ function drawPeaks(): void {
   const mid = ch / 2
   const amp = mid * 0.94
 
-  ctx.fillStyle = props.theme.rmsLight || 'rgba(216, 180, 254, 0.9)'
+  ctx.fillStyle = waveColor() || 'rgba(247, 160, 114, 0.9)'
   ctx.beginPath()
   for (let x = 0; x < cw; x++) {
     const b0 = Math.floor(startBlock + (x * span) / cw)
@@ -503,6 +509,7 @@ let resizeObserver: ResizeObserver | null = null
 
 watch(() => [props.buffer, props.bufferStretch, props.clip.trimStart, props.clip.trimEnd, props.clip.notes, props.clip.loop, props.clip.bars], scheduleDraw)
 watch(() => props.theme, scheduleDraw, { deep: true })
+watch(useThemeRevision(), scheduleDraw)
 // The size is watched as data too, not only through the ResizeObserver: a page that is not being
 // painted delivers no resize observations, and the clip would keep the bitmap of its first size.
 watch(() => [width.value, props.heightPx], scheduleDraw)
@@ -550,7 +557,7 @@ onBeforeUnmount(() => {
       <canvas ref="canvasEl" class="absolute inset-0 h-full w-full" :class="clip.muted ? 'opacity-40' : ''"></canvas>
       <!-- Name and buttons lie over the waveform, which keeps the whole clip height. -->
       <div class="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-1 pl-3 pr-3.5 pt-0.5 text-[11px] font-medium">
-        <span class="flex min-w-0 items-center gap-1 truncate text-text/90 [text-shadow:0_1px_2px_rgb(0_0_0/0.9)]">
+        <span class="flex min-w-0 items-center gap-1 truncate text-text/90 [text-shadow:0_1px_2px_var(--clip-label-shadow)]">
           <!-- linked copies and repeating content say so on the clip -->
           <svg v-if="linked" class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" role="img" :aria-label="t('editor.clipMenu.linkedTip')"><title>{{ t('editor.clipMenu.linkedTip') }}</title><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></svg>
           <svg v-if="loopPeriodSec > 0" class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" role="img" :aria-label="t('editor.clipMenu.repeatTip')"><title>{{ t('editor.clipMenu.repeatTip') }}</title><path d="M17 2l4 4-4 4" /><path d="M3 11V9a3 3 0 0 1 3-3h15" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v2a3 3 0 0 1-3 3H3" /></svg>
@@ -563,7 +570,7 @@ onBeforeUnmount(() => {
             tabindex="-1"
             data-inner
             class="flex min-h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded bg-black/55 px-1 transition-opacity hover:text-white focus-visible:opacity-100"
-            :class="clip.muted ? '!bg-[#7e22ce] font-bold text-white' : idleButton"
+            :class="clip.muted ? '!bg-accent2-strong font-bold text-white' : idleButton"
             :aria-pressed="!!clip.muted"
             :aria-label="t('timeline.muteClip')"
             :title="t('timeline.muteClip')"
@@ -575,7 +582,7 @@ onBeforeUnmount(() => {
             tabindex="-1"
             data-inner
             class="flex min-h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded bg-black/55 px-1 transition-opacity hover:text-white focus-visible:opacity-100"
-            :class="clip.solo ? '!bg-[#7e22ce] font-bold text-white' : idleButton"
+            :class="clip.solo ? '!bg-accent2-strong font-bold text-white' : idleButton"
             :aria-pressed="!!clip.solo"
             :aria-label="t('timeline.soloClip')"
             :title="t('timeline.soloClip')"
@@ -588,7 +595,7 @@ onBeforeUnmount(() => {
             tabindex="-1"
             data-inner
             class="flex min-h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded bg-black/55 px-1 transition-opacity hover:text-white focus-visible:opacity-100"
-            :class="clip.warpEnabled ? '!bg-[#7e22ce] font-bold text-white' : idleButton"
+            :class="clip.warpEnabled ? '!bg-accent2-strong font-bold text-white' : idleButton"
             :aria-pressed="!!clip.warpEnabled"
             :aria-label="warpTitle"
             :title="warpTitle"
@@ -655,7 +662,7 @@ onBeforeUnmount(() => {
       @keydown="onHandleKeydown('trim-left', $event)"
       @pointerdown="onPointerDown('trim-left', $event)"
     >
-      <div class="absolute left-0 top-1/2 h-4 w-1 -translate-y-1/2 rounded-r-sm bg-white/40 shadow-sm"></div>
+      <div class="absolute left-0 top-1/2 h-4 w-1 -translate-y-1/2 rounded-r-sm bg-text/40 shadow-sm"></div>
     </div>
     <div
       class="absolute top-0 right-0 h-full w-2 cursor-ew-resize hover:bg-accent1/30 focus-visible:bg-accent1/30 focus-visible:outline-2 focus-visible:outline-accent1 transition-colors"
@@ -670,7 +677,7 @@ onBeforeUnmount(() => {
       @keydown="onHandleKeydown('trim-right', $event)"
       @pointerdown="onPointerDown('trim-right', $event)"
     >
-      <div class="absolute right-0 top-1/2 h-4 w-1 -translate-y-1/2 rounded-l-sm bg-white/40 shadow-sm"></div>
+      <div class="absolute right-0 top-1/2 h-4 w-1 -translate-y-1/2 rounded-l-sm bg-text/40 shadow-sm"></div>
     </div>
     
     <div
@@ -688,7 +695,7 @@ onBeforeUnmount(() => {
       @keydown="onHandleKeydown('fade-left', $event)"
       @pointerdown="onPointerDown('fade-left', $event)"
     >
-      <div class="mt-1 h-2.5 w-2.5 rounded-full bg-accent1 shadow-[0_0_8px_var(--color-accent1)] transition-all group-hover:scale-125 group-hover:bg-white"></div>
+      <div class="mt-1 h-2.5 w-2.5 rounded-full bg-accent1 shadow-[0_0_8px_var(--color-accent1)] transition-all group-hover:scale-125 group-hover:bg-text"></div>
     </div>
     <div
       v-if="!noteClip"
@@ -705,7 +712,7 @@ onBeforeUnmount(() => {
       @keydown="onHandleKeydown('fade-right', $event)"
       @pointerdown="onPointerDown('fade-right', $event)"
     >
-      <div class="mt-1 h-2.5 w-2.5 rounded-full bg-accent1 shadow-[0_0_8px_var(--color-accent1)] transition-all group-hover:scale-125 group-hover:bg-white"></div>
+      <div class="mt-1 h-2.5 w-2.5 rounded-full bg-accent1 shadow-[0_0_8px_var(--color-accent1)] transition-all group-hover:scale-125 group-hover:bg-text"></div>
     </div>
 
     <!-- Knife / eraser layer: above the handles and buttons, so a click always means the tool. -->
@@ -719,7 +726,7 @@ onBeforeUnmount(() => {
     >
       <div
         v-if="tool === 'knife' && knifePx != null"
-        class="pointer-events-none absolute top-0 bottom-0 w-px bg-white shadow-[0_0_4px_rgb(0_0_0)]"
+        class="pointer-events-none absolute top-0 bottom-0 w-px bg-[var(--tl-playhead)] shadow-[0_0_4px_var(--clip-label-shadow)]"
         :style="{ left: knifePx + 'px' }"
       ></div>
       <div

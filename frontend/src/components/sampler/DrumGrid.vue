@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useThemeRevision } from '../../theme/cssVars'
 import { useI18n } from 'vue-i18n'
 import { copyBar, newId, repeatBarToEnd, snapFloor } from '../../audio/samplerProject'
 import type { Hit } from '../../audio/samplerProject'
@@ -78,7 +79,7 @@ function draw(): void {
     // every other beat shaded, as on a step sequencer
     const beatPx = props.ticksPerBeat * ppt.value
     for (let b = Math.floor(v.x / beatPx); b * beatPx < v.x + v.w; b++) {
-      if (b % 2) { g.fillStyle = 'rgba(255,255,255,0.045)'; g.fillRect(b * beatPx - v.x, 0, beatPx, h) }
+      if (b % 2) { g.fillStyle = COLORS.drumAlt; g.fillRect(b * beatPx - v.x, 0, beatPx, h) }
     }
     const cell = Math.max(4, props.step * ppt.value - 2)
     const cellW = Math.min(cell, 22)
@@ -88,7 +89,7 @@ function draw(): void {
       const beatEvery = Math.max(1, Math.round(props.ticksPerBeat / props.step))
       for (let i = Math.floor(v.x / stepPx); i * stepPx < v.x + v.w; i++) {
         if (i * props.step >= props.totalTicks) break
-        g.fillStyle = i % beatEvery === 0 ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.055)'
+        g.fillStyle = i % beatEvery === 0 ? COLORS.drumBeat : COLORS.drumLine
         for (let r = 0; r < props.pads.length; r++) {
           roundRect(g, i * stepPx - v.x + 1, r * ROW + 4, cellW, ROW - 8, 3)
           g.fill()
@@ -97,10 +98,10 @@ function draw(): void {
     }
     for (const p of litSet.value) {
       if (p < 0 || p >= props.pads.length) continue
-      g.fillStyle = 'rgba(147,51,234,0.16)'
+      g.fillStyle = COLORS.drumLoop
       g.fillRect(0, p * ROW, v.w, ROW)
     }
-    for (let r = 1; r < props.pads.length; r++) { g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(0, r * ROW, v.w, 1) }
+    for (let r = 1; r < props.pads.length; r++) { g.fillStyle = COLORS.drumLine; g.fillRect(0, r * ROW, v.w, 1) }
     drawTimeLines(g, tv, h)
     for (const hit of props.hits) {
       const x = hit.start * ppt.value - v.x
@@ -134,6 +135,9 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { ro?.disconnect(); if (frame) cancelAnimationFrame(frame) })
 watch(() => [props.hits, props.zoom, props.step, props.totalTicks, props.loop, props.pads, props.lit], invalidate)
+// the theme changed: COLORS already hold the new values, draw again
+const themeRev = useThemeRevision()
+watch(themeRev, invalidate)
 watch(() => props.playhead, (ph) => {
   invalidate()
   const s = scroller.value
@@ -271,5 +275,5 @@ function clearBar(): void {
 
 <style scoped>
 .dg:focus-visible{box-shadow:inset 0 0 0 1px var(--color-accent1)}
-.dg-lit{background:rgba(147,51,234,0.35);color:var(--color-text)}
+.dg-lit{background:var(--roll-drum-lit);color:var(--color-text)}
 </style>

@@ -199,14 +199,14 @@ const holdLine = computed(() => {
         <button
           v-for="k in keys.filter((x) => !x.black)" :key="k.note" type="button"
           class="absolute top-0 h-full rounded-b-md border border-slate-400 text-[10px] text-slate-600"
-          :class="held.has(k.note) ? 'bg-[#f9a8d4]' : 'bg-slate-100 hover:bg-white'"
+          :class="held.has(k.note) ? 'bg-[#fcd0a1]' : 'bg-slate-100 hover:bg-white'"
           :style="{ left: `${(k.left / WHITE) * 100}%`, width: `${100 / WHITE}%` }"
           :aria-label="noteName(k.note)" @pointerdown.prevent="press(k.note)" @pointerup="release(k.note)" @pointerleave="release(k.note)" @pointercancel="release(k.note)"
           @keydown.enter.prevent="!$event.repeat && press(k.note)" @keyup.enter="release(k.note)" @blur="release(k.note)"
         ><span class="absolute bottom-1 start-1">{{ k.label }}</span></button>
         <button
           v-for="k in keys.filter((x) => x.black)" :key="k.note" type="button"
-          class="absolute top-0 z-10 h-[60%] rounded-b-md" :class="held.has(k.note) ? 'bg-[#ec4899]' : 'bg-slate-800 hover:bg-slate-700'"
+          class="absolute top-0 z-10 h-[60%] rounded-b-md" :class="held.has(k.note) ? 'bg-[#f59e4b]' : 'bg-slate-800 hover:bg-slate-700'"
           :style="{ left: `${(k.left / WHITE) * 100}%`, width: `${(0.64 / WHITE) * 100}%` }"
           :aria-label="noteName(k.note)" @pointerdown.prevent="press(k.note)" @pointerup="release(k.note)" @pointerleave="release(k.note)" @pointercancel="release(k.note)"
           @keydown.enter.prevent="!$event.repeat && press(k.note)" @keyup.enter="release(k.note)" @blur="release(k.note)"

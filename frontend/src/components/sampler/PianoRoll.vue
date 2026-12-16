@@ -8,6 +8,7 @@ let lastDur = 24
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useThemeRevision } from '../../theme/cssVars'
 import { useI18n } from 'vue-i18n'
 import { newId, snapFloor, snapTick } from '../../audio/samplerProject'
 import { COLORS, drawPlayhead, drawRuler, drawTimeLines, fitCanvas, isBlack, pitchName, roundRect } from './rollCanvas'
@@ -146,7 +147,7 @@ function draw(): void {
       g.lineWidth = 1
       g.stroke()
       if (w > 34 && ROW >= 12) {
-        g.fillStyle = sel ? '#2e1065' : 'rgba(255,255,255,0.75)'
+        g.fillStyle = sel ? COLORS.keyTextSel : COLORS.keyText
         g.font = '9px Inter, system-ui, sans-serif'
         g.textBaseline = 'middle'
         g.fillText(pitchName(n.pitch, props.keyName), x + 4, y + ROW / 2 + 0.5)
@@ -165,7 +166,7 @@ function draw(): void {
   }
   const kg = fitCanvas(keys.value, KEYS_W, v.h)
   if (kg) {
-    kg.fillStyle = '#d8d8e0'
+    kg.fillStyle = COLORS.keyWhite
     kg.fillRect(0, 0, KEYS_W, v.h)
     kg.font = '9px Inter, system-ui, sans-serif'
     kg.textBaseline = 'middle'
@@ -174,17 +175,17 @@ function draw(): void {
     for (let p = p0; p <= p1; p++) {
       const y = (127 - p) * ROW - v.y
       if (isBlack(p)) {
-        kg.fillStyle = '#1f1f27'
+        kg.fillStyle = COLORS.keyBlack
         kg.fillRect(0, y, KEYS_W * 0.62, ROW)
       } else {
-        kg.fillStyle = 'rgba(0,0,0,0.18)'
+        kg.fillStyle = COLORS.keyLine
         kg.fillRect(0, y + ROW - 0.5, KEYS_W, 0.5)
       }
       if (p % 12 === 0) {
-        kg.fillStyle = '#44444f'
+        kg.fillStyle = COLORS.keyLabel
         kg.fillText(pitchName(p, props.keyName), KEYS_W - 22, y + ROW / 2)
       }
-      if (keyDown === p || litSet.value.has(p)) { kg.fillStyle = 'rgba(147,51,234,0.55)'; kg.fillRect(0, y, KEYS_W, ROW) }
+      if (keyDown === p || litSet.value.has(p)) { kg.fillStyle = COLORS.keyLit; kg.fillRect(0, y, KEYS_W, ROW) }
     }
     kg.fillStyle = COLORS.bar
     kg.fillRect(KEYS_W - 1, 0, 1, v.h)
@@ -193,7 +194,7 @@ function draw(): void {
   if (rg) drawRuler(rg, tv, RULER_H, props.loop, props.playhead)
   const vg = fitCanvas(vel.value, v.w, VEL_H)
   if (vg) {
-    vg.fillStyle = '#121218'
+    vg.fillStyle = COLORS.velBg
     vg.fillRect(0, 0, v.w, VEL_H)
     drawTimeLines(vg, tv, VEL_H)
     for (const n of props.notes) {
@@ -277,6 +278,9 @@ watch(() => props.notes, (ns) => {
   const keep = [...selected.value].filter((id) => ids.has(id))
   if (keep.length !== selected.value.size) selected.value = new Set(keep)
 })
+// the theme changed: COLORS already hold the new values, draw again
+const themeRev = useThemeRevision()
+watch(themeRev, invalidate)
 watch(selected, (s) => { invalidate(); emit('selection', [...s]) })
 
 // ---- geometry ----
@@ -683,5 +687,5 @@ const cursor = computed(() => (props.tool === 'draw' ? 'crosshair' : 'default'))
 
 <style scoped>
 .pr:focus-visible{box-shadow:inset 0 0 0 1px var(--color-accent1)}
-.pr-scroll{scrollbar-color:#3a3a48 transparent}
+.pr-scroll{scrollbar-color:var(--roll-scrollbar) transparent}
 </style>

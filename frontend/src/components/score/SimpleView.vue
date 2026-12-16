@@ -184,7 +184,7 @@ watch(playingKey, (k) => {
       </div>
     </div>
     <template v-else>
-      <p class="m-0 mb-2 flex items-start gap-1.5 text-[12px] leading-snug text-text-dim"><span class="shrink-0 font-semibold text-[#a9a9bb]" aria-hidden="true">≈</span><span>{{ t('score.layout.approxLine', { engine: NOTES_ENGINE_NAME[engine] }) }}</span></p>
+      <p class="m-0 mb-2 flex items-start gap-1.5 text-[12px] leading-snug text-text-dim"><span class="shrink-0 font-semibold text-text-dim" aria-hidden="true">≈</span><span>{{ t('score.layout.approxLine', { engine: NOTES_ENGINE_NAME[engine] }) }}</span></p>
       <section v-for="s in shown" :key="secKey(s)" class="mb-3 flex flex-col gap-1" @focusin="touch(s)">
         <div class="sticky top-[-12px] z-10 -mx-3 flex h-9 items-center gap-2 bg-panel px-3" :title="chords(s)">
           <span class="ms-1 h-2 w-2 shrink-0 rounded-full" :style="{ background: SECTION_COLORS[s.type][1] }" aria-hidden="true"></span>

@@ -6,6 +6,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Локальная студия генерации и продакшна музыки с нейросетями" />
     <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0f0f14" />
+    <script>
+      // Paint the stored theme before the first frame (mirrors src/theme/themeLogic.ts; Auto follows the system, dark otherwise).
+      (function () {
+        try {
+          var m = localStorage.getItem('remiqora.theme');
+          var light = m === 'light' || (m !== 'dark' && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+          var t = light ? 'light' : 'dark';
+          document.documentElement.dataset.theme = t;
+          document.documentElement.style.colorScheme = t;
+        } catch (e) {}
+      })();
+    </script>
     <title>Remiqora — Создано с AI. Сделано тобой.</title>
   </head>
   <body>

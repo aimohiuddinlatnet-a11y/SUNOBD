@@ -127,7 +127,7 @@ const eightBars = computed(() => Math.round(8 * ed.tpb.value * ed.spt.value))
     <ScorePopover :open="open === 'meter'" :anchor="anchor" :label="t('score.chips.meter')" @close="open = ''">
       <div class="se-list !min-w-[120px]" role="menu" :aria-label="t('score.chips.meter')">
         <button v-for="m in METERS" :key="m.join('/')" type="button" role="menuitemradio" class="it" :aria-checked="isMeter(m)" @click="meter(m)">{{ m[0] }}/{{ m[1] }}</button>
-        <p class="m-0 max-w-[220px] px-2.5 pb-1.5 pt-1 text-[11px] leading-snug text-[#6e6e80]">{{ meterChanges ? t('score.chips.meterChanges', { list: meterChanges }) : t('score.chips.meterFromHint') }}</p>
+        <p class="m-0 max-w-[220px] px-2.5 pb-1.5 pt-1 text-[11px] leading-snug text-text-dim">{{ meterChanges ? t('score.chips.meterChanges', { list: meterChanges }) : t('score.chips.meterFromHint') }}</p>
       </div>
     </ScorePopover>
   </template>
@@ -200,7 +200,7 @@ const eightBars = computed(() => Math.round(8 * ed.tpb.value * ed.spt.value))
       <div class="my-2 grid grid-cols-6 gap-1">
         <button
           v-for="b in tonicButtons" :key="b.pc" type="button"
-          class="h-7 rounded-md border text-[12px]" :class="tonicIndex === b.pc ? 'border-accent1/60 bg-accent1/20 font-semibold text-white' : 'border-border text-text-dim hover:text-text'"
+          class="h-7 rounded-md border text-[12px]" :class="tonicIndex === b.pc ? 'border-accent1/60 bg-accent1/20 font-semibold text-text' : 'border-border text-text-dim hover:text-text'"
           :aria-pressed="tonicIndex === b.pc" @click="pickKey(b.pc, mode)"
         >{{ b.label }}</button>
       </div>
@@ -214,7 +214,7 @@ const eightBars = computed(() => Math.round(8 * ed.tpb.value * ed.spt.value))
       <div v-if="modesShown" class="mt-1.5 flex flex-col gap-0.5" role="radiogroup" :aria-label="t('score.chips.otherTitle')">
         <button
           v-for="m in OTHER_MODES" :key="m" type="button" role="radio" :aria-checked="mode === m"
-          class="rounded-md border px-2 py-1 text-start" :class="mode === m ? 'border-accent1/60 bg-accent1/20 text-white' : 'border-transparent text-text-dim hover:text-text'"
+          class="rounded-md border px-2 py-1 text-start" :class="mode === m ? 'border-accent1/60 bg-accent1/20 text-text' : 'border-transparent text-text-dim hover:text-text'"
           @click="pickMode(m)"
         ><span class="block text-[12.5px] font-medium">{{ t(`score.chips.modes.${m}`) }}</span><span class="block text-[11.5px] opacity-80">{{ t(`score.chips.modeHints.${m}`) }}</span></button>
       </div>

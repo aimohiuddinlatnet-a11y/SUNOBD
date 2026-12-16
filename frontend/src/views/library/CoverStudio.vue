@@ -204,7 +204,7 @@ const chipCls = (on: boolean): string => (on ? 'border-transparent bg-accent1/25
 <template>
   <!-- Teleported: inside a scrolled panel a fixed overlay would be sized to it, not the screen -->
   <Teleport to="body">
-    <div class="fixed inset-0 z-50 flex bg-black/70 sm:p-4 lg:p-6" @mousedown.self="requestClose">
+    <div class="fixed inset-0 z-50 flex bg-[var(--scrim)] sm:p-4 lg:p-6" @mousedown.self="requestClose">
       <div
         ref="dialogEl" role="dialog" aria-modal="true" :aria-labelledby="`${uid}-title`" :aria-describedby="`${uid}-desc`"
         class="flex min-h-0 w-full flex-col overflow-hidden border-border bg-panel shadow-2xl sm:rounded-xl sm:border" @keydown="onKeydown"

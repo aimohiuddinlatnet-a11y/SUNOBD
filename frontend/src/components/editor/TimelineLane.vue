@@ -147,7 +147,7 @@ function bufferFor(clip: Clip): { buffer: AudioBuffer; sf: number } | null {
 <template>
   <div
     :data-lane-id="lane.id"
-    class="lane-row flex shrink-0 border-b border-border/40 group hover:bg-white/[0.02] transition-colors" :class="flash && 'lane-flash'"
+    class="lane-row flex shrink-0 border-b border-border/40 group hover:bg-hover transition-colors" :class="flash && 'lane-flash'"
     :style="{ minHeight: heightPx + 'px' }"
   >
     <!-- one Tab stop for the header's controls; Left / Right move between them (v-toolbar) -->
@@ -173,9 +173,9 @@ function bufferFor(clip: Clip): { buffer: AudioBuffer; sf: number } | null {
         <div class="grid grid-cols-5 gap-1 p-2" role="radiogroup" :aria-label="t('timeline.trackColorTitle')">
           <button
             v-for="c in TRACK_COLORS" :key="c.id" type="button" role="radio" :aria-checked="lane.colorId === c.id"
-            class="flex h-8 w-8 items-center justify-center rounded-md hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-accent1"
+            class="flex h-8 w-8 items-center justify-center rounded-md hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
             :title="colorName(c.id)" :aria-label="colorName(c.id)" @click="pickColor(c.id)"
-          ><span class="h-4 w-4 rounded-full" :class="lane.colorId === c.id || (!lane.colorId && c.id === theme.id) ? 'ring-2 ring-white' : ''" :style="{ backgroundColor: c.baseHex }"></span></button>
+          ><span class="h-4 w-4 rounded-full" :class="lane.colorId === c.id || (!lane.colorId && c.id === theme.id) ? 'ring-2 ring-text' : ''" :style="{ backgroundColor: c.baseHex }"></span></button>
         </div>
       </ScorePopover>
       <!-- the lane's level while it plays: a thin bar along the bottom of the header (red when it clips) -->
@@ -329,7 +329,7 @@ function bufferFor(clip: Clip): { buffer: AudioBuffer; sf: number } | null {
         class="pointer-events-none absolute inset-0 w-full"
         :style="{
           backgroundSize: `${majorStepSec * pxPerSecond}px 100%, ${(lineStepSec ?? gridStepSec) * pxPerSecond}px 100%`,
-          backgroundImage: 'linear-gradient(to right, rgba(255,255,255,0.16) 1px, transparent 1px), linear-gradient(to right, rgba(255,255,255,0.06) 1px, transparent 1px)'
+          backgroundImage: 'linear-gradient(to right, var(--tl-grid-major) 1px, transparent 1px), linear-gradient(to right, var(--tl-grid-minor) 1px, transparent 1px)'
         }"
       ></div>
 
@@ -386,17 +386,17 @@ function bufferFor(clip: Clip): { buffer: AudioBuffer; sf: number } | null {
 <style scoped>
 /* header buttons: a 24 px target around a small glyph */
 .lh-btn{display:flex;align-items:center;justify-content:center;width:24px;height:24px;flex:none;border-radius:5px;background:var(--color-panel);color:var(--color-text-dim);transition:color .15s,background-color .15s}
-.lh-btn:hover:not(:disabled){color:#fff}
-.lh-btn:disabled{color:#77778a;cursor:default}
-.lh-btn:focus-visible{outline:2px solid var(--color-accent1);outline-offset:1px}
+.lh-btn:hover:not(:disabled){color:var(--mixer-btn-hover)}
+.lh-btn:disabled{color:var(--mixer-btn-idle);cursor:default}
+.lh-btn:focus-visible{outline:2px solid var(--color-focus);outline-offset:1px}
 /* muted: white on a deep red (6.6:1); solo: white on the accent */
-.lh-on-mute{background:#b91c1c;color:#fff}
-.lh-on-solo{background:#7e22ce;color:#fff}
+.lh-on-mute{background:var(--mixer-mute);color:var(--mixer-on-text)}
+.lh-on-solo{background:var(--mixer-solo);color:var(--mixer-on-text)}
 .lh-del{background:transparent}
-.lh-del:hover{color:#fca5a5 !important}
+.lh-del:hover{color:var(--mixer-del-hover) !important}
 .lane-strip{border:0;padding:0;cursor:pointer}
-.lane-strip:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.lane-strip:focus-visible{outline:2px solid var(--color-focus);outline-offset:-2px}
 .lane-flash{animation:lane-flash 1.4s ease-out}
-@keyframes lane-flash{0%,30%{background-color:rgba(168,85,247,.10)}100%{background-color:transparent}}
-@media (prefers-reduced-motion: reduce){.lane-flash{animation:none;background-color:rgba(168,85,247,.06)}}
+@keyframes lane-flash{0%,30%{background-color:var(--tl-flash)}100%{background-color:transparent}}
+@media (prefers-reduced-motion: reduce){.lane-flash{animation:none;background-color:var(--tl-flash)}}
 </style>

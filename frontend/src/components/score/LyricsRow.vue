@@ -121,8 +121,8 @@ function pickSyllable(s: { id: string; pitch: number; row: Row }): void {
 </script>
 
 <template>
-  <div class="flex h-6 shrink-0 border-t border-[#22222c] bg-[#16161e]">
-    <div class="grid shrink-0 place-items-center border-e border-border bg-panel text-[13px] font-semibold text-[#a9a9bb]" :style="{ width: `${keysW}px` }" :title="`${t('score.words.label')} — ${t('score.layout.approx')}\n${approxTip}`">
+  <div class="flex h-6 shrink-0 border-t border-border bg-[var(--sc-surface)]">
+    <div class="grid shrink-0 place-items-center border-e border-border bg-panel text-[13px] font-semibold text-text-dim" :style="{ width: `${keysW}px` }" :title="`${t('score.words.label')} — ${t('score.layout.approx')}\n${approxTip}`">
       <span aria-hidden="true">≈</span><span class="sr-only">{{ t('score.words.label') }}</span>
     </div>
     <div class="relative min-w-0 flex-1 overflow-hidden" dir="ltr" role="group" :aria-label="`${t('score.words.label')} (${t('score.layout.approx')})`">
@@ -149,14 +149,14 @@ function pickSyllable(s: { id: string; pitch: number; row: Row }): void {
 </template>
 
 <style scoped>
-.lr-rib{position:absolute;top:3px;height:18px;border-radius:5px;border:1px dashed #34343f;background:transparent;color:#a9a9bb;font-size:12px;line-height:16px;padding:0 6px;display:flex;align-items:center;min-width:0;overflow:hidden;white-space:nowrap;text-align:start}
-button.lr-rib:hover{background:rgba(255,255,255,.05);color:var(--color-text)}
-.lr-rib.short{border-color:rgba(234,179,8,.35);background:rgba(234,179,8,.06);color:#e8d48a}
-button.lr-rib.short:hover{background:rgba(234,179,8,.14)}
-.lr-rib:focus-visible,.lr-syl:focus-visible{outline:2px solid rgba(168,85,247,.7);outline-offset:-1px}
-.lr-bg{border-color:transparent;background:rgba(255,255,255,.02);padding:0}
-.lr-bg.short{border-color:transparent;background:rgba(234,179,8,.08)}
-.lr-syl{position:absolute;top:3px;height:18px;font-size:12px;line-height:16px;padding:0 2px;border:1px dashed #34343f;border-radius:4px;color:#a9a9bb;white-space:nowrap;overflow:hidden;text-align:start}
-.lr-syl:hover{background:rgba(168,85,247,.18);color:var(--color-text)}
-.lr-approx{position:absolute;right:4px;top:4px;padding:0 4px;border-radius:3px;background:#16161e;color:#8a8a9c;font-size:10.5px;line-height:16px;pointer-events:none;opacity:.9}
+.lr-rib{position:absolute;top:3px;height:18px;border-radius:5px;border:1px dashed var(--sc-edge-strong);background:transparent;color:var(--color-text-dim);font-size:12px;line-height:16px;padding:0 6px;display:flex;align-items:center;min-width:0;overflow:hidden;white-space:nowrap;text-align:start}
+button.lr-rib:hover{background:var(--color-hover);color:var(--color-text)}
+.lr-rib.short{border-color:color-mix(in srgb,var(--color-status-queued) 35%,transparent);background:color-mix(in srgb,var(--color-status-queued) 6%,transparent);color:var(--color-status-queued)}
+button.lr-rib.short:hover{background:color-mix(in srgb,var(--color-status-queued) 14%,transparent)}
+.lr-rib:focus-visible,.lr-syl:focus-visible{outline:2px solid rgba(230,107,48,.7);outline-offset:-1px}
+.lr-bg{border-color:transparent;background:color-mix(in srgb,var(--color-text) 2%,transparent);padding:0}
+.lr-bg.short{border-color:transparent;background:color-mix(in srgb,var(--color-status-queued) 8%,transparent)}
+.lr-syl{position:absolute;top:3px;height:18px;font-size:12px;line-height:16px;padding:0 2px;border:1px dashed var(--sc-edge-strong);border-radius:4px;color:var(--color-text-dim);white-space:nowrap;overflow:hidden;text-align:start}
+.lr-syl:hover{background:rgba(230,107,48,.18);color:var(--color-text)}
+.lr-approx{position:absolute;right:4px;top:4px;padding:0 4px;border-radius:3px;background:var(--sc-surface);color:var(--color-text-dim);font-size:10.5px;line-height:16px;pointer-events:none;opacity:.9}
 </style>

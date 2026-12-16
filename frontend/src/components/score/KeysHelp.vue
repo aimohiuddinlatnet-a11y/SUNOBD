@@ -78,11 +78,11 @@ const groups = computed<{ title: string; rows: Row[] }[]>(() => {
       <!-- two columns: drawing on the left, the selection and listening on the right -->
       <div class="columns-2 gap-7">
       <section v-for="g in groups" :key="g.title" class="mb-2.5 break-inside-avoid">
-        <h3 class="m-0 mb-1 text-[12px] font-normal text-[#8a8a9c]">{{ g.title }}</h3>
+        <h3 class="m-0 mb-1 text-[12px] font-normal text-text-dim">{{ g.title }}</h3>
         <dl class="m-0">
           <div v-for="r in g.rows" :key="r.label" class="flex min-h-[24px] items-center gap-3 text-[12.5px]">
             <dt class="min-w-0 flex-1 text-text">{{ r.label }}</dt>
-            <dd class="m-0 flex shrink-0 items-center gap-1 text-[11px] text-[#8a8a9c]">
+            <dd class="m-0 flex shrink-0 items-center gap-1 text-[11px] text-text-dim">
               <template v-for="(cap, i) in r.keys" :key="i">
                 <span v-if="i" aria-hidden="true">/</span>
                 <span class="inline-flex items-center gap-0.5">

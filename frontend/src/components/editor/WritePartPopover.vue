@@ -271,7 +271,7 @@ onBeforeUnmount(() => cancelRun?.())
 .wp-chip{height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--color-border);background:var(--color-panel-2);font-size:12px;color:var(--color-text)}
 .wp-chip:hover:not(:disabled){border-color:var(--color-accent1)}
 .wp-chip:disabled{opacity:.45}
-.wp-chip.primary{border-color:var(--color-accent1);background:rgba(168,85,247,.18)}
+.wp-chip.primary{border-color:var(--color-accent1);background:rgba(230,107,48,.18)}
 .wp-choice{display:inline-flex;gap:2px}
 .wp-choice button{height:24px;padding:0 7px;border-radius:7px;border:1px solid var(--color-border);font-size:11px;color:var(--color-text-dim)}
 .wp-choice button.on{border-color:var(--color-accent1);color:var(--color-text);background:rgba(255,255,255,.05)}

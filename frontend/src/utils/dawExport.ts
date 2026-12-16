@@ -39,7 +39,7 @@ function xml(text: string): string {
 }
 
 function laneHex(lane: TimelineLane): string {
-  return TRACK_COLORS.find((c) => c.id === lane.colorId)?.baseHex ?? '#a855f7'
+  return TRACK_COLORS.find((c) => c.id === lane.colorId)?.baseHex ?? '#e66b30'
 }
 
 /** Whether any clip of the project is soloed: then only soloed clips are heard, on every lane. */

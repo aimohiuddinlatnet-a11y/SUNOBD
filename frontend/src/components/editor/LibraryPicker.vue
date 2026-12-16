@@ -203,7 +203,7 @@ function onDrop(e: DragEvent) {
 
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" @mousedown.self="emit('close')">
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] p-4" @mousedown.self="emit('close')">
       <div
         ref="dialogEl"
         role="dialog"

@@ -651,7 +651,7 @@ onBeforeUnmount(() => { scroller.value?.removeEventListener('scroll', onScroll);
   >
     <!-- a line or two typed or changed after the notes: said, as the strips are gone from them (the same amber as the
          Melody section's "the notes may be of another text") -->
-    <p v-if="changedLines" class="flex shrink-0 items-start gap-1.5 border-b border-border/60 px-3 py-1.5 text-xs text-[#facc15]" role="status">
+    <p v-if="changedLines" class="flex shrink-0 items-start gap-1.5 border-b border-border/60 px-3 py-1.5 text-xs text-status-queued" role="status">
       <svg viewBox="0 0 24 24" class="mt-0.5 h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 21 20H3z" /><path d="M12 10v4M12 17v.01" /></svg>
       <span>{{ t('sheet.changedLines', { n: changedLines }) }}</span>
     </p>
@@ -750,7 +750,7 @@ onBeforeUnmount(() => { scroller.value?.removeEventListener('scroll', onScroll);
             <template v-if="melodyOf?.get(b.id)?.lines.some((l) => l)">
               <template v-for="(row, r) in stripPos.get(b.id) ?? []" :key="r">
                 <button
-                  v-if="row.line" type="button" class="sheet-strip absolute inset-x-0 h-[18px] rounded bg-[#15151c] focus-visible:outline-2 focus-visible:outline-accent1"
+                  v-if="row.line" type="button" class="sheet-strip absolute inset-x-0 h-[18px] rounded bg-bg focus-visible:outline-2 focus-visible:outline-accent1"
                   :style="{ top: `${row.top + Math.min(row.height, 24.5) / 2 - 9}px` }"
                   :aria-label="t('sheet.lineNotes', { line: row.line.text })" :title="t('sheet.lineNotes', { line: row.line.text })" @click="openLine(row.line)"
                 >

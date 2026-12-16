@@ -66,20 +66,20 @@ defineExpose({ focus: () => { open.value = true; requestAnimationFrame(() => are
 
 <template>
   <section class="se-box flex min-w-0 flex-col" :class="{ 'h-full min-h-0': fill }" :aria-label="t('score.abc.title')">
-    <div class="flex items-center gap-2 px-3 py-2.5" :class="open ? 'border-b border-[#2a2a36]' : ''">
+    <div class="flex items-center gap-2 px-3 py-2.5" :class="open ? 'border-b border-border' : ''">
       <h4 v-if="fill" class="m-0 truncate text-[12.5px] font-semibold">{{ t('score.abc.title') }}</h4>
       <button v-else type="button" class="flex min-w-0 items-center gap-2 text-start" :aria-expanded="open" @click="open = !open">
         <ScoreIcon :name="open ? 'down' : 'right'" class="h-3.5 w-3.5 shrink-0 text-text-dim" />
         <h4 class="m-0 truncate text-[12.5px] font-semibold">{{ t('score.abc.title') }}</h4>
       </button>
       <span v-if="ed.ui.abcTyping" class="inline-flex shrink-0 items-center gap-1 text-[11px] text-text-dim">{{ t('score.abc.reading') }}</span>
-      <span v-else-if="warnText.length" class="inline-flex shrink-0 items-center gap-1 text-[11px] text-[#facc15]" :title="warnText.join('\n')"><ScoreIcon name="warn" class="h-3 w-3" />{{ t('score.abc.warnings', { n: warnText.length }, warnText.length) }}</span>
-      <span v-else class="inline-flex shrink-0 items-center gap-1 text-[11px] text-[#4ade80]"><ScoreIcon name="check" class="h-3 w-3" />{{ t('score.abc.synced') }}</span>
+      <span v-else-if="warnText.length" class="inline-flex shrink-0 items-center gap-1 text-[11px] text-status-queued" :title="warnText.join('\n')"><ScoreIcon name="warn" class="h-3 w-3" />{{ t('score.abc.warnings', { n: warnText.length }, warnText.length) }}</span>
+      <span v-else class="inline-flex shrink-0 items-center gap-1 text-[11px] text-status-done"><ScoreIcon name="check" class="h-3 w-3" />{{ t('score.abc.synced') }}</span>
       <span class="flex-1"></span>
       <button type="button" class="se-btn h-6 shrink-0" :disabled="!modelValue" @click="copy"><ScoreIcon name="copy" />{{ copied ? t('score.abc.copied') : t('score.abc.copy') }}</button>
     </div>
     <template v-if="open">
-      <ul v-if="warnText.length" class="space-y-0.5 border-b border-[#2a2a36] px-3 py-2 text-[11px] text-[#facc15]">
+      <ul v-if="warnText.length" class="space-y-0.5 border-b border-border px-3 py-2 text-[11px] text-status-queued">
         <li v-for="(w, i) in warnText" :key="i">{{ w }}</li>
       </ul>
       <div class="se-abc relative min-h-0" :class="fill ? 'flex-1' : 'h-64'">
@@ -96,17 +96,17 @@ defineExpose({ focus: () => { open.value = true; requestAnimationFrame(() => are
 
 <style scoped>
 .se-abc-layer{position:absolute;inset:0;margin:0;padding:8px 12px;font:11.5px/18px 'JetBrains Mono',ui-monospace,Consolas,monospace;white-space:pre;overflow:auto;tab-size:4;border:0;letter-spacing:0}
-.se-abc-input{background:transparent;color:transparent;caret-color:#fff;resize:none;outline:none}
-.se-abc-input::selection{background:rgba(168,85,247,.35);color:transparent}
-.se-abc-input:focus-visible{box-shadow:inset 0 0 0 2px rgba(168,85,247,.5)}
-.se-abc-input::placeholder{color:#6e6e80}
-pre :deep(.tk-h){color:#a1a1b5}
-pre :deep(.tk-hk){color:#c4b5fd}
-pre :deep(.tk-com){color:#fbbf24;font-style:italic}
-pre :deep(.tk-v){color:#5eead4}
-pre :deep(.tk-ch){color:#f9a8d4}
-pre :deep(.tk-r){color:#5b5b6e}
-pre :deep(.tk-bar){color:#6b6b82}
-pre :deep(.tk-n){color:#e4e4ec}
-pre :deep(.tk-len){color:#a78bfa}
+.se-abc-input{background:transparent;color:transparent;caret-color:var(--sc-caret);resize:none;outline:none}
+.se-abc-input::selection{background:rgba(230,107,48,.35);color:transparent}
+.se-abc-input:focus-visible{box-shadow:inset 0 0 0 2px rgba(230,107,48,.5)}
+.se-abc-input::placeholder{color:var(--sc-syn-placeholder)}
+pre :deep(.tk-h){color:var(--sc-syn-h)}
+pre :deep(.tk-hk){color:var(--sc-syn-hk)}
+pre :deep(.tk-com){color:var(--sc-syn-com);font-style:italic}
+pre :deep(.tk-v){color:var(--sc-syn-v)}
+pre :deep(.tk-ch){color:var(--sc-syn-ch)}
+pre :deep(.tk-r){color:var(--sc-syn-r)}
+pre :deep(.tk-bar){color:var(--sc-syn-bar)}
+pre :deep(.tk-n){color:var(--sc-syn-n)}
+pre :deep(.tk-len){color:var(--sc-syn-len)}
 </style>

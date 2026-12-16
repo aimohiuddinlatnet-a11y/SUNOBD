@@ -12,8 +12,8 @@ const BTN = 'inline-flex h-7 items-center rounded-md px-2.5 text-xs transition-c
 </script>
 
 <template>
-  <div class="space-y-2 rounded-lg border border-[#facc15]/30 bg-[#facc15]/[0.06] px-3 py-2.5 text-xs">
-    <p class="flex items-start gap-2 text-[#facc15]" role="status">
+  <div class="space-y-2 rounded-lg border border-status-queued/30 bg-status-queued/[0.06] px-3 py-2.5 text-xs">
+    <p class="flex items-start gap-2 text-status-queued" role="status">
       <svg viewBox="0 0 24 24" class="mt-0.5 h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 21 20H3z" /><path d="M12 10v4M12 17v.01" /></svg>
       <span class="min-w-0">{{ t('notesAside.drift') }}</span>
     </p>

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { claimPlayback, fetchAndComputePeaks, peaksCache, releasePlaybackIfCurrent } from '../../composables/audioPlayback'
 import { formatClock } from '../../composables/formatCreated'
+import { cssVar, useThemeRevision } from '../../theme/cssVars'
 import PlayIcon from './icons/PlayIcon.vue'
 import PauseIcon from './icons/PauseIcon.vue'
 
@@ -78,14 +79,15 @@ function draw() {
   const progressX = width * progress
 
   const gradient = ctx.createLinearGradient(0, 0, width, 0)
-  gradient.addColorStop(0, '#a855f7')
-  gradient.addColorStop(1, '#ec4899')
+  gradient.addColorStop(0, cssVar('--wave-progress-a', '#e66b30'))
+  gradient.addColorStop(1, cssVar('--wave-progress-b', '#f59e4b'))
+  const baseColor = cssVar('--wave-base', 'rgba(255,255,255,0.18)')
 
   bars.forEach((v, i) => {
     const x = i * (barWidth + gap)
     const barHeight = Math.max(2, v * height)
     const y = (height - barHeight) / 2
-    ctx.fillStyle = x <= progressX ? gradient : 'rgba(255,255,255,0.18)'
+    ctx.fillStyle = x <= progressX ? gradient : baseColor
     ctx.fillRect(x, y, barWidth, barHeight)
   })
 }
@@ -168,6 +170,9 @@ watch(
     observeVisibility()
   },
 )
+
+const themeRev = useThemeRevision()
+watch(themeRev, () => draw())
 
 onMounted(() => {
   draw()

@@ -522,7 +522,7 @@ watch([takes, loaded], ([list, ready]) => {
     <!-- the column fits the window under the header and above the player: the form's body is its one scroll and the
          footer with Create stays in sight under it -->
     <!-- the form steps aside for the notes on a narrow window: the workspace's "Form" shows it as a drawer -->
-    <div v-if="formAside && ws.formDrawer" class="fixed inset-0 z-40 bg-black/50" aria-hidden="true" @click="ws.formDrawer = false"></div>
+    <div v-if="formAside && ws.formDrawer" class="fixed inset-0 z-40 bg-[var(--scrim)]" aria-hidden="true" @click="ws.formDrawer = false"></div>
     <div
       v-show="!loraMode && (!formAside || ws.formDrawer)"
       :class="formAside
@@ -545,7 +545,7 @@ watch([takes, loaded], ([list, ready]) => {
     <!-- the sheet's inspector ("Detailed"): its own column from 1800 px, else a drawer over the session from the end
          side. Each engine's form teleports its sections into its own box here; only the shown engine's box is in
          view. Always in the page (v-show): "Simple" keeps the fields reachable for a check that opens them -->
-    <div v-if="inspSheet" class="fixed inset-0 z-40 bg-black/50" aria-hidden="true" @click="hideInsp"></div>
+    <div v-if="inspSheet" class="fixed inset-0 z-40 bg-[var(--scrim)]" aria-hidden="true" @click="hideInsp"></div>
     <aside
       v-show="inspColumn || inspDrawer" ref="inspEl" :aria-label="t('sheet.inspector')"
       :role="inspSheet ? 'dialog' : undefined" :aria-modal="inspSheet || undefined"

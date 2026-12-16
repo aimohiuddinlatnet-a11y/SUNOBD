@@ -120,18 +120,18 @@ function show(): void {
     <button
       v-for="v in visible" :key="v.s.id" type="button"
       class="absolute bottom-1 top-1 flex items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-md px-2.5 text-[11.5px] font-semibold"
-      :style="{ left: `${v.left}px`, width: `${v.width}px`, background: SECTION_COLORS[v.s.type][0], color: SECTION_COLORS[v.s.type][1], boxShadow: menuFor === v.s.id ? '0 0 0 1.5px #fff inset' : undefined }"
+      :style="{ left: `${v.left}px`, width: `${v.width}px`, background: SECTION_COLORS[v.s.type][0], color: SECTION_COLORS[v.s.type][1], boxShadow: menuFor === v.s.id ? '0 0 0 1.5px var(--color-text) inset' : undefined }"
       :aria-label="t('score.sections.menuFor', { name: v.label })" :aria-haspopup="'dialog'"
       @click="openMenu($event, v.s)" @dblclick="ed.showBars(v.s.startBar, v.s.startBar + v.s.bars)"
     >
-      <span class="absolute inset-y-[3px] start-[3px] w-1 cursor-ew-resize rounded-sm bg-white/55" :title="t('score.sections.dragEdge')" @pointerdown="onGrip($event, v.s, 'start')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onCancel" @click.stop></span>
+      <span class="absolute inset-y-[3px] start-[3px] w-1 cursor-ew-resize rounded-sm bg-current/55" :title="t('score.sections.dragEdge')" @pointerdown="onGrip($event, v.s, 'start')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onCancel" @click.stop></span>
       <span dir="auto" class="ms-1 truncate">{{ v.label }}</span>
       <small class="truncate text-[10.5px] font-medium opacity-70">{{ v.s.bars }} {{ t('score.sections.barsShort') }}</small>
-      <span class="absolute inset-y-[3px] end-[3px] w-1 cursor-ew-resize rounded-sm bg-white/55" :title="t('score.sections.dragEdge')" @pointerdown="onGrip($event, v.s, 'end')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onCancel" @click.stop></span>
+      <span class="absolute inset-y-[3px] end-[3px] w-1 cursor-ew-resize rounded-sm bg-current/55" :title="t('score.sections.dragEdge')" @pointerdown="onGrip($event, v.s, 'end')" @pointermove="onMove" @pointerup="onUp" @pointercancel="onCancel" @click.stop></span>
     </button>
     <button
       v-if="endX > -20 && endX < ui.areaW" ref="addAnchor" type="button"
-      class="absolute top-[5px] grid h-[18px] w-[18px] place-items-center rounded-[5px] bg-[#2a2a37] text-[13px] text-text-dim hover:text-text"
+      class="absolute top-[5px] grid h-[18px] w-[18px] place-items-center rounded-[5px] bg-panel-2 text-[13px] text-text-dim hover:text-text"
       :style="{ left: `${endX + 4}px` }" :title="t('score.sections.add')" :aria-label="t('score.sections.add')"
       @click="addOpen = true"
     >+</button>
@@ -153,7 +153,7 @@ function show(): void {
         <div class="mb-2 flex flex-wrap gap-1.5" role="radiogroup" :aria-label="t('score.sections.type')">
           <button
             v-for="ty in SECTION_TYPES" :key="ty" type="button" role="radio" :aria-checked="current.type === ty" class="se-ssec"
-            :style="{ background: SECTION_COLORS[ty][0], color: SECTION_COLORS[ty][1], boxShadow: current.type === ty ? '0 0 0 1.5px #fff inset' : undefined }"
+            :style="{ background: SECTION_COLORS[ty][0], color: SECTION_COLORS[ty][1], boxShadow: current.type === ty ? '0 0 0 1.5px var(--color-text) inset' : undefined }"
             @click="retype(ty)"
           >{{ t(`score.sectionTypes.${ty}`) }}</button>
         </div>

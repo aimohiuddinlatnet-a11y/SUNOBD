@@ -1332,7 +1332,7 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
                   <span :class="[DOT, melodyWay === 'write' ? DOT_ON : DOT_OFF]" aria-hidden="true"></span>
                   <span class="min-w-0">
                     <span class="block text-[13px] font-semibold text-text">{{ t('aceMusic.form.writeTitle') }}</span>
-                    <span v-if="armed === 'write'" class="block text-xs text-[#facc15]" role="status">{{ t('yueGen.melody.replaceConfirm') }}</span>
+                    <span v-if="armed === 'write'" class="block text-xs text-status-queued" role="status">{{ t('yueGen.melody.replaceConfirm') }}</span>
                     <span v-else class="block text-xs text-text-dim">{{ t('aceMusic.form.writeHint') }}</span>
                   </span>
                 </button>
@@ -1344,7 +1344,7 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
                 <!-- ACE Music's notes in the form: open them to fix, or have them written anew -->
                 <div v-else-if="melodyWay === 'write' && hasScore" class="flex flex-wrap items-center gap-1 pb-1 ps-7">
                   <button type="button" :class="QUIET" @click="notesView.open({ engine: 'ace_music' })"><ScoreIcon name="notes" />{{ t('create.notes.open') }}</button>
-                  <button type="button" :class="[QUIET, armed === 'rewrite' && 'text-[#facc15] hover:text-[#facc15]']" @click="rewriteNotes" @pointerleave="armed === 'rewrite' && disarm()">
+                  <button type="button" :class="[QUIET, armed === 'rewrite' && 'text-status-queued hover:text-status-queued']" @click="rewriteNotes" @pointerleave="armed === 'rewrite' && disarm()">
                     <ScoreIcon name="wand" />{{ armed === 'rewrite' ? t('yueGen.melody.replaceConfirm') : t('yueGen.melody.writeAgain') }}
                   </button>
                 </div>

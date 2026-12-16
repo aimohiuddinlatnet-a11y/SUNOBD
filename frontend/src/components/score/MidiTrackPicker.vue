@@ -79,7 +79,7 @@ function onKey(e: KeyboardEvent): void {
 
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4" @mousedown.self="emit('cancel')" @keydown="onKey">
+    <div class="fixed inset-0 z-[80] flex items-center justify-center bg-[var(--scrim)] p-4" @mousedown.self="emit('cancel')" @keydown="onKey">
       <div ref="dialog" class="flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-xl border border-border bg-panel shadow-2xl" role="dialog" aria-modal="true" :aria-label="t('score.midi.title')">
         <div class="border-b border-border px-4 py-3">
           <p class="text-sm font-semibold text-text">{{ t('score.midi.title') }}</p>
@@ -88,7 +88,7 @@ function onKey(e: KeyboardEvent): void {
         <div class="min-h-0 flex-1 overflow-y-auto p-2">
           <table class="w-full text-[12.5px]">
             <thead>
-              <tr class="text-start text-[10.5px] uppercase tracking-wide text-[#8a8a9c]">
+              <tr class="text-start text-[10.5px] uppercase tracking-wide text-text-dim">
                 <th class="px-2 py-1.5 text-start font-semibold">{{ t('score.midi.part') }}</th>
                 <th class="px-2 py-1.5 text-start font-semibold">{{ t('score.midi.range') }}</th>
                 <th class="px-2 py-1.5 text-end font-semibold">{{ t('score.midi.notes') }}</th>
