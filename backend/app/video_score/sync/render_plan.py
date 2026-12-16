@@ -15,16 +15,17 @@ import numpy as np
 
 from ..models import HitPoint, ProjectSettings
 from . import as_channels, from_channels
-from .crossfade import beat_aligned_crossfade, equal_power_crossfade
+from .crossfade import beat_aligned_crossfade, crossfade_at, equal_power_crossfade
 from .duration import force_exact_length, target_samples
 from .ducking import apply_ducking
 from .ending import apply_ending, resolve_end_marker
-from .hitpoints import match_hits, select_hits
+from .hitpoints import match_hits, mode_eligible, mode_min_gap_s, nearest_anchor_s
 from .intensity_shape import apply_intensity, limit_peaks
-from .metrics import HitResult, SyncReport, audio_sanity, finalize_stats, measure_actual_ms
-from .onsets import analyze_music
+from .metrics import (R_FREE, R_MODE, R_NO_ANCHOR, R_NO_ONSET, R_OUT_OF_TOL, HitResult, SyncReport, audio_sanity,
+                      finalize_stats, measure_onset)
+from .onsets import analyze_music, energy_floor
 from .stretch import apply_warp
-from .warp import SYNC_UNREACHABLE, WarpPair, build_warp
+from .warp import SYNC_UNREACHABLE, ChainCandidate, WarpPair, build_warp, choose_chain
 
 
 @dataclass
@@ -33,6 +34,7 @@ class MusicSegment:
     sample_rate: int
     tempo_bpm: Optional[float] = None
     label: str = ""
+    start_s: Optional[float] = None   # where this segment starts on the output timeline (cue start); None = after prev
 
 
 @dataclass
@@ -59,6 +61,7 @@ class RenderSettings:
     stretch_engine: str = "librosa"
     join_beats: float = 1.0
     ceiling: float = 0.98
+    render_kind: str = "final"        # final (export) | preview: recorded in the SyncReport
 
     @classmethod
     def from_project(cls, ps: ProjectSettings, mode: str, **kw) -> "RenderSettings":
@@ -96,18 +99,28 @@ def render_plan(segments: list[MusicSegment], hit_points: list[HitPoint], dialog
     if not segs:
         raise ValueError("at least one music segment is required")
     music = segs[0]
+    join_warn: list = []
     for i, nxt in enumerate(segs[1:], start=1):
+        st = segments[i].start_s
         ba = analyze_music(music, sr, segments[i - 1].tempo_bpm)
         bb = analyze_music(nxt, sr, segments[i].tempo_bpm)
         if ba.beat_confidence > 0.3 and len(bb.beats_s):
-            music, _ = beat_aligned_crossfade(music, nxt, ba.beats_s, bb.beats_s, sr, s.join_beats)
+            music, meta = beat_aligned_crossfade(music, nxt, ba.beats_s, bb.beats_s, sr, s.join_beats, start_s=st)
+        elif st is not None:       # the next cue starts at its cue start, not at the end of the previous take
+            music, meta = crossfade_at(music, nxt, st, sr, int(0.25 * sr))
         else:
-            music = equal_power_crossfade(music, nxt, int(0.25 * sr))
+            music, meta = equal_power_crossfade(music, nxt, int(0.25 * sr)), {}
+        if meta.get("gap_s"):
+            join_warn.append({"code": "MUSIC_GAP", "segment": i, "gap_s": round(meta["gap_s"], 6)})
     an = analyze_music(music, sr, segments[0].tempo_bpm)
 
-    selected = select_hits(hit_points, s.mode, s.sync_strength)
-    matches = match_hits(selected, an, s.mode, s.sync_strength)
-    pairs = [WarpPair(m.hit_id, m.anchor_s, m.target_s, m.weight) for m in matches if m.status == "MATCHED"]
+    eligible = mode_eligible(hit_points, s.mode, s.sync_strength)
+    matches = match_hits(eligible, an, s.mode, s.sync_strength)
+    chain = choose_chain([ChainCandidate(m.hit_id, m.target_s, m.weight, m.candidates) for m in matches
+                          if m.status == "MATCHED"], max_change=s.max_tempo_change, min_gap_s=mode_min_gap_s(s.mode))
+    weight = {m.hit_id: m.weight for m in matches}
+    pairs = [WarpPair(h, a, next(m.target_s for m in matches if m.hit_id == h), weight[h])
+             for h, (a, _k) in chain.chosen.items()]
     wr = build_warp(pairs, music.shape[1] / sr, max_change=s.max_tempo_change, enforce_slew=s.enforce_slew)
     y = apply_warp(music, sr, wr.map, total, s.stretch_engine)
 
@@ -126,30 +139,57 @@ def render_plan(segments: list[MusicSegment], hit_points: list[HitPoint], dialog
 
     unreach = {u.hit_id: u for u in wr.unreachable}
     by_match = {m.hit_id: m for m in matches}
-    rep = SyncReport(mode=s.mode, sample_rate=sr, fps=dur.fps)
+    rep = SyncReport(mode=s.mode, sample_rate=sr, fps=dur.fps, render=s.render_kind)
     mono = y.mean(axis=0)
+    floor = energy_floor(mono)
+    unreachable_rows = []
     for h in sorted(hit_points, key=lambda h: (h.target_us, h.id)):
         if h.kind == "ending":
             continue
         T = h.target_us / 1e6
         m = by_match.get(h.id)
-        act = measure_actual_ms(mono, sr, T)
+        act, rise = measure_onset(mono, sr, T, h.tolerance_ms, floor=floor)      # measured on THIS buffer
         err = None if act is None else act - T * 1000.0
+        anchor, akind = chain.chosen.get(h.id, (None, m.anchor_kind if m else ""))
+        planned = None if anchor is None else (anchor - T) * 1000.0
         if m is None:
-            st, det = "NOT_SELECTED", f"not used in {s.mode} mode"
+            st, rc, det = "NOT_SELECTED", R_MODE, f"not used in {s.mode} mode"
         elif m.status == "FREE":
-            st, det = "FREE", "snap=free: no musical anchor demanded"
+            st, rc, det = "FREE", R_FREE, "snap=free: no musical anchor demanded"
         elif m.status == "NO_ANCHOR":
-            st, det = "NO_ANCHOR", "no musical anchor inside the search window"
+            d = nearest_anchor_s(an, h.snap, T)
+            st, rc = "NO_ANCHOR", R_NO_ANCHOR
+            det = (f"no measurable {h.snap}/onset anchor within +/-{m.window_s * 1000:.0f} ms" +
+                   ("" if d is None else f" (nearest {d * 1000:.0f} ms away)"))
+        elif h.id in chain.excluded:
+            code, why, ratio, other = chain.excluded[h.id]
+            st = "NOT_SELECTED" if code == "MIN_GAP" else SYNC_UNREACHABLE
+            rc, det = code, why
+            akind = m.anchor_kind
+            if st == SYNC_UNREACHABLE:
+                unreachable_rows.append({"hit_id": h.id, "target_s": round(T, 6), "anchor_s": round(m.anchor_s, 6),
+                                         "required_ratio": None if ratio is None else round(ratio, 6),
+                                         "code": SYNC_UNREACHABLE, "reason_code": code, "reason": why})
         elif h.id in unreach:
-            st, det = SYNC_UNREACHABLE, unreach[h.id].reason
+            u = unreach[h.id]
+            st, det = SYNC_UNREACHABLE, u.reason
+            rc = "SLEW" if "slew" in u.reason else ("DISPLACED" if "displaced" in u.reason else
+                                                     ("STRETCH_CAP" if "cap" in u.reason else "SEGMENT_TOO_SHORT"))
+            unreachable_rows.append({**u.to_dict(), "reason_code": rc})
+        elif err is None:
+            st, rc = R_NO_ONSET, R_NO_ONSET
+            det = "anchored, but no onset is measurable near the target in this render"
+        elif abs(err) > h.tolerance_ms:
+            st, rc = R_OUT_OF_TOL, R_OUT_OF_TOL
+            det = f"anchored, measured error {err:.1f} ms exceeds tolerance {h.tolerance_ms} ms"
         else:
-            st, det = "HONOURED", ""
-        rep.hits.append(HitResult(h.id, h.kind, T * 1000.0, act, err, st, m.anchor_kind if m else "",
-                                  m.error_ms if m else None, det))
-    rep.unreachable = [u.to_dict() for u in wr.unreachable]
-    rep.warnings = list(wr.warnings) + [{"code": "NO_ANCHOR", "hit_id": m.hit_id} for m in matches
-                                        if m.status == "NO_ANCHOR"]
+            st, rc, det = "HONOURED", "", ""
+        rep.hits.append(HitResult(h.id, h.kind, T * 1000.0, act, err, st, akind, planned, det, rc, h.tolerance_ms,
+                                  None if rise is None else round(rise, 2),
+                                  None if anchor is None else anchor * 1000.0))
+    rep.unreachable = unreachable_rows
+    rep.warnings = list(wr.warnings) + join_warn + [{"code": "NO_ANCHOR", "hit_id": m.hit_id} for m in matches
+                                                    if m.status == "NO_ANCHOR"]
     if an.beat_confidence < 0.3:
         rep.warnings.append({"code": "LOW_BEAT_CONFIDENCE", "value": round(an.beat_confidence, 3)})
     if music.shape[1] / sr + 1e-9 < duration_s - (wr.map.video_s[-1] - wr.map.music_s[-1] if len(wr.map.video_s) else 0):

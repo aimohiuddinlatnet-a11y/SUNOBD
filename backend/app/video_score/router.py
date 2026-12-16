@@ -803,9 +803,12 @@ def render_route(project_id: str, body: dict = Depends(json_body),
 @router.get("/projects/{project_id}/sync-report")
 def sync_report(project_id: str):
     _project_or_404(project_id)
-    a = jobs.latest_artifact(project_id, "preview") or jobs.latest_artifact(project_id, "render")
-    if a is None:
+    # newest report wins; the export's final-render report (kind sync_report) and full renders are preferred over a
+    # preview of the same age. report.render says which buffer it was measured on (final | preview).
+    cands = [a for a in (jobs.latest_artifact(project_id, k) for k in ("sync_report", "render", "preview")) if a]
+    if not cands:
         raise _bad("no render yet", hint="Run POST /projects/{id}/render.", status=404)
+    a = max(cands, key=lambda x: x["created_at"])
     return _w(artifact_id=a["id"], report=a["meta"]["sync_report"])
 
 

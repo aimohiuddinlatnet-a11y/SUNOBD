@@ -675,7 +675,8 @@ def render_project(project_id: str, *, preview: bool, actor: str = "job", progre
     ps = ProjectSettings.model_validate(proj["settings"])
     dlg = [(r["start_us"] / 1e6, r["end_us"] / 1e6) for r in load_analysis(proj["video_id"]).get("dialogue_regions", [])]
     rs = RenderSettings.from_project(ps, proj["mode"], channels=2, fps=sheet.fps or "25/1",
-                                     sample_rate=24000 if preview else 48000)
+                                     sample_rate=24000 if preview else 48000,
+                                     render_kind="preview" if preview else "final")
     if progress:
         progress("sync", 0.3)
     sr = render_cuesheet(sheet, takes, duration_s=(sheet.duration_us or asset["duration_us"]) / 1e6, settings=rs,
@@ -735,6 +736,11 @@ def _h_export(ctx: JobCtx) -> dict:
         a = add_artifact(ctx.project_id, asset_id, ctx.id, kind, pth.name, pth, sha, pth.stat().st_size, m)
         made.append({"artifact_id": a["id"], "kind": kind, "name": a["name"], "bytes": a["bytes"], "sha256": a["sha256"]})
 
+    # the sync report of THIS (final, export-rate) render: the preview report is a different 24 kHz render (B017)
+    rep_path = out / "sync_report.json"
+    rep_path.write_text(json.dumps(sr.report.to_dict(), sort_keys=True, indent=1), encoding="utf-8")
+    reg("sync_report", {"path": str(rep_path)}, sync_report=sr.report.to_dict(), sample_rate=sr.sample_rate,
+        preview=False)
     for i, fmt in enumerate(p.get("formats") or []):
         ctx.stage(f"audio.{fmt}", 0.2 + 0.1 * i)
         reg(f"audio.{fmt}", X.export_audio(sr.audio, sr.sample_rate, out, f"score.{fmt}", fmt, meta=meta, hooks=hooks))

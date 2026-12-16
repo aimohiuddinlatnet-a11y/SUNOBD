@@ -9,7 +9,7 @@ FIXTURE tests only prove the maths and the container handling, not AI music qual
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Mapping, Optional, Sequence, Union
@@ -100,7 +100,9 @@ def render_cuesheet(cuesheet: CueSheet, takes: Mapping[str, TakeLike], *, durati
     used = [c for c in cues if c.id in takes]
     if not used:
         raise MediaError("BAD_ARGUMENT", "no music take is available for any cue")
-    segs = [_as_segment(takes[c.id]) for c in used]
+    # each take starts at its cue start (it was generated with a tail pad; joining at the end of the previous take
+    # would start the next cue several seconds late - found on the first real run, B018)
+    segs = [replace(_as_segment(takes[c.id]), start_s=(c.start_us / 1e6 if k else None)) for k, c in enumerate(used)]
     s = settings or RenderSettings(channels=2, fps=cuesheet.fps or "25/1")
     res: RenderResult = render_plan(segs, list(cuesheet.hit_points), list(dialogue_regions), float(dur), s)
     for c in cues:
