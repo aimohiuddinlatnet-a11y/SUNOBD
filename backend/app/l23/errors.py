@@ -77,7 +77,7 @@ DEFAULT_HINTS = {
 REDACTED = "[REDACTED]"
 _SENSITIVE_KEYS = re.compile(
     r"(lyric|token|secret|password|passwd|authorization|api[_-]?key|audio_path|ref_path|file_path|"
-    r"(^|_)path$|(^|_)paths$|recording|cookie)", re.I)
+    r"(^|_)path$|(^|_)paths$|recording|cookie|vlm_summary|transcript|(^|_)prompt$)", re.I)
 _LYRIC_KEYS = re.compile(r"lyric", re.I)
 _PATTERNS = [
     (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}"), r"\1 [REDACTED-TOKEN]"),

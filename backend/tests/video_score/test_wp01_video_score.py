@@ -391,8 +391,12 @@ def test_no_path_or_dialogue_in_audit(fresh):
     assert l23_store.verify_audit_chain()["ok"]
 
 
-def test_register_is_noop_until_router_exists():
+def test_register_includes_router_under_prefix():
+    included = []
+
     class App:
-        def include_router(self, r):  # pragma: no cover
-            raise AssertionError("must not register without a router")
-    assert register_video_score(App()) is False
+        def include_router(self, r, **kw):
+            included.append((r, kw))
+    assert register_video_score(App()) is True
+    assert len(included) == 1
+    assert any(getattr(rt, "path", "").startswith("/api/video-score") for rt in included[0][0].routes)
