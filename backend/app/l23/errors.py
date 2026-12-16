@@ -1,0 +1,145 @@
+"""Typed L23 error codes, redaction of sensitive values for logs/audit, and the FastAPI handler.
+
+Wire shape of every L23 error: {"schema_version": 1, "error": {"code", "message", "hint"}}.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from enum import Enum
+from typing import Any
+
+SCHEMA_VERSION = 1
+
+
+class ErrorCode(str, Enum):
+    INVALID_INPUT = "INVALID_INPUT"
+    RIGHTS_REQUIRED = "RIGHTS_REQUIRED"
+    CONSENT_REVOKED = "CONSENT_REVOKED"
+    MODEL_MISSING = "MODEL_MISSING"
+    MODEL_LICENSE_BLOCKED = "MODEL_LICENSE_BLOCKED"
+    UNSUPPORTED_TASK = "UNSUPPORTED_TASK"
+    GPU_INCOMPATIBLE = "GPU_INCOMPATIBLE"
+    INSUFFICIENT_VRAM = "INSUFFICIENT_VRAM"
+    DISK_FULL = "DISK_FULL"
+    ENGINE_TIMEOUT = "ENGINE_TIMEOUT"
+    ENGINE_CRASH = "ENGINE_CRASH"
+    QC_FAILED = "QC_FAILED"
+    CANCELED = "CANCELED"
+
+
+HTTP_STATUS = {
+    ErrorCode.INVALID_INPUT: 400,
+    ErrorCode.RIGHTS_REQUIRED: 403,
+    ErrorCode.CONSENT_REVOKED: 403,
+    ErrorCode.MODEL_MISSING: 409,
+    ErrorCode.MODEL_LICENSE_BLOCKED: 403,
+    ErrorCode.UNSUPPORTED_TASK: 422,
+    ErrorCode.GPU_INCOMPATIBLE: 409,
+    ErrorCode.INSUFFICIENT_VRAM: 409,
+    ErrorCode.DISK_FULL: 507,
+    ErrorCode.ENGINE_TIMEOUT: 504,
+    ErrorCode.ENGINE_CRASH: 502,
+    ErrorCode.QC_FAILED: 422,
+    ErrorCode.CANCELED: 409,
+}
+
+DEFAULT_HINTS = {
+    ErrorCode.INVALID_INPUT: "Check the request fields and try again.",
+    ErrorCode.RIGHTS_REQUIRED: "Record a consent and have a reviewer approve it for this purpose and project.",
+    ErrorCode.CONSENT_REVOKED: "The consent was revoked or has expired; a new reviewed consent is needed.",
+    ErrorCode.MODEL_MISSING: "Install the model from the Engines page, then retry.",
+    ErrorCode.MODEL_LICENSE_BLOCKED: "The model license does not allow this use; pick another model.",
+    ErrorCode.UNSUPPORTED_TASK: "This engine cannot run that task; choose a supported task.",
+    ErrorCode.GPU_INCOMPATIBLE: "This GPU is not supported by the selected engine or precision.",
+    ErrorCode.INSUFFICIENT_VRAM: "Free GPU memory or choose a lighter model or shorter duration.",
+    ErrorCode.DISK_FULL: "Free disk space on the data drive, then retry.",
+    ErrorCode.ENGINE_TIMEOUT: "The engine did not answer in time; retry, or restart the engine.",
+    ErrorCode.ENGINE_CRASH: "The engine stopped unexpectedly; check the engine log and retry.",
+    ErrorCode.QC_FAILED: "The output failed its quality check; adjust inputs and retry.",
+    ErrorCode.CANCELED: "The job was canceled.",
+}
+
+# --- redaction -------------------------------------------------------------------------------------------------
+REDACTED = "[REDACTED]"
+_SENSITIVE_KEYS = re.compile(
+    r"(lyric|token|secret|password|passwd|authorization|api[_-]?key|audio_path|ref_path|file_path|"
+    r"(^|_)path$|(^|_)paths$|recording|cookie)", re.I)
+_LYRIC_KEYS = re.compile(r"lyric", re.I)
+_PATTERNS = [
+    (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}"), r"\1 [REDACTED-TOKEN]"),
+    (re.compile(r"\b(hf_[A-Za-z0-9]{8,}|sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|xox[a-z]-[A-Za-z0-9-]{8,})"),
+     "[REDACTED-TOKEN]"),
+    (re.compile(r"(?i)\b(token|api[_-]?key|secret|password)\s*[=:]\s*\S+"), r"\1=[REDACTED-TOKEN]"),
+    (re.compile(r"\b[A-Za-z]:[\\/][^\s\"'<>|]*"), "[REDACTED-PATH]"),
+    (re.compile(r"\\\\[^\s\"'<>|\\]+\\[^\s\"'<>|]*"), "[REDACTED-PATH]"),
+    (re.compile(r"(?<![\w.:])/(?:home|Users|root|mnt|var|tmp|etc|opt|data|media)/[^\s\"'<>|]*"), "[REDACTED-PATH]"),
+]
+
+
+def redact_text(text: str) -> str:
+    for pat, repl in _PATTERNS:
+        text = pat.sub(repl, text)
+    return text
+
+
+def redact(value: Any, _key: str = "") -> Any:
+    """Return a copy of value with paths, lyrics and tokens removed (dict keys decide, strings are pattern-scrubbed)."""
+    if _key and _SENSITIVE_KEYS.search(_key):
+        if _LYRIC_KEYS.search(_key):
+            return "[REDACTED-LYRICS]"
+        return REDACTED
+    if isinstance(value, dict):
+        return {str(k): redact(v, str(k)) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redact(v, _key) for v in value]
+    if isinstance(value, str):
+        return redact_text(value)
+    return value
+
+
+class RedactingFilter(logging.Filter):
+    """Attach to a logger/handler to scrub paths and tokens from messages and args."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            record.msg = redact_text(record.getMessage())
+            record.args = ()
+        except Exception:
+            pass
+        return True
+
+
+class L23Error(Exception):
+    """An error with a stable code, a user message and an actionable hint. Messages are redacted on creation."""
+
+    def __init__(self, code: ErrorCode, message: str = "", hint: str | None = None, status: int | None = None):
+        self.code = ErrorCode(code)
+        self.message = redact_text(message or self.code.value)
+        self.hint = redact_text(hint if hint is not None else DEFAULT_HINTS[self.code])
+        self.status = status or HTTP_STATUS[self.code]
+        super().__init__(f"{self.code.value}: {self.message}")
+
+    def to_dict(self) -> dict:
+        return {"schema_version": SCHEMA_VERSION,
+                "error": {"code": self.code.value, "message": self.message, "hint": self.hint}}
+
+
+def install_error_handlers(app) -> None:
+    """Register the L23Error handler, and map request-validation errors under /api/l23 to INVALID_INPUT."""
+    from fastapi.exception_handlers import request_validation_exception_handler
+    from fastapi.exceptions import RequestValidationError
+    from fastapi.responses import JSONResponse
+
+    async def _l23(request, exc: L23Error):
+        return JSONResponse(exc.to_dict(), status_code=exc.status)
+
+    async def _validation(request, exc: RequestValidationError):
+        if request.url.path.startswith("/api/l23"):
+            fields = ", ".join(".".join(str(p) for p in e.get("loc", ())[1:]) or "body" for e in exc.errors())
+            err = L23Error(ErrorCode.INVALID_INPUT, f"invalid fields: {fields}")
+            return JSONResponse(err.to_dict(), status_code=err.status)
+        return await request_validation_exception_handler(request, exc)
+
+    app.add_exception_handler(L23Error, _l23)
+    app.add_exception_handler(RequestValidationError, _validation)

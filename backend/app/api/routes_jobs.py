@@ -15,10 +15,11 @@ import uuid
 from typing import Any, Optional
 
 import httpx
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 
 from .. import db, gen_queue
 from ..gen_queue import queue
+from ..l23 import wiring as l23_wiring  # rights + idempotency hooks (app/l23/wiring.py)
 from .routes_tracks import _row_to_dict, check_upload_size
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
@@ -143,7 +144,8 @@ def _parse_spec(raw: Optional[str]) -> tuple[str, list[dict[str, Any]]]:
 
 
 @router.post("")
-async def submit(spec: Optional[str] = Form(None), audio: Optional[UploadFile] = File(None)):
+async def submit(spec: Optional[str] = Form(None), audio: Optional[UploadFile] = File(None),
+                 idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
     engine, entries = _parse_spec(spec)
     ref: Optional[tuple[bytes, str]] = None
     if audio is not None and audio.filename is not None:
@@ -152,8 +154,10 @@ async def submit(spec: Optional[str] = Form(None), audio: Optional[UploadFile] =
         if data:
             ext = (audio.filename or "").rsplit(".", 1)[-1].lower() if "." in (audio.filename or "") else ""
             ref = (data, ext if re.fullmatch(r"[a-z0-9]{1,8}", ext) else "wav")
-    ids = db.insert_jobs(engine, uuid.uuid4().hex, entries)
-    if ref is not None:
+    replay = l23_wiring.submit_gate(idempotency_key, engine, entries, ref[0] if ref else None)
+    ids = replay if replay is not None else l23_wiring.submit_done(
+        idempotency_key, engine, entries, ref[0] if ref else None, db.insert_jobs(engine, uuid.uuid4().hex, entries))
+    if replay is None and ref is not None:
         try:
             for job_id in ids:
                 db.update_job(job_id, ref_path=str(gen_queue.save_ref(job_id, *ref)))

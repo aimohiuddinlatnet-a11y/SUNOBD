@@ -85,6 +85,7 @@ app.include_router(sa3_weights_router)
 app.include_router(engines_router)
 app.include_router(assistant_router)
 app.include_router(proxy_router)
+from .l23 import register_l23; register_l23(app)  # L23 rights/consent/audit layer (app/l23/)
 
 if FRONTEND_DIST_DIR.exists():
     # Registered last so the API routes above always win (see app/spa.py).
