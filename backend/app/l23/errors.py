@@ -26,6 +26,11 @@ class ErrorCode(str, Enum):
     ENGINE_CRASH = "ENGINE_CRASH"
     QC_FAILED = "QC_FAILED"
     CANCELED = "CANCELED"
+    # Cinematic Score Studio (docs/VID_ARCHITECTURE.md section 5), appended
+    UNSUPPORTED_MEDIA = "UNSUPPORTED_MEDIA"
+    ANALYSIS_FAILED = "ANALYSIS_FAILED"
+    GPU_BUSY = "GPU_BUSY"
+    SYNC_UNREACHABLE = "SYNC_UNREACHABLE"
 
 
 HTTP_STATUS = {
@@ -42,6 +47,10 @@ HTTP_STATUS = {
     ErrorCode.ENGINE_CRASH: 502,
     ErrorCode.QC_FAILED: 422,
     ErrorCode.CANCELED: 409,
+    ErrorCode.UNSUPPORTED_MEDIA: 415,
+    ErrorCode.ANALYSIS_FAILED: 422,
+    ErrorCode.GPU_BUSY: 409,
+    ErrorCode.SYNC_UNREACHABLE: 422,
 }
 
 DEFAULT_HINTS = {
@@ -58,6 +67,10 @@ DEFAULT_HINTS = {
     ErrorCode.ENGINE_CRASH: "The engine stopped unexpectedly; check the engine log and retry.",
     ErrorCode.QC_FAILED: "The output failed its quality check; adjust inputs and retry.",
     ErrorCode.CANCELED: "The job was canceled.",
+    ErrorCode.UNSUPPORTED_MEDIA: "Use a supported video file (checked by content, not by extension).",
+    ErrorCode.ANALYSIS_FAILED: "The analysis step failed; retry, or try another file or fewer options.",
+    ErrorCode.GPU_BUSY: "Another GPU job is running; wait for it to finish, then retry.",
+    ErrorCode.SYNC_UNREACHABLE: "The cue cannot reach its hit points within the stretch budget; regenerate it at a closer tempo."
 }
 
 # --- redaction -------------------------------------------------------------------------------------------------
