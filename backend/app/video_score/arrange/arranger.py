@@ -1658,7 +1658,9 @@ def run_project(project_id: str, *, params: dict, adapter, takes_dir: Path, arr_
                                         "accent_min_over_context_db": CF.ACCENT_MIN_OVER_CONTEXT_DB},
                              "rule": "HONOURED only if the WP-13 event AND the WP-24 criterion confirm the hit on the "
                                      "final render (an inserted accent must also not be below the surrounding music, "
-                                     "B029); otherwise PLACED_NOT_VERIFIED (typed reason) or UNRESOLVED"},
+                                     "B029, and its step must hold against the music of the preceding "
+                                     f"{sc.CONFIRM_ACCENT_PRE_GUARD_MS:g} ms guard + window, B034); otherwise "
+                                     "PLACED_NOT_VERIFIED (typed reason) or UNRESOLVED"},
             "frame_ms": round(1000.0 / fps, 4), "ladder": list(sc.LADDERS[mode]),
             "options": {"accents": mode == "precision" or (mode == "scene_sync" and bool(params.get("accents"))),
                         "repaint": mode == "precision" or (mode == "scene_sync" and bool(params.get("repaint"))),

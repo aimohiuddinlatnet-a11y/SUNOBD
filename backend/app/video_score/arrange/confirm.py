@@ -22,6 +22,14 @@ Criterion (all must hold; numbers in scoring_config CONFIRM_*):
      1-3 are relative to the 20 / 40 ms before p and to a scale-free flux context, so an accent sized against a decay
      gap (wp24prec060 hit-007: gap -55 dBFS, accent -36.6 dBFS, music around it -26.7 dBFS) passed them while the
      independent verifier found no event. Composed (NATIVE / WARP) events are not judged by this rule.
+  6. Inserted accents only (B034): the CONFIRM_MIN_STEP_DB step must also hold against every pre window moved back by
+     up to CONFIRM_ACCENT_PRE_GUARD_MS (= the short step window, 20 ms; worst case over a 0.5 ms grid), on every step
+     window, at check 1's detection point (check 1 with its pre window moved back). Checks 1 and 5 passed for wp25prec030 hit-005 although the accent arrived on the
+     decaying tail of a music re-attack 90 ms earlier: 7.08 dB over the 40 ms right before it, only 5.32 dB over the
+     music 20 ms earlier, +6.14 dB over the +/-0.5 s MEAN; the independent verifier (pre window ending 10 ms before its
+     onset) found no event. The step must exist against the music, not only against its momentary decay. Reason
+     ACCENT_NOT_ABOVE_RECENT_MUSIC. Composed events are not judged by this rule (on the saved exports it would refuse
+     composed events the verifier confirms, e.g. wp24prec060 hit-014 WARP).
 
 There is no nearest-value fallback and no clamping: failing any check returns confirmed=False with a typed reason.
 This module is the arranger's own implementation; it does not import or copy scripts/vid_sync_verify.py (which must
@@ -45,9 +53,12 @@ REASON_INAUDIBLE = "INAUDIBLE"
 REASON_NO_FLUX = "NO_FLUX_PEAK"
 REASON_DISAGREE = "DETECTOR_DISAGREEMENT"
 REASON_BELOW_CONTEXT = "ACCENT_BELOW_MUSIC"      # B029: an inserted accent quieter than the music around it
-REASONS = (REASON_EDGE, REASON_NO_STEP, REASON_INAUDIBLE, REASON_NO_FLUX, REASON_DISAGREE, REASON_BELOW_CONTEXT)
+REASON_NOT_ABOVE_RECENT_MUSIC = "ACCENT_NOT_ABOVE_RECENT_MUSIC"   # B034: step only over the music's decaying tail
+REASONS = (REASON_EDGE, REASON_NO_STEP, REASON_INAUDIBLE, REASON_NO_FLUX, REASON_DISAGREE, REASON_BELOW_CONTEXT,
+           REASON_NOT_ABOVE_RECENT_MUSIC)
 CRITERION = "WP-24 conservative final-mix criterion (broadband step + spectral-flux peak)"
-CRITERION_ACCENT = CRITERION[:-1] + "; inserted accent not below the surrounding music)"
+CRITERION_ACCENT = (CRITERION[:-1] + "; inserted accent not below the surrounding music and its step held against the"
+                    " music of the preceding guard + window)")
 ACCENT_MIN_OVER_CONTEXT_DB = sc.ACCENT_MIN_OVER_CONTEXT_DB   # B029 (config_hash): alias of the scoring_config value
 _EPS = 1e-12
 _LOCAL_MS = 10.0
@@ -67,6 +78,7 @@ class Confirmation:
     agree_ms: Optional[float] = None     # onset - WP-13 event (when given)
     accent: bool = False                 # B029 context rule applied (inserted accent)
     context_dbfs: Optional[float] = None  # mean power of the mix over onset +/- CONFIRM_FLUX_CONTEXT_S (accent only)
+    step_over_recent_music_db: Optional[float] = None   # B034 check 6: worst-case guarded step (accent only)
 
     def to_dict(self, sr: Optional[int] = None) -> dict:
         d = {"confirmed": self.confirmed, "reason": self.reason,
@@ -77,6 +89,7 @@ class Confirmation:
             d["context_dbfs"] = self.context_dbfs
             d["post_over_context_db"] = (None if self.context_dbfs is None or self.post_dbfs is None
                                          else _r(self.post_dbfs - self.context_dbfs, 2))
+            d["step_over_recent_music_db"] = self.step_over_recent_music_db
         if sr is not None:
             d["onset_us"] = None if self.onset_sample is None else int(round(self.onset_sample / sr * 1e6))
         return d
@@ -101,6 +114,23 @@ def _steps(x: np.ndarray, sr: int, cands: np.ndarray) -> np.ndarray:
         pre = (cs[cands] - cs[cands - w]) / w
         out.append(10.0 * np.log10((post + _EPS) / (pre + _EPS)))
     return np.asarray(out)
+
+
+def guarded_step_db(x: np.ndarray, sr: int, p: int) -> float:
+    """B034 check 6: min over the step windows w of  post(p, p + w) - MAX over g in [0, guard] (0.5 ms grid) of
+    pre(p - g - w, p - g), in dB. The pre window never reaches before sample 0 (clipped)."""
+    cs = np.concatenate([[0.0], np.cumsum(x * x)])
+    hop = max(1, int(round(_STEP_HOP_MS / 1000.0 * sr)))
+    guard = int(round(sc.CONFIRM_ACCENT_PRE_GUARD_MS / 1000.0 * sr))
+    worst = np.inf
+    for wms in sc.CONFIRM_STEP_WINDOWS_MS:
+        w = max(1, int(round(wms / 1000.0 * sr)))
+        post = (cs[min(x.size, p + w)] - cs[p]) / max(1, min(x.size, p + w) - p)
+        ends = np.clip(p - np.arange(0, guard + 1, hop, dtype=np.int64), 1, None)
+        starts = np.clip(ends - w, 0, None)
+        pre = float(np.max((cs[ends] - cs[starts]) / (ends - starts)))
+        worst = min(worst, 10.0 * np.log10((post + _EPS) / (pre + _EPS)))
+    return float(worst)
 
 
 def _flux(x: np.ndarray, sr: int, centre: int) -> tuple[np.ndarray, np.ndarray]:
@@ -154,7 +184,7 @@ def confirm_hit(audio, sr: int, target: int, tol_ms: float, *, ref_sample: Optio
                 mono: Optional[np.ndarray] = None, accent: bool = False) -> Confirmation:
     """Conservative confirmation of an event at `target` (sample of `audio`) within +/- tol_ms. See module doc.
     accent=True: the hit is marked by an INSERTED accent, which must also not be quieter than the music around it
-    (check 5, B029)."""
+    (check 5, B029) and whose step must hold against the music of the preceding guard + window (check 6, B034)."""
     x = mono if mono is not None else mono_of(audio)
     n = x.size
     win = [max(1, int(round(w / 1000.0 * sr))) for w in sc.CONFIRM_STEP_WINDOWS_MS]
@@ -201,7 +231,15 @@ def confirm_hit(audio, sr: int, target: int, tol_ms: float, *, ref_sample: Optio
         if post_db < ctx_db + sc.ACCENT_MIN_OVER_CONTEXT_DB:
             return Confirmation(False, REASON_BELOW_CONTEXT, p, err, _r(step), steps_db, None, _r(post_db, 2),
                                 accent=True, context_dbfs=_r(ctx_db, 2))
-    ctx = {"accent": accent, "context_dbfs": None if ctx_db is None else _r(ctx_db, 2)}
+    g_step = None
+    if accent:                                                # check 6 (B034): over the music, not only its tail
+        g_step = guarded_step_db(x, sr, int(cands[j]))       # where check 1 judged the step (detection point)
+        if g_step < sc.CONFIRM_MIN_STEP_DB:
+            return Confirmation(False, REASON_NOT_ABOVE_RECENT_MUSIC, p, err, _r(step), steps_db, None,
+                                _r(post_db, 2), accent=True, context_dbfs=_r(ctx_db, 2),
+                                step_over_recent_music_db=_r(g_step))
+    ctx = {"accent": accent, "context_dbfs": None if ctx_db is None else _r(ctx_db, 2),
+           "step_over_recent_music_db": None if g_step is None else _r(g_step)}
     centres, fl = _flux(x, sr, p)
     med = float(np.median(fl))
     mad = float(np.median(np.abs(fl - med))) * 1.4826

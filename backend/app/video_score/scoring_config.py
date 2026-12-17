@@ -108,6 +108,13 @@ ACCENT_REF_CONTEXT_S = CONFIRM_FLUX_CONTEXT_S
 # B029 check 5 margin (moved here from arrange/confirm.py so config_hash covers it). 0 dB, not tuned: on the saved
 # exports every other confirmed accent sits +7.04..+10.15 dB over its context, hit-007 at -9.94 dB (B029 doc s.5).
 ACCENT_MIN_OVER_CONTEXT_DB = 0.0
+# B034 check 6 (inserted accents only): the CONFIRM_MIN_STEP_DB step must also hold when the pre window is moved back by
+# up to this guard (worst case over every position, 0.5 ms grid, at check 1's detection point), i.e. the accent must
+# rise over the music of the last guard + window, not only over the decaying tail right before it. Not a new tuned
+# number: it is the short step window (an envelope change faster than the shortest window the criterion measures cannot
+# create the step). Data (docs/VID_B034_ROOT_CAUSE.md): wp25prec030 hit-005 worst-case 5.31 dB (verifier: no event);
+# every other mix-confirmed accent on the saved exports 7.43..41.6 dB (verifier: event).
+CONFIRM_ACCENT_PRE_GUARD_MS = min(CONFIRM_STEP_WINDOWS_MS)
 # Repaint triage (WP-25B package 1). A hit is not sent to the engine when preflight reported it in a BLOCKING
 # DENSITY_CONFLICT (needs a cluster treatment decision) or when its target lies farther than its own tolerance from the
 # nearest REPAINT_GRID_DIVISION-th of a beat of the measured cue grid (0/14 repaints placed an off-grid target: B027u).
@@ -164,7 +171,8 @@ def confirm_dict() -> dict:
             "flux_nfft": CONFIRM_FLUX_NFFT, "flux_hop_ms": CONFIRM_FLUX_HOP_MS, "flux_lag_ms": CONFIRM_FLUX_LAG_MS,
             "flux_context_s": CONFIRM_FLUX_CONTEXT_S, "flux_k": CONFIRM_FLUX_K,
             "flux_peak_ms": CONFIRM_FLUX_PEAK_MS, "agree_ms": CONFIRM_AGREE_MS,
-            "chance_positions": CONFIRM_CHANCE_POSITIONS, "accent_min_over_context_db": ACCENT_MIN_OVER_CONTEXT_DB}
+            "chance_positions": CONFIRM_CHANCE_POSITIONS, "accent_min_over_context_db": ACCENT_MIN_OVER_CONTEXT_DB,
+            "accent_pre_guard_ms": CONFIRM_ACCENT_PRE_GUARD_MS}
 
 
 def exact(x: float) -> Fraction:
