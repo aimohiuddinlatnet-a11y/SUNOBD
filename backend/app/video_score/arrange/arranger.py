@@ -1456,6 +1456,7 @@ def run_project(project_id: str, *, params: dict, adapter, takes_dir: Path, arr_
         if not 0.0 <= rp_strength <= 1.0:
             from ...l23.errors import ErrorCode, L23Error
             raise L23Error(ErrorCode.INVALID_INPUT, "repaint_strength must be within 0..1")
+    base_seed = int(params.get("base_seed", 12345))   # B040: seed family of the base takes (default = historical)
     arr_id = store.new_id()
     arr_dir = Path(arr_root) / arr_id
     arr_dir.mkdir(parents=True, exist_ok=True)
@@ -1498,12 +1499,12 @@ def run_project(project_id: str, *, params: dict, adapter, takes_dir: Path, arr_
             t0 = __import__("time").monotonic()
             gen_report = generate.run_generation(project_id, adapter=adapter, takes_dir=takes_dir, scope="cues",
                                                  cue_ids=allowed, capabilities=caps, actor=actor, cancel=cancel,
-                                                 grid_plans=plans, model=model)
+                                                 grid_plans=plans, model=model, base_seed=base_seed)
             budget.calls += int(gen_report.get("segments", len(allowed)))
             budget.wall_s += __import__("time").monotonic() - t0
             for cid in allowed:
                 tempo_checks[cid] = _tempo_check(project_id, cid, plans.get(cid, {}), mode, budget, adapter,
-                                                 takes_dir, caps, actor, cancel, plans, model)
+                                                 takes_dir, caps, actor, cancel, plans, model, base_seed=base_seed)
         budget.release()                     # generation finished: nothing left to reserve
         cur = revisions.current(project_id)
         sheet = CueSheet.model_validate(cur["cuesheet"])
@@ -1693,10 +1694,11 @@ def run_project(project_id: str, *, params: dict, adapter, takes_dir: Path, arr_
     plan_blob = {"plans": plans, "preflight": {k: pre[k] for k in ("ok_for_gpu", "cues", "blocking_conflicts")},
                  "params": {k: v for k, v in params.items() if k in ("accents", "repaint", "ai_accents", "generate",
                                                                      "seed", "model", "gpu_budget", "repaint_mode",
-                                                                     "repaint_strength", "cluster_treatments")}}
+                                                                     "repaint_strength", "cluster_treatments", "base_seed")}}
     rec = RP.save_record(arr_id=arr_id, project_id=project_id, revision_id=revision_id,
                          parent_id=prev["id"] if prev else None, job_id=job_id, kind=kind, status="verifying",
-                         mode=mode, plan=plan_blob, report={"accent_label": accent_label}, directory=arr_dir)
+                         mode=mode, plan=plan_blob, report={"accent_label": accent_label, "base_seed": base_seed},
+                         directory=arr_dir)
     try:
         _stage("final_render", 0.85)
         from ..jobs import render_project
@@ -1754,7 +1756,7 @@ def run_project(project_id: str, *, params: dict, adapter, takes_dir: Path, arr_
                 "status", "error_code", "segments", "ai_output_takes", "fixture_takes", "adapter")},
             "ai_accent_library": {k: v for k, v in lib_cache.items() if k != "lib"} | (
                 {"one_shots": len(lib_cache["lib"])} if "lib" in lib_cache else {}),
-            "accent_layer": has_layer, "accent_label": accent_label, "resolution": resolution,
+            "accent_layer": has_layer, "accent_label": accent_label, "base_seed": base_seed, "resolution": resolution,
             "labels": {"fixture": not any_ai_take, "ai_output_takes": any_ai_take,
                        "adapter": getattr(adapter, "label", "")},
             "continuity": {"listening_approval": "pending",
@@ -1786,7 +1788,7 @@ def _chain(rec):
         rec = RP.get_record(rec["parent_id"]) if rec.get("parent_id") else None
 
 
-def _tempo_check(project_id, cue_id, plan, mode, budget, adapter, takes_dir, caps, actor, cancel, plans, model):
+def _tempo_check(project_id, cue_id, plan, mode, budget, adapter, takes_dir, caps, actor, cancel, plans, model, base_seed=12345):
     """MODEL_TEMPO_DRIFT: measured take tempo vs gen_bpm beyond the mode's stretch limit (octave-folded) or beat
     confidence < 0.3 -> ONE regeneration with a new seed when the budget allows; the better take stays selected."""
     import soundfile as sf
@@ -1818,7 +1820,7 @@ def _tempo_check(project_id, cue_id, plan, mode, budget, adapter, takes_dir, cap
     import time as _t
     t0 = _t.monotonic()
     rep = generate.regenerate_cue(project_id, cue_id, adapter=adapter, takes_dir=takes_dir, capabilities=caps,
-                                  actor=actor, cancel=cancel, grid_plans=plans, model=model)
+                                  actor=actor, cancel=cancel, grid_plans=plans, model=model, base_seed=base_seed)
     budget.calls += int(rep.get("segments", 1))
     budget.wall_s += _t.monotonic() - t0
     cue2 = next(c for c in revisions.current(project_id)["cuesheet"]["cues"] if c["id"] == cue_id)

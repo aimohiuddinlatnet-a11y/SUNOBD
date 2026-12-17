@@ -640,7 +640,9 @@ def _h_generate(ctx: JobCtx) -> dict:
     ctx.stage("generate", 0.1)
     takes = project_dir(ctx.project_id, "takes")
     with generate.adapter_job(_adapter()) as adapter:      # a worker adapter lives for this job only
-        common = dict(adapter=adapter, takes_dir=takes, capabilities=_caps(), actor="job", cancel=ctx.cancel)
+        # B040: base_seed from the request (validated by the route); default 12345 = the historical seed family
+        common = dict(adapter=adapter, takes_dir=takes, capabilities=_caps(), actor="job", cancel=ctx.cancel,
+                      base_seed=int(p.get("base_seed", 12345)))
         if p.get("cue_id") and p.get("regenerate"):
             rep = generate.regenerate_cue(ctx.project_id, p["cue_id"], task=p.get("task") or "text2music",
                                           prompt_override=p.get("prompt_override"), seed=p.get("seed"),
