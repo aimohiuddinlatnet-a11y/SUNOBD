@@ -607,8 +607,8 @@ def _h_vlm(ctx: JobCtx) -> dict:
 def _adapter():
     if config.adapter is not None:
         return config.adapter
-    from .generate import HarnessAdapter
-    return HarnessAdapter()
+    from .generate import default_adapter
+    return default_adapter()          # harness by default; L23_ENGINE_ADAPTER=worker selects the persistent worker
 
 
 def _caps():
@@ -639,14 +639,15 @@ def _h_generate(ctx: JobCtx) -> dict:
     rights.check_video_attestation(proj["video_id"], "generation", "job")  # re-check at use time
     ctx.stage("generate", 0.1)
     takes = project_dir(ctx.project_id, "takes")
-    common = dict(adapter=_adapter(), takes_dir=takes, capabilities=_caps(), actor="job", cancel=ctx.cancel)
-    if p.get("cue_id") and p.get("regenerate"):
-        rep = generate.regenerate_cue(ctx.project_id, p["cue_id"], task=p.get("task") or "text2music",
-                                      prompt_override=p.get("prompt_override"), seed=p.get("seed"),
-                                      force=bool(p.get("force")), **common)
-    else:
-        rep = generate.run_generation(ctx.project_id, scope=p.get("scope", "all"), cue_ids=p.get("cue_ids"),
-                                      variants=int(p.get("variants", 1)), **common)
+    with generate.adapter_job(_adapter()) as adapter:      # a worker adapter lives for this job only
+        common = dict(adapter=adapter, takes_dir=takes, capabilities=_caps(), actor="job", cancel=ctx.cancel)
+        if p.get("cue_id") and p.get("regenerate"):
+            rep = generate.regenerate_cue(ctx.project_id, p["cue_id"], task=p.get("task") or "text2music",
+                                          prompt_override=p.get("prompt_override"), seed=p.get("seed"),
+                                          force=bool(p.get("force")), **common)
+        else:
+            rep = generate.run_generation(ctx.project_id, scope=p.get("scope", "all"), cue_ids=p.get("cue_ids"),
+                                          variants=int(p.get("variants", 1)), **common)
     if rep.get("status") == "failed":
         raise L23Error(ErrorCode(rep["error_code"]) if rep.get("error_code") in ErrorCode.__members__
                        else ErrorCode.ENGINE_CRASH, "generation failed for at least one cue")
@@ -740,10 +741,12 @@ def _arrange(ctx: JobCtx, kind: str) -> dict:
     if kind == "correct":
         corr = {"hit_id": p.pop("hit_id"), "strategy": p.pop("strategy", "auto")}
     rcaps, rsrc = _repaint_caps()
-    res = arranger.run_project(ctx.project_id, params=p, adapter=_adapter(), takes_dir=project_dir(ctx.project_id,
-                               "takes"), arr_root=project_dir(ctx.project_id, "arrangements"), capabilities=_caps(),
-                               job_id=ctx.id, cancel=ctx.cancel, stage=ctx.stage, actor="job", kind=kind,
-                               correction=corr, repaint_capabilities=rcaps, repaint_probe_source=rsrc)
+    from .generate import adapter_job
+    with adapter_job(_adapter()) as adapter:                # a worker adapter lives for this arrange job only
+        res = arranger.run_project(ctx.project_id, params=p, adapter=adapter, takes_dir=project_dir(ctx.project_id,
+                                   "takes"), arr_root=project_dir(ctx.project_id, "arrangements"), capabilities=_caps(),
+                                   job_id=ctx.id, cancel=ctx.cancel, stage=ctx.stage, actor="job", kind=kind,
+                                   correction=corr, repaint_capabilities=rcaps, repaint_probe_source=rsrc)
     if (res.get("gpu") or {}).get("exceeded"):     # typed outcome in the job result (the job itself completed)
         res["gpu"]["code"] = ErrorCode.GPU_BUDGET_EXCEEDED.value
         res.setdefault("warnings", []).append({"code": ErrorCode.GPU_BUDGET_EXCEEDED.value,

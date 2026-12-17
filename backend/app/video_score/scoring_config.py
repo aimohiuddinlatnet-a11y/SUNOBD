@@ -88,7 +88,10 @@ CONFIRM_FLUX_PEAK_MS = 20.0            # the flux peak must lie within this dist
 CONFIRM_AGREE_MS = 20.0                # the confirmed onset and the WP-13 event must be the same event (|d| <= this)
 CONFIRM_CHANCE_POSITIONS = 200         # random positions for the chance level of the confirmation criterion
 # Adaptive accent gain (B026): candidate kinds per hit and level ladder, each candidate verified on the mix.
-ACCENT_CANDIDATE_KINDS = ("impact", "cymbal", "sub_boom")   # tried in this order (riser first for dissolve_swell)
+ACCENT_CANDIDATE_KINDS = ("cymbal", "impact", "tick")   # tried in this order (riser first for dissolve_swell); B037:
+                                       # ordered by measured both-detector agreement (P1 harness, qa/evidence/5090/vid/
+                                       # p1_subboom). sub_boom removed: 0 honoured in 324 trials, a mid-band knock made
+                                       # backend-only rise (9/171) without a gain in agreement
 ACCENT_GAIN_LADDER_DB = (2.0, 4.0, 6.0)    # accent 200 ms RMS over local music RMS, raised step by step ...
 ACCENT_MAX_OVER_MUSIC_DB = 6.0         # ... never above this (musical cap) ...
 ACCENT_PEAK_CEILING = 0.6              # ... and never above this accent peak (linear, -4.4 dBFS; = accents.PEAK_CAP)

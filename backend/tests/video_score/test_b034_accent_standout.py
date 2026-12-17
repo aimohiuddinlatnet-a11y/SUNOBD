@@ -57,7 +57,8 @@ def scene(accent_db: float | None = 0.0, dur: float = 10.0, noise: float = 0.003
     ts = np.array([p[0] for p in MUSIC_ENV]); ls = np.array([p[1] for p in MUSIC_ENV], dtype=float)
     y = sig * 10 ** (np.interp(t, ts, ls, left=-120.0, right=-120.0) / 20.0)
     if accent_db is not None:
-        acc = A.synth_accent("impact", R, seed=AR.stable_seed("accent", "hit-005", 0))
+        # the LIVE accent shape (impact defaults at the time of the live run: brightness 0.5, decay 0.9; B037 changed defaults)
+        acc = A.synth_accent("impact", R, seed=AR.stable_seed("accent", "hit-005", 0), brightness=0.5, decay_s=0.9)
         st = int(T0 * R) - acc.onset_index - A.detector_bias_samples(acc)
         y[st:st + acc.audio.size] += acc.audio * 10 ** ((LIVE_GAIN_DB + accent_db) / 20.0)
     return y

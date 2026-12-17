@@ -22,10 +22,41 @@ _residency_probe: Optional[Callable[[], bool]] = None
 _mutex = threading.Lock()
 
 
+_resident: dict[int, str] = {}     # pid -> label of resident engine processes started by this backend (worker)
+
+
 def set_residency_probe(fn: Optional[Callable[[], bool]]) -> None:
     """Register a callable that returns True while an ACE engine holds the GPU."""
     global _residency_probe
     _residency_probe = fn
+
+
+def register_resident(pid: int, label: str) -> None:
+    """Mark a resident engine process (the persistent ACE-Step worker) from the moment it is spawned, before it has
+    created the lock file, so the gate is closed during the worker's start-up window too."""
+    with _mutex:
+        _resident[int(pid)] = str(label)[:64]
+
+
+def unregister_resident(pid: int) -> None:
+    with _mutex:
+        _resident.pop(int(pid), None)
+
+
+def resident_engines() -> dict[int, str]:
+    """Live resident engine processes (dead pids are dropped)."""
+    with _mutex:
+        for p in [p for p in _resident if not pid_alive(p)]:
+            _resident.pop(p, None)
+        return dict(_resident)
+
+
+def gpu_resident() -> bool:
+    """True while a registered worker is alive or the optional residency probe reports an engine."""
+    if resident_engines():
+        return True
+    probe = _residency_probe
+    return bool(probe is not None and probe())
 
 
 def pid_alive(pid: int) -> bool:
@@ -88,6 +119,11 @@ class GpuGate:
         with _mutex:
             if self._held:
                 raise _busy("this process already holds the GPU gate")
+            for p in [p for p in _resident if not pid_alive(p)]:
+                _resident.pop(p, None)
+            if _resident:
+                pid, lbl = next(iter(_resident.items()))
+                raise _busy(f"a resident engine worker holds the GPU (pid {pid}, {lbl})")
             probe = _residency_probe
             if probe is not None and probe():
                 raise _busy("an ACE-Step engine is resident on the GPU; unload it first")

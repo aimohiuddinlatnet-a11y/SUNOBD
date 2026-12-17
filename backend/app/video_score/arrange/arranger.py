@@ -102,11 +102,12 @@ R_NO_TAKE = "NO_TAKE"
 R_LOSES_HIT = "WOULD_LOSE_HONOURED_HIT"
 R_NOT_REQUESTED = "STEP_NOT_ENABLED"
 R_ACCENT_INAUDIBLE = "ACCENT_INAUDIBLE_IN_MIX"  # WP-24: accent placed, not confirmed on the mix up to the musical cap
+R_FINAL_MIX = "NOT_CONFIRMED_ON_FINAL_MIX"       # B037: honoured earlier, the final mix does not confirm it
 R_NO_CONFIRMED = "NO_CONFIRMED_EVENT"           # WP-24: WP-13 event within tolerance, not confirmed on the mix
 REASONS = (R_NO_EVENT, R_STRETCH, R_SLEW, R_BAR_INFEASIBLE, R_CONTINUITY, R_ACCENT_FORBIDDEN, R_ACCENT_DENSITY,
            R_NO_ONSET, R_NO_EVENT_REPAINT, R_REPAINT_UNAVAILABLE, R_GPU_BUDGET, R_VERIFY, R_EXCLUDED, R_NOT_TARGETED,
            R_OUT_OF_CUE, R_NO_TAKE, R_LOSES_HIT, R_NOT_REQUESTED, "MODEL_TEMPO_DRIFT", "DENSITY_CONFLICT",
-           "NOT_ARRANGED", R_ACCENT_INAUDIBLE, R_NO_CONFIRMED, R_TRIAGED, R_CLUSTER, R_YIELD_LOW,
+           "NOT_ARRANGED", R_ACCENT_INAUDIBLE, R_NO_CONFIRMED, R_FINAL_MIX, R_TRIAGED, R_CLUSTER, R_YIELD_LOW,
            CL.R_PHRASE_MEMBER, CL.R_OVER_CAP)
 _FATAL_ENGINE = ("GPU_BUSY", "RIGHTS_REQUIRED", "MODEL_MISSING", "UNSUPPORTED_TASK", "CANCELED")
 CLASS_RANK = {"mandatory": 0, "preferred": 1, "optional": 2}
@@ -387,6 +388,7 @@ class Arranger:
         self.log: list = []
         self.placed_unverified: dict = {}    # hit_id -> {"step", "sample", "kind", "level_db", "confirm"} (WP-24)
         self._fallback: dict = {}            # hit_id -> (step, Accent): best accent at the cap, not confirmed
+        self._fallback_snap: dict = {}       # hit_id -> sha of the music the ladder trials were evaluated on (B037)
         self._final_unconf: dict = {}        # hit_id -> (WP-13 event, Confirmation) on the final cue state
         self.grid_info: Optional[dict] = None
         self._hits: list = []
@@ -575,15 +577,45 @@ class Arranger:
     def finish(self) -> dict:
         """After the GPU phase: unverified accent fallbacks, the final cue-level measurement and the outcomes."""
         hits, live = self._hits, self._live
+        final_sha = _sha(self.state.music)
         for h in live:                                         # cap reached without confirmation (WP-24)
-            if h.id not in self.honoured and h.id in self._fallback:
+            if h.id in self.honoured or h.id not in self._fallback:
+                continue
+            if self._fallback_snap.get(h.id) != final_sha:
+                # B037: the ladder trials ran on music that a later step (REPAINT) has since replaced. A trial result
+                # is evidence about THAT music only: re-run the ladder on the final music before deciding.
+                self.log.append({"re_ladder_on_final_music": h.id})
+                self._fallback.pop(h.id, None)
+                if self._try_accent(h, live):
+                    final_sha = _sha(self.state.music)
+                    continue
+            if h.id in self._fallback:
                 self._place_unverified(h, live)
+        self._final_audit(live)
         self._final_unconf = self._measure_detail(self.state, live)[1]
         if self.opts.mode not in ("emotional",) and self.grid_info is None and self.state.n >= 4 * R:
             self._grid(self.state)                             # measured grid facts for the report (item 4)
         for h in hits:
             self.outcomes[h.id] = self._outcome(h)
         return self.outcomes
+
+    def _final_audit(self, live) -> None:
+        """B037: HONOURED is reported only when the hit is confirmed on the FINAL cue mix (WP-13 event within tolerance
+        AND the mix criterion), whatever an earlier trial said. A hit honoured on an earlier snapshot that the final
+        mix does not confirm is demoted (never reported HONOURED) and logged with the reason."""
+        meas, unc = self._measure_detail(self.state, live)
+        by_id = {x.id: x for x in live}
+        for hid in [k for k in self.honoured if k in by_id and k not in meas]:
+            why = unc[hid][1].reason if hid in unc else R_NO_EVENT
+            self.log.append({"final_audit_demoted": hid, "step": self.honoured[hid]["step"], "reason": why})
+            self._attempt(by_id[hid], self.honoured[hid]["step"], "rejected", R_FINAL_MIX,
+                          why=f"honoured on an earlier snapshot, not confirmed on the final mix: {why}")
+            del self.honoured[hid]
+        for hid, e in meas.items():
+            if hid in self.honoured:
+                self.honoured[hid]["sample"] = int(e.sample)
+                self.honoured[hid]["confidence"] = float(e.confidence)
+                self.honoured[hid]["final_verified"] = True
 
     def _try(self, step: str, h: HitSpec, hits) -> bool:
         if step == WARP:
@@ -930,6 +962,7 @@ class Arranger:
                           cap_db=sc.ACCENT_MAX_OVER_MUSIC_DB, peak_ceiling=sc.ACCENT_PEAK_CEILING)
         if best is not None and sc.ACCENT_KEEP_UNVERIFIED:
             self._fallback[h.id] = (best[1], best[2])
+            self._fallback_snap[h.id] = _sha(st.music)
         return False
 
     def _place_unverified(self, h: HitSpec, hits) -> None:

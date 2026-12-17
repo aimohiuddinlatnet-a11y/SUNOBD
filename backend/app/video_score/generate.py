@@ -7,6 +7,10 @@
                   (qa/evidence/5090/gpu.lock) itself, atomically, so this adapter does NOT hold the same file: it
                   pre-checks the lock and the residency probe (GPU_BUSY before spawning) and maps a lock collision
                   reported by the harness to GPU_BUSY. Output evidence stays under qa/evidence/5090/audio/<name>/.
+  WorkerAdapter   opt-in real path (L23_ENGINE_ADAPTER=worker or an explicit instance): ONE persistent
+                  scripts/l23_worker.py process per job keeps the DiT loaded (JSON lines over stdin/stdout), holds
+                  gpu.lock for its life, exits at job end (`adapter_job`). Crash/timeout -> typed error, no fallback
+                  to the harness. docs/VID_WORKER.md.
   StubAdapter     tests only. Writes a synthetic click track, sets ace_model "FIXTURE-STUB-NOT-AI", flags the take
                   params {"fixture": True, "ai_output": False}. A stub take is NEVER counted as AI output: the report
                   counts `ai_output_takes` only for adapters with is_real = True.
@@ -30,6 +34,7 @@ import subprocess
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional, Protocol
@@ -130,8 +135,7 @@ class HarnessAdapter:
         pid, holder = gpu.read_lock(self.lock_path) if self.lock_path.exists() else (0, "")
         if pid and gpu.pid_alive(pid):
             raise L23Error(ErrorCode.GPU_BUSY, f"GPU lock held by pid {pid} ({holder or 'unknown'})")
-        probe = gpu._residency_probe
-        if probe is not None and probe():
+        if gpu.gpu_resident():
             raise L23Error(ErrorCode.GPU_BUSY, "an engine is resident on the GPU; unload it first")
 
     def build_command(self, req: AdapterRequest) -> list[str]:
@@ -206,6 +210,447 @@ def _kill_tree(proc: subprocess.Popen) -> None:
             proc.kill()
     except Exception:  # noqa: BLE001
         proc.kill()
+
+
+WORKER = ROOT / "scripts" / "l23_worker.py"
+WORKER_LOG_DIR = ROOT / "qa" / "evidence" / "5090" / "vid" / "worker_logs"
+_WORKER_CODES = {c.value: c for c in (ErrorCode.GPU_BUSY, ErrorCode.INVALID_INPUT, ErrorCode.MODEL_MISSING,
+                                      ErrorCode.ENGINE_CRASH, ErrorCode.ENGINE_TIMEOUT)}
+
+
+class WorkerAdapter:
+    """Real ACE-Step through ONE persistent worker process (scripts/l23_worker.py, docs/VID_WORKER.md).
+
+    The worker loads the DiT once and serves requests over stdin/stdout JSON lines (no socket), one at a time. It holds
+    qa/evidence/5090/gpu.lock for its whole life, so no other heavy GPU job can start meanwhile; the worker pid is also
+    registered as resident in the GPU gate from spawn on. Lifetime = one job: call close() (or use `adapter_job`) at
+    the end of the job; the worker then exits and frees VRAM. It also exits on its own after `idle_exit_s`.
+
+    Failure policy (NO silent fallback): a crash / EOF / timeout raises ENGINE_CRASH / ENGINE_TIMEOUT after killing the
+    process tree and removing the dead worker's lock; the adapter is then FAILED and every further generate() raises
+    ENGINE_CRASH until restart() is called explicitly. `restart_on_crash=N` (default 0) allows N explicit retries of a
+    crashed request in a NEW worker; each one is a logged event and is reported in engine_info["worker_retry"]. There is
+    no code path to the subprocess HarnessAdapter. A model switch (turbo <-> XL) is a worker restart, logged in
+    `events` and reported in engine_info["worker_restart_reason"].
+
+    engine="stub" runs the worker's FIXTURE engine (FIXTURE-STUB-NOT-AI): is_real False, never counted as AI."""
+
+    def __init__(self, python_exe: Optional[Path | str] = None, worker: Optional[Path | str] = None,
+                 timeout_s: float = 1800.0, start_timeout_s: float = 600.0, lock_path: Optional[Path | str] = None,
+                 evidence_root: Optional[Path | str] = None, log_dir: Optional[Path | str] = None,
+                 engine: str = "ace", lm: str = "", idle_exit_s: float = 900.0, restart_on_crash: int = 0,
+                 bench: Optional[str] = None, hash_weights: bool = False, session: str = "vid_worker"):
+        if engine not in ("ace", "stub"):
+            raise L23Error(ErrorCode.INVALID_INPUT, "worker engine must be ace or stub")
+        self.engine = engine
+        self.is_real = engine == "ace"
+        self.label = "ace-step-worker" if self.is_real else "FIXTURE-STUB worker (not AI)"
+        self.python_exe = Path(python_exe) if python_exe else ACE_PYTHON
+        self.worker = Path(worker) if worker else WORKER
+        self.timeout_s, self.start_timeout_s = float(timeout_s), float(start_timeout_s)
+        self.lock_path = Path(lock_path) if lock_path else gpu.DEFAULT_LOCK
+        self.evidence_root = Path(evidence_root) if evidence_root else ROOT / "qa" / "evidence" / "5090" / "audio"
+        self.log_dir = Path(log_dir) if log_dir else WORKER_LOG_DIR
+        self.lm, self.idle_exit_s, self.restart_on_crash = lm, float(idle_exit_s), int(restart_on_crash)
+        self.bench, self.hash_weights = bench, hash_weights
+        self.session = "".join(c for c in session if c.isalnum() or c in "-_")[:40] or "vid_worker"
+        self.events: list[dict] = []          # start / ready / model_switch / crash / timeout / retry / exit (user-visible)
+        self.starts = 0
+        self.ready: Optional[dict] = None
+        self.failed: Optional[str] = None     # error code that left the adapter unusable until restart()
+        self._proc: Optional[subprocess.Popen] = None
+        self._wpid: Optional[int] = None      # the worker's own pid (a venv python.exe launcher spawns a child)
+        self._lines: Optional[Any] = None
+        self._dit: Optional[str] = None
+        self._log = None
+        self._call = threading.Lock()
+        self._seq = 0
+        self._pending_restart_reason: Optional[str] = None
+
+    # -- lifecycle ------------------------------------------------------------------------------------------------
+    def _event(self, kind: str, **kw) -> None:
+        ev = {"event": kind, "utc": store.now_iso(), **kw}
+        self.events.append(ev)
+        if self._log is not None:
+            try:
+                self._log.write(("[adapter] " + json.dumps(ev, default=str) + "\n").encode("utf-8"))
+                self._log.flush()
+            except (OSError, ValueError):
+                pass
+
+    @property
+    def pid(self) -> Optional[int]:
+        """pid of the worker interpreter (holder of gpu.lock); the spawned launcher pid until it reports ready."""
+        if self._proc is None:
+            return None
+        return self._wpid or self._proc.pid
+
+    def alive(self) -> bool:
+        if self._proc is None or self._proc.poll() is not None:
+            return False
+        return not self._wpid or self._wpid == self._proc.pid or gpu.pid_alive(self._wpid)
+
+    def _busy_check(self) -> None:
+        pid, holder = gpu.read_lock(self.lock_path) if self.lock_path.exists() else (0, "")
+        if pid and gpu.pid_alive(pid):
+            raise L23Error(ErrorCode.GPU_BUSY, f"GPU lock held by pid {pid} ({holder or 'unknown'})")
+        if gpu.gpu_resident():
+            raise L23Error(ErrorCode.GPU_BUSY, "an engine is resident on the GPU; unload it first")
+
+    def _start(self, dit: str) -> None:
+        if not self.python_exe.exists() or not self.worker.exists():
+            raise L23Error(ErrorCode.MODEL_MISSING, "ACE-Step environment or worker script not found")
+        if self.is_real and not (ACE_DIR / "checkpoints" / dit).is_dir():
+            raise L23Error(ErrorCode.MODEL_MISSING, f"DiT checkpoint {dit} is not installed")
+        self._busy_check()
+        self.log_dir.mkdir(parents=True, exist_ok=True)
+        self.evidence_root.mkdir(parents=True, exist_ok=True)
+        self.starts += 1
+        log_path = self.log_dir / f"{self.session}_{time.strftime('%Y%m%dT%H%M%S')}_{self.starts}.log"
+        self._log = open(log_path, "ab")
+        cmd = [str(self.python_exe), str(self.worker), f"--dit={dit}", f"--engine={self.engine}",
+               f"--lock={self.lock_path}", f"--evidence-root={self.evidence_root}", f"--name={self.session}",
+               f"--idle-exit-s={self.idle_exit_s:g}"]
+        if self.lm:
+            cmd.append(f"--lm={self.lm}")
+        if self.bench is not None or not self.is_real:
+            cmd.append(f"--bench={self.bench or ''}")
+        if self.hash_weights:
+            cmd.append("--hash-weights")
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        self._proc = subprocess.Popen(cmd, cwd=str(ROOT), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=self._log, creationflags=flags)
+        gpu.register_resident(self._proc.pid, f"ace-worker {dit}")
+        self._lines = _LineReader(self._proc.stdout)
+        self._event("start", pid=self._proc.pid, dit=dit, lm=self.lm or None, log=str(log_path),
+                    reason=self._pending_restart_reason or "first_request")
+        msg = self._lines.get(self.start_timeout_s)
+        if msg is _TIMEOUT:
+            self._abort("ENGINE_TIMEOUT", "worker did not become ready in time")
+            raise L23Error(ErrorCode.ENGINE_TIMEOUT, "ACE-Step worker did not become ready in time")
+        if msg is None or not isinstance(msg, dict) or msg.get("event") != "ready":
+            code = (msg or {}).get("code") if isinstance(msg, dict) else None
+            text = (msg or {}).get("message", "worker exited during start-up") if isinstance(msg, dict) else \
+                "worker exited during start-up"
+            self._abort(code or "ENGINE_CRASH", text, mark_failed=code not in ("GPU_BUSY", "MODEL_MISSING"))
+            raise L23Error(_WORKER_CODES.get(code or "", ErrorCode.ENGINE_CRASH), f"ACE-Step worker: {text}")
+        self.ready, self._dit = msg, dit
+        try:
+            self._wpid = int(msg.get("pid") or 0) or None
+        except (TypeError, ValueError):
+            self._wpid = None
+        if self._wpid and self._wpid != self._proc.pid:
+            gpu.register_resident(self._wpid, f"ace-worker {dit}")
+        self._event("ready", pid=msg.get("pid"), import_s=msg.get("import_s"), dit_load_s=msg.get("dit_load_s"),
+                    sm_probe=msg.get("sm_probe"))
+
+    def _cleanup_lock(self, pids: tuple) -> None:
+        """Remove the lock if a dead worker left it (hard kill / crash skips the worker's own release)."""
+        lp, _ = gpu.read_lock(self.lock_path) if self.lock_path.exists() else (0, "")
+        if lp and lp in pids:
+            for _ in range(50):              # the interpreter may outlive its launcher by a moment
+                if not gpu.pid_alive(lp):
+                    break
+                time.sleep(0.1)
+        if lp and lp in pids and not gpu.pid_alive(lp):
+            pid = lp
+            try:
+                self.lock_path.unlink()
+                self._event("stale_lock_removed", pid=pid)
+            except OSError:
+                pass
+
+    def _reap(self, kill: bool) -> None:
+        proc, self._proc = self._proc, None
+        wpid, self._wpid = self._wpid, None
+        if proc is None:
+            return
+        if kill and proc.poll() is None:
+            _kill_tree(proc)
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            proc.wait(timeout=30)
+        for s in (proc.stdin, proc.stdout):
+            try:
+                if s:
+                    s.close()
+            except OSError:
+                pass
+        pids = tuple(p for p in (proc.pid, wpid) if p)
+        if wpid and wpid != proc.pid and gpu.pid_alive(wpid):    # launcher gone but interpreter alive: kill it too
+            try:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(wpid)], capture_output=True, timeout=15) \
+                    if os.name == "nt" else os.kill(wpid, 9)
+            except Exception:  # noqa: BLE001
+                pass
+        for p in pids:
+            gpu.unregister_resident(p)
+        self._cleanup_lock(pids)
+        self._event("exit", pid=wpid or proc.pid, launcher_pid=proc.pid, returncode=proc.returncode, killed=kill)
+        if self._log is not None:
+            try:
+                self._log.close()
+            except OSError:
+                pass
+            self._log = None
+        self._dit = None
+
+    def _abort(self, code: str, message: str, mark_failed: bool = True) -> None:
+        self._event("abort", code=code, message=message[:300], pid=self.pid)
+        self._reap(kill=True)
+        if mark_failed:
+            self.failed = code
+
+    def close(self) -> None:
+        """End of job: ask the worker to shut down (frees VRAM, releases the lock); kill the tree if it does not."""
+        with self._call:
+            if self._proc is None:
+                return
+            if self.alive():
+                try:
+                    self._send({"id": "shutdown", "op": "shutdown"})
+                    deadline = time.monotonic() + 60
+                    while self.alive() and time.monotonic() < deadline:
+                        m = self._lines.get(max(0.1, deadline - time.monotonic())) if self._lines else None
+                        if m is None or m is _TIMEOUT:
+                            break
+                    self._proc.wait(timeout=max(0.1, deadline - time.monotonic()))
+                except (OSError, ValueError, subprocess.TimeoutExpired):
+                    pass
+            self._reap(kill=self.alive())
+
+    def restart(self, reason: str) -> None:
+        """Explicit, logged restart (the only way out of the FAILED state)."""
+        with self._call:
+            self._event("explicit_restart", reason=str(reason)[:200], previous_failure=self.failed)
+            self._reap(kill=True)
+            self.failed = None
+
+    def __enter__(self) -> "WorkerAdapter":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    # -- requests ---------------------------------------------------------------------------------------------------
+    def _send(self, obj: dict) -> None:
+        assert self._proc is not None and self._proc.stdin is not None
+        self._proc.stdin.write((json.dumps(obj) + "\n").encode("utf-8"))
+        self._proc.stdin.flush()
+
+    @staticmethod
+    def params_of(req: AdapterRequest) -> dict:
+        """AdapterRequest -> worker params; omitted repaint options keep the harness defaults (like build_command)."""
+        p: dict = {"name": req.name, "caption": req.caption, "duration": float(req.duration), "dit": req.dit,
+                   "steps": int(req.steps), "guidance": float(req.guidance), "seed": int(req.seed), "task": req.task,
+                   "format": "wav", "instrumental": bool(req.instrumental)}
+        if not req.instrumental:
+            p["lyrics"] = req.lyrics
+        if req.bpm:
+            p["bpm"] = int(req.bpm)
+        if req.keyscale:
+            p["keyscale"] = req.keyscale
+        if req.src_audio is not None:
+            p["src"] = str(Path(req.src_audio).resolve())
+        if req.task == "cover":
+            p["cover_strength"] = float(req.cover_strength)
+        if req.task == "repaint":
+            p["repaint_start"], p["repaint_end"] = float(req.repaint_start), float(req.repaint_end)
+            if req.chunk_mask_mode in ("auto", "explicit"):
+                p["chunk_mask_mode"] = req.chunk_mask_mode
+            if req.repaint_mode in ("conservative", "balanced", "aggressive"):
+                p["repaint_mode"] = req.repaint_mode
+            if req.repaint_strength is not None and 0.0 <= float(req.repaint_strength) <= 1.0:
+                p["repaint_strength"] = float(req.repaint_strength)
+        if req.timesignature in ("2", "3", "4", "6"):
+            p["timesignature"] = req.timesignature
+        return p
+
+    def _roundtrip(self, req: AdapterRequest, extra: Optional[dict]) -> dict:
+        """One request on the live worker. Returns the worker's run.json record or raises typed L23Error."""
+        self._seq += 1
+        rid = f"r{self._seq}"
+        params = self.params_of(req)
+        if extra:
+            params.update(extra)
+        try:
+            self._send({"id": rid, "op": "generate", "params": params})
+        except (OSError, ValueError):
+            self._abort("ENGINE_CRASH", "worker stdin closed")
+            raise L23Error(ErrorCode.ENGINE_CRASH, "ACE-Step worker is gone (stdin closed)") from None
+        deadline = time.monotonic() + self.timeout_s
+        idle_exit = False
+        while True:
+            msg = self._lines.get(max(0.0, deadline - time.monotonic()))
+            if isinstance(msg, dict) and msg.get("event") == "exit" and msg.get("reason") == "idle":
+                idle_exit = True      # the worker idled out before taking this request: it never ran
+                continue
+            if msg is None and idle_exit:
+                self._event("idle_exit_race", request=req.name)
+                self._reap(kill=False)
+                raise _IdleExitRace()
+            if msg is _TIMEOUT:
+                self._abort("ENGINE_TIMEOUT", f"request {rid} exceeded {self.timeout_s:g} s")
+                raise L23Error(ErrorCode.ENGINE_TIMEOUT, "ACE-Step worker run timed out")
+            if msg is None:
+                rc = self._proc.poll() if self._proc else None
+                self._abort("ENGINE_CRASH", f"worker exited during request {rid} (code {rc})")
+                raise L23Error(ErrorCode.ENGINE_CRASH, f"ACE-Step worker exited during the request (code {rc})")
+            if not isinstance(msg, dict) or msg.get("id") != rid:
+                continue        # events / stale answers
+            break
+        if msg.get("ok"):
+            return msg["result"]
+        code = str(msg.get("code") or "ENGINE_CRASH")
+        text = str(msg.get("message") or "")[:300]
+        if msg.get("worker_exiting"):
+            self._abort(code, text)
+        if code == "MODEL_SWITCH_REQUIRED":    # the adapter restarts before sending; reaching this is a bug
+            raise L23Error(ErrorCode.ENGINE_CRASH, f"worker model mismatch: {text}")
+        raise L23Error(_WORKER_CODES.get(code, ErrorCode.ENGINE_CRASH), f"ACE-Step worker: {text}")
+
+    def generate(self, req: AdapterRequest, _fixture_fault: Optional[dict] = None) -> AdapterResult:
+        if not self._call.acquire(blocking=False):
+            raise L23Error(ErrorCode.GPU_BUSY, "the engine worker is running another request; one GPU job at a time")
+        try:
+            if self.failed:
+                raise L23Error(ErrorCode.ENGINE_CRASH, f"the engine worker failed earlier ({self.failed}); an "
+                                                       "explicit restart is required (no silent fallback)")
+            restart_reason = None
+            if self.alive() and self._dit != req.dit:
+                restart_reason = "model_switch"
+                self._event("model_switch", from_dit=self._dit, to_dit=req.dit)
+                self._reap(kill=not self._shutdown_quiet())
+            elif self._proc is not None and not self.alive():
+                restart_reason = "worker_exited"      # idle exit: a new worker, logged
+                self._event("worker_gone", returncode=self._proc.returncode)
+                self._reap(kill=False)
+            retried: list[str] = []
+            while True:
+                if not self.alive():
+                    self._pending_restart_reason = restart_reason
+                    try:
+                        self._start(req.dit)
+                    finally:
+                        self._pending_restart_reason = None
+                try:
+                    rec = self._roundtrip(req, _fixture_fault if self.engine == "stub" and not retried else None)
+                    break
+                except _IdleExitRace:
+                    if restart_reason == "worker_exited_race":
+                        raise L23Error(ErrorCode.ENGINE_CRASH, "the engine worker exited twice before a request")
+                    restart_reason = "worker_exited_race"
+                    continue
+                except L23Error as e:
+                    if e.code == ErrorCode.ENGINE_CRASH and self.failed and len(retried) < self.restart_on_crash:
+                        retried.append(e.code.value)
+                        self._event("explicit_retry", code=e.code.value, attempt=len(retried), request=req.name)
+                        self.failed = None
+                        restart_reason = "retry_after_crash"
+                        continue
+                    raise
+            return self._result(req, rec, restart_reason, retried)
+        finally:
+            self._call.release()
+
+    def _shutdown_quiet(self) -> bool:
+        try:
+            self._send({"id": "switch", "op": "shutdown"})
+            self._proc.wait(timeout=60)
+            return True
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return False
+
+    def _result(self, req: AdapterRequest, rec: dict, restart_reason: Optional[str], retried: list) -> AdapterResult:
+        files = [Path(f) for f in rec.get("files", []) if f]
+        if not rec.get("success") or not files or not files[0].exists():
+            raise L23Error(ErrorCode.ENGINE_CRASH, "ACE-Step worker reported no audio")
+        req.out_dir.mkdir(parents=True, exist_ok=True)
+        dest = req.out_dir / f"{req.name}{files[0].suffix or '.wav'}"
+        shutil.copy2(files[0], dest)
+        info = {k: rec.get(k) for k in ("torch", "cuda", "device", "generate_s", "dit_load_s", "nvsmi_peak_vram_mib",
+                                        "torch_peak_alloc_mib", "peak_host_rss_mib", "sha256", "utc", "time_costs",
+                                        "import_s", "post_s", "warm", "worker_pid", "request_index", "model_revision")}
+        info["runner"] = "l23_worker"
+        try:
+            info["evidence"] = str(Path(rec["run_json"]).resolve().relative_to(ROOT)).replace("\\", "/")
+        except (KeyError, ValueError):
+            info["evidence"] = rec.get("run_json")
+        if restart_reason:
+            info["worker_restart_reason"] = restart_reason
+        if retried:
+            info["worker_retry"] = {"after": retried, "count": len(retried)}
+        if not self.is_real:
+            info["fixture"] = True
+        args = rec.get("args") or {}
+        model = STUB_MODEL if not self.is_real else str(args.get("dit", req.dit))
+        return AdapterResult(dest, model, req.task, int(args.get("seed", req.seed)), info)
+
+
+_TIMEOUT = object()
+
+
+class _IdleExitRace(Exception):
+    """The worker idled out while the request was in the pipe; it never ran (logged restart, not a crash)."""
+
+
+class _LineReader:
+    """Background reader of the worker's stdout JSON lines (a blocked read never stalls the adapter)."""
+
+    def __init__(self, stream):
+        import queue
+        self._q: "queue.Queue" = queue.Queue()
+        self._t = threading.Thread(target=self._run, args=(stream,), daemon=True)
+        self._t.start()
+
+    def _run(self, stream) -> None:
+        try:
+            for raw in iter(stream.readline, b""):
+                line = raw.decode("utf-8", "replace").strip()
+                if not line:
+                    continue
+                try:
+                    self._q.put(json.loads(line))
+                except ValueError:
+                    self._q.put({"event": "garbage", "text": line[:200]})
+        except (OSError, ValueError):
+            pass
+        self._q.put(None)
+
+    def get(self, timeout: float):
+        import queue
+        try:
+            m = self._q.get(timeout=max(0.0, timeout))
+        except queue.Empty:
+            return _TIMEOUT
+        if m is None:
+            self._q.put(None)        # keep EOF sticky for later readers
+        return m
+
+
+def default_adapter():
+    """Adapter for real jobs, chosen EXPLICITLY: env L23_ENGINE_ADAPTER = "harness" (default; one subprocess per call)
+    or "worker" (persistent worker, one per job). Any other value is refused: never a silent substitute."""
+    choice = (os.environ.get("L23_ENGINE_ADAPTER") or "harness").strip().lower()
+    if choice == "harness":
+        return HarnessAdapter()
+    if choice == "worker":
+        return WorkerAdapter()
+    raise L23Error(ErrorCode.INVALID_INPUT, "L23_ENGINE_ADAPTER must be harness or worker")
+
+
+@contextmanager
+def adapter_job(adapter):
+    """Scope an adapter to ONE job: a WorkerAdapter's worker exits (VRAM freed, gpu.lock released) when the job ends,
+    also on error or cancel. Adapters without close() (harness, stub) are unaffected."""
+    try:
+        yield adapter
+    finally:
+        close = getattr(adapter, "close", None)
+        if callable(close):
+            close()
 
 
 class StubAdapter:

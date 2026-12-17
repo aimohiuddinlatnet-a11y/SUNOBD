@@ -49,13 +49,17 @@ MEASURE_WINDOW_MS = 30.0            # a measured onset must lie within this dist
 DUCK_WINDOW_S = 0.1
 MIN_DECAY_DB = 20.0                 # slicer: energy must fall by this much before the next event / 1.5 s
 
-_DEFAULTS = {            # kind: (default pitch Hz or None, default decay_s)
-    "impact": (110.0, 0.9),
-    "cymbal": (None, 1.5),
+# kind: (default pitch Hz or None, default decay_s). B037/P1 measurement (scripts/vid_p1_accent_kinds.py, 8 real takes,
+# held-out positions): impact decay 0.9 -> 0.5, cymbal 1.5 -> 0.8 and tick 0.02 -> 0.05 together with the brightness
+# defaults below raise both-detector agreement, backend-only (the false-positive class) does not rise.
+_DEFAULTS = {
+    "impact": (110.0, 0.5),
+    "cymbal": (None, 0.8),
     "riser": (110.0, 0.9),        # pitch and decay of the terminal hit
     "sub_boom": (48.0, 1.2),
-    "tick": (None, 0.02),
+    "tick": (None, 0.05),
 }
+_DEFAULT_BRIGHTNESS = {"impact": 0.95, "cymbal": 0.95, "tick": 0.95}     # others 0.5
 
 
 class AccentForbidden(ValueError):
@@ -210,11 +214,13 @@ def _tick(sr: int, rng: np.random.Generator, decay: float, brightness: float) ->
 
 
 def synth_accent(kind: str, sr: int, *, seed: int = 0, pitch_hz: Optional[float] = None,
-                 decay_s: Optional[float] = None, brightness: float = 0.5, pre_roll_s: float = 1.0) -> Accent:
+                 decay_s: Optional[float] = None, brightness: Optional[float] = None,
+                 pre_roll_s: float = 1.0) -> Accent:
     """Deterministic synthetic one-shot. Same (kind, sr, seed, params) gives byte-identical audio.
 
     pitch_hz: fundamental for impact / riser hit / sub_boom (ignored by cymbal and tick).
-    decay_s: time to -60 dB. brightness in 0..1 (partials, noise band). pre_roll_s: riser crescendo length.
+    decay_s: time to -60 dB. brightness in 0..1 (partials, noise band; default per kind, _DEFAULT_BRIGHTNESS).
+    pre_roll_s: riser crescendo length.
     """
     if kind not in SYNTH_KINDS:
         raise ValueError(f"unknown accent kind {kind!r}; expected one of {SYNTH_KINDS}")
@@ -225,7 +231,7 @@ def synth_accent(kind: str, sr: int, *, seed: int = 0, pitch_hz: Optional[float]
     p0, d0 = _DEFAULTS[kind]
     pitch = p0 if pitch_hz is None else float(np.clip(pitch_hz, 20.0, 400.0))
     decay = d0 if decay_s is None else float(np.clip(decay_s, 0.005, 4.0))
-    b = float(np.clip(brightness, 0.0, 1.0))
+    b = float(np.clip(_DEFAULT_BRIGHTNESS.get(kind, 0.5) if brightness is None else brightness, 0.0, 1.0))
     rng = np.random.default_rng(int(seed))
     onset = 0
     if kind == "impact":
