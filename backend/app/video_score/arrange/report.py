@@ -170,7 +170,8 @@ def final_hits(audio: np.ndarray, sr: int, specs: Sequence[HitSpec], cue_out: di
             detail = co.get("detail")
         err = None if e is None else (e.sample / sr - t) * 1000.0
         ok = status == HONOURED
-        row = {"hit_id": h.id, "cue_id": h.cue_id, "hit_class": h.hit_class, "kind": h.kind,
+        row = {"hit_id": h.id, "cue_id": h.cue_id, "hit_class": h.hit_class,
+               "class_source": getattr(h, "class_source", "default"), "kind": h.kind,
                "target_us": h.target_us, "tolerance_ms": round(h.tolerance_ms, 3),
                "tolerance_hit_ms": h.tolerance_hit_ms, "tolerance_policy_ms": round(h.tolerance_policy_ms, 3),
                "min_confidence": pol.min_hit_confidence, "status": status, "method": method,
@@ -235,7 +236,13 @@ def chance_level(audio: np.ndarray, sr: int, tol_ms: float, min_conf: float, con
     return out
 
 
-def aggregates(rows: Sequence[dict], mode: str) -> dict:
+def aggregates(rows: Sequence[dict], mode: str, verifier: Optional[dict] = None) -> dict:
+    """Arrangement aggregates. Existing field names are kept. Priority 4 (WP-26): coverage, accuracy, missing events
+    and backend / verifier disagreements are SEPARATE fields, never combined into one score: a good median error over
+    the verified events cannot change any coverage or missing-event field (it is computed from HONOURED rows only and
+    says so in `median_error_basis`). `verifier` (optional): an independent verifier JSON (scripts/vid_sync_verify.py
+    shape: {"hits": [{"id", "event_ms", "error_ms", "within_declared_tol"}]}); without it the disagreement fields are
+    None ("not measured in-backend"), never 0."""
     scope = [r for r in rows if r["status"] != EXCLUDED_BY_MODE]
     mand = [r for r in scope if r["hit_class"] == "mandatory"]
     elig = [r for r in scope if r["hit_class"] in ("mandatory", "preferred")]
@@ -247,19 +254,92 @@ def aggregates(rows: Sequence[dict], mode: str) -> dict:
         return None if b == 0 else round(100.0 * a / b, 2)
     mh = sum(1 for r in mand if r["status"] == HONOURED)
     eh = sum(1 for r in elig if r["status"] == HONOURED)
-    return {"mandatory_total": len(mand), "mandatory_honoured": mh, "mandatory_coverage_pct": pct(mh, len(mand)),
-            "mandatory_unresolved": [r["hit_id"] for r in mand if r["status"] != HONOURED],
-            "eligible_total": len(elig), "eligible_honoured": eh, "eligible_coverage_pct": pct(eh, len(elig)),
-            "optional_total": len(opt), "optional_honoured": sum(1 for r in opt if r["status"] == HONOURED),
-            "excluded_by_mode": sum(1 for r in rows if r["status"] == EXCLUDED_BY_MODE),
-            "median_abs_error_ms": None if not errs else round(float(np.median(errs)), 3),
-            "p95_abs_error_ms": None if not errs else round(float(np.percentile(errs, 95)), 3),
-            "max_mandatory_abs_error_ms": None if not merr else round(max(merr), 3),
-            "placed_not_verified": [r["hit_id"] for r in scope if r["status"] == PLACED_NOT_VERIFIED],
-            "honoured_rule": "WP-13 event AND WP-24 mix criterion on the final render",
-            "methods": {m: sum(1 for r in scope if r["status"] == HONOURED and r["method"] == m)
-                        for m in ("NATIVE", "WARP", "BAR_EDIT", "ACCENT_SYNTH", "ACCENT_AI", "REPAINT")},
-            "hit_numbers_informational_only": mode == "emotional"}
+    out = {"mandatory_total": len(mand), "mandatory_honoured": mh, "mandatory_coverage_pct": pct(mh, len(mand)),
+           "mandatory_unresolved": [r["hit_id"] for r in mand if r["status"] != HONOURED],
+           "eligible_total": len(elig), "eligible_honoured": eh, "eligible_coverage_pct": pct(eh, len(elig)),
+           "optional_total": len(opt), "optional_honoured": sum(1 for r in opt if r["status"] == HONOURED),
+           "excluded_by_mode": sum(1 for r in rows if r["status"] == EXCLUDED_BY_MODE),
+           "median_abs_error_ms": None if not errs else round(float(np.median(errs)), 3),
+           "p95_abs_error_ms": None if not errs else round(float(np.percentile(errs, 95)), 3),
+           "max_mandatory_abs_error_ms": None if not merr else round(max(merr), 3),
+           "placed_not_verified": [r["hit_id"] for r in scope if r["status"] == PLACED_NOT_VERIFIED],
+           "honoured_rule": "WP-13 event AND WP-24 mix criterion on the final render",
+           "methods": {m: sum(1 for r in scope if r["status"] == HONOURED and r["method"] == m)
+                       for m in ("NATIVE", "WARP", "BAR_EDIT", "ACCENT_SYNTH", "ACCENT_AI", "REPAINT")},
+           "hit_numbers_informational_only": mode == "emotional"}
+    out.update(separate_metrics(rows, verifier))
+    return out
+
+
+def separate_metrics(rows: Sequence[dict], verifier: Optional[dict] = None) -> dict:
+    """The six Priority-4 metrics as distinct fields (plus their bases and the derived acceptance flags)."""
+    scope = [r for r in rows if r["status"] != EXCLUDED_BY_MODE]
+    mand = [r for r in scope if r["hit_class"] == "mandatory"]
+    elig = [r for r in scope if r["hit_class"] in ("mandatory", "preferred")]
+    hon_e = [r for r in elig if r["status"] == HONOURED]
+    hon_m = [r for r in mand if r["status"] == HONOURED]
+    errs = [abs(r["error_ms"]) for r in hon_e if r.get("error_ms") is not None]
+    merr = [abs(r["error_ms"]) for r in hon_m if r.get("error_ms") is not None]
+    miss_e = [r["hit_id"] for r in elig if r["status"] != HONOURED]
+    miss_m = [r["hit_id"] for r in mand if r["status"] != HONOURED]
+    med = None if not errs else round(float(np.median(errs)), 3)
+    mx = None if not merr else round(max(merr), 3)
+    mtol = min([float(r.get("tolerance_ms") or 40.0) for r in mand] or [40.0])
+    cmp_ = None if verifier is None else verifier_comparison(rows, verifier)
+    m_cov = None if not mand else round(len(hon_m) / len(mand), 6)
+    e_cov = None if not elig else round(len(hon_e) / len(elig), 6)
+    return {
+        "mandatory_coverage": {"honoured": len(hon_m), "total": len(mand), "fraction": m_cov},
+        "eligible_coverage": {"honoured": len(hon_e), "total": len(elig), "fraction": e_cov},
+        "median_abs_error_verified_ms": med,
+        "median_error_basis": "HONOURED (verified) eligible events only; missing events are NOT in this number and "
+                              "cannot be compensated by it: see missing_event_count",
+        "max_mandatory_abs_error_verified_ms": mx,
+        "max_mandatory_error_basis": "HONOURED mandatory events only; an unresolved mandatory hit has no error and "
+                                     "is counted in missing_mandatory_count",
+        "missing_event_count": len(miss_e), "missing_event_ids": miss_e,
+        "missing_mandatory_count": len(miss_m),
+        "backend_verifier_disagreements": None if cmp_ is None else cmp_["disagreements"],
+        "backend_verifier_disagreement_ids": None if cmp_ is None else cmp_["disagreement_ids"],
+        "verifier_finds_event_backend_not_honoured": None if cmp_ is None else cmp_["info_ids"],
+        "backend_verifier_source": "independent verifier attached" if cmp_ is not None else
+        "not measured in-backend: set by the independent verifier (scripts/vid_sync_verify.py, report.attach_verifier)",
+        "metrics_policy": "coverage, accuracy, missing-event and disagreement metrics are separate fields and are "
+                          "never combined into one score",
+        "acceptance": {
+            "mandatory_coverage_100pct": bool(mand) and not miss_m,
+            "eligible_coverage_95pct": e_cov is not None and e_cov >= 0.95,
+            # a good median never passes while events are missing (B027 / verifier rule)
+            "median_error_le_10ms": med is not None and med <= 10.0 and not miss_e,
+            "max_mandatory_error_within_tolerance": mx is not None and mx <= mtol and not miss_m,
+            "zero_backend_verifier_disagreements": None if cmp_ is None else cmp_["disagreements"] == 0,
+            "listening_approval": None}}
+
+
+def verifier_comparison(rows: Sequence[dict], verifier: dict) -> dict:
+    """Backend rows vs the independent verifier (same rule as scripts/vid_e2e.py compare_backend_vs_verifier): a
+    backend HONOURED hit with no independent event, or one outside its tolerance, or a hit the verifier does not know,
+    is a DISAGREEMENT. A verifier event the backend did not honour is reported separately (info, conservative)."""
+    vh = {h["id"]: h for h in (verifier or {}).get("hits", [])}
+    dis, info = [], []
+    for r in rows:
+        v = vh.get(r["hit_id"])
+        if v is None:
+            dis.append(r["hit_id"])
+        elif r["status"] == HONOURED:
+            if v.get("event_ms") is None or (r.get("tolerance_ms") is not None and v.get("error_ms") is not None
+                                             and abs(float(v["error_ms"])) > float(r["tolerance_ms"])):
+                dis.append(r["hit_id"])
+        elif v.get("event_ms") is not None and v.get("within_declared_tol"):
+            info.append(r["hit_id"])
+    return {"disagreements": len(dis), "disagreement_ids": dis, "info_ids": info}
+
+
+def attach_verifier(report: dict, verifier: dict) -> dict:
+    """Fill the disagreement fields of a saved report's aggregates from an independent verifier JSON (offline)."""
+    report["aggregates"] = {**report.get("aggregates", {}),
+                            **separate_metrics(report.get("hits", []), verifier)}
+    return report
 
 
 def baseline_aggregates(rows: Sequence[dict]) -> dict:

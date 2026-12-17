@@ -343,3 +343,24 @@ def test_accent_stem_is_separate_and_labelled(env, precision):
                 assert a["label"] in ("synthetic accent", "AI generated accent (sliced)") or "FIXTURE" in a["label"]
     else:
         assert r.status_code == 404
+
+
+def test_report_has_frozen_classes_cluster_policy_and_separate_metrics(env, precision):
+    """WP-26: classes frozen before generation and unchanged after; cluster policy recorded; Priority-4 metrics are
+    separate fields; disagreements are None in-backend (not measured), never a fake 0."""
+    rep = precision.arr["arrangement"]["report"]
+    fz = rep["class_freeze"]
+    assert fz["taken"] == "before_generation" and fz["post_check"]["ok"] is True
+    assert fz["post_check"]["sha256_pre"] == fz["post_check"]["sha256_post"] == fz["sha256"]
+    sheet = {h["id"]: h["hit_class"] for h in revisions.current(precision.pid)["cuesheet"]["hit_points"]}
+    assert all(sheet[r["hit_id"]] == r["hit_class"] for r in rep["hits"])   # (later tests may add hits)
+    assert all("class_source" in r for r in rep["hits"])
+    assert rep["cluster_policy"]["rules"]["version"] and len(rep["cluster_policy"]["treatment_plan_sha256"]) == 64
+    assert isinstance(rep["clusters"], list)
+    agg = rep["aggregates"]
+    for k in ("mandatory_coverage", "eligible_coverage", "median_abs_error_verified_ms",
+              "max_mandatory_abs_error_verified_ms", "missing_event_count", "backend_verifier_disagreements",
+              "acceptance", "mandatory_coverage_pct", "median_abs_error_ms"):
+        assert k in agg, k
+    assert agg["backend_verifier_disagreements"] is None
+    assert agg["missing_event_count"] == agg["eligible_total"] - agg["eligible_honoured"]

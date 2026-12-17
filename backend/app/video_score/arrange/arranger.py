@@ -62,6 +62,7 @@ from ..sync.policy import check_warp
 from ..sync.stretch import apply_warp
 from ..sync.warp import WarpMap, solve_samples
 from . import accents as A
+from . import cluster as CL
 from . import confirm as CF
 from . import edit as E
 from . import evaluate as EV
@@ -105,7 +106,8 @@ R_NO_CONFIRMED = "NO_CONFIRMED_EVENT"           # WP-24: WP-13 event within tole
 REASONS = (R_NO_EVENT, R_STRETCH, R_SLEW, R_BAR_INFEASIBLE, R_CONTINUITY, R_ACCENT_FORBIDDEN, R_ACCENT_DENSITY,
            R_NO_ONSET, R_NO_EVENT_REPAINT, R_REPAINT_UNAVAILABLE, R_GPU_BUDGET, R_VERIFY, R_EXCLUDED, R_NOT_TARGETED,
            R_OUT_OF_CUE, R_NO_TAKE, R_LOSES_HIT, R_NOT_REQUESTED, "MODEL_TEMPO_DRIFT", "DENSITY_CONFLICT",
-           "NOT_ARRANGED", R_ACCENT_INAUDIBLE, R_NO_CONFIRMED, R_TRIAGED, R_CLUSTER, R_YIELD_LOW)
+           "NOT_ARRANGED", R_ACCENT_INAUDIBLE, R_NO_CONFIRMED, R_TRIAGED, R_CLUSTER, R_YIELD_LOW,
+           CL.R_PHRASE_MEMBER, CL.R_OVER_CAP)
 _FATAL_ENGINE = ("GPU_BUSY", "RIGHTS_REQUIRED", "MODEL_MISSING", "UNSUPPORTED_TASK", "CANCELED")
 CLASS_RANK = {"mandatory": 0, "preferred": 1, "optional": 2}
 STRATEGIES = ("auto", "warp", "bar_edit", "accent", "repaint")
@@ -129,6 +131,7 @@ class HitSpec:
     weight: float = 0.5
     in_scope: bool = True
     scope_reason: Optional[str] = None
+    class_source: str = "default"   # frozen before generation with the class (cluster.class_snapshot); never mutated
 
     @property
     def rank(self) -> int:
@@ -148,7 +151,7 @@ def hit_specs(hit_points: Sequence, cue_start_us: int, mode: str, fps: float) ->
             in_scope, why = False, R_EXCLUDED
         out.append(HitSpec(h.id, h.cue_id, h.hit_class, h.kind, int(h.target_us), (rel * R + 500_000) // 1_000_000,
                            tol, float(h.tolerance_ms), float(tol_p), bool(h.accent_ok), h.recipe, float(h.weight),
-                           in_scope, why))
+                           in_scope, why, str(getattr(h, "class_source", "default") or "default")))
     return out
 
 
@@ -169,6 +172,9 @@ class ArrangeOptions:
     purpose_caption: Optional[str] = None
     repaint_mode: Optional[str] = None      # harness --repaint-mode (None = harness default, unchanged: 'balanced')
     repaint_strength: Optional[float] = None  # harness --repaint-strength (None = harness default, unchanged: 0.5)
+    # dense-cut cluster treatment (arrange/cluster.py), fixed BEFORE generation: hit_id -> {role, cluster_id, treatment}
+    cluster_roles: dict = field(default_factory=dict)
+    phrase_gestures: dict = field(default_factory=dict)  # resolution hit_id -> accents.Accent (render_figure)
 
 
 # regen(kind, src (ch, n) at R or None, window (a, b) samples or None, purpose, seed) -> ((ch, n) at R, info)
@@ -497,7 +503,13 @@ class Arranger:
         if self.opts.focus_hit == h.id and self.opts.strategy in _STRATEGY_STEP:
             want = _STRATEGY_STEP[self.opts.strategy]
             steps = [s for s in steps if s in (NATIVE, want)]
+        elif self._role(h) == CL.ROLE_PHRASE_MEMBER:
+            # CONTINUOUS_PHRASE member: carried by the phrase gesture, no individual accent / repaint (cluster.py)
+            steps = [s for s in steps if s not in (ACCENT, REPAINT)]
         return tuple(steps)
+
+    def _role(self, h: HitSpec) -> Optional[str]:
+        return (self.opts.cluster_roles.get(h.id) or {}).get("role")
 
     # -------------------------------------------------------------------------------- run
     def run(self, hits: Sequence[HitSpec], *, phase_align: bool = True) -> dict:
@@ -553,6 +565,12 @@ class Arranger:
             for step in self.steps_for(h)[1:]:
                 if self._try(step, h, live):
                     break
+            else:
+                if self._role(h) == CL.ROLE_PHRASE_MEMBER and h.id not in self.honoured:
+                    cr = self.opts.cluster_roles[h.id]
+                    self._attempt(h, ACCENT, "rejected", CL.R_PHRASE_MEMBER, cluster_id=cr["cluster_id"],
+                                  treatment=cr["treatment"], why="member of a CONTINUOUS_PHRASE cluster: carried by "
+                                  "the phrase gesture, no individual accent (treatment fixed before generation)")
 
     def finish(self) -> dict:
         """After the GPU phase: unverified accent fallbacks, the final cue-level measurement and the outcomes."""
@@ -823,6 +841,9 @@ class Arranger:
         """(step, Accent) candidates: AI-sliced one-shots first only with the explicit opt-in, then the synthetic kinds
         best suited to carry a hit in a mix (sc.ACCENT_CANDIDATE_KINDS; riser first for a dissolve swell)."""
         cands: list = []
+        g = self.opts.phrase_gestures.get(h.id)
+        if g is not None:                                  # CONTINUOUS_PHRASE resolution: the gesture first
+            cands.append((ACCENT_SYNTH, g))
         if self.opts.ai_accents and self.ai_library is not None:
             lib = self.ai_library() or []
             cands += [(ACCENT_AI, a) for a in lib[:2]]
@@ -1372,6 +1393,21 @@ def run_project(project_id: str, *, params: dict, adapter, takes_dir: Path, arr_
     _stage("preflight", 0.05)
     pre = preflight_project(sheet, settings, mode, fps, scenes)
     plans = pre["plans"]
+    # ---- frozen BEFORE generation: hit classes (never changed by the arranger) and the dense-cut cluster treatments
+    class_freeze = CL.class_snapshot(sheet.hit_points)
+    cl_owner = params.get("cluster_treatments") or {}
+    cluster_plans: dict = {}
+    for cue in sorted(sheet.cues, key=lambda c: (c.start_us, c.idx)):
+        cue_specs = hit_specs([h for h in sheet.hit_points if h.cue_id == cue.id], cue.start_us, mode, fps)
+        cluster_plans[cue.id] = CL.plan_cue(cue_specs, cue.id, (plans.get(cue.id) or {}).get("gen_bpm"),
+                                            [c for c in pre["conflicts"] if c["id"].startswith(cue.id + ".")],
+                                            cl_owner if isinstance(cl_owner, dict) else {}, mode)
+    all_cluster_plans = [p for ps in cluster_plans.values() for p in ps]
+    known_clusters = {p.id for p in all_cluster_plans}
+    cluster_meta = {"rules": CL.rules_dict(), "treatment_plan_sha256": CL.plan_hash(all_cluster_plans),
+                    "owner_treatments": dict(cl_owner) if isinstance(cl_owner, dict) else {},
+                    "ignored_owner_treatments": sorted(k for k in (cl_owner if isinstance(cl_owner, dict) else {})
+                                                       if k not in known_clusters)}
     calls, wall = sc.gpu_budget(dur_us / 1e6)
     gb = params.get("gpu_budget") or {}
     budget = Budget(min(calls, int(gb.get("max_calls", calls))), min(wall, float(gb.get("max_wall_s", wall))))
@@ -1507,6 +1543,13 @@ def run_project(project_id: str, *, params: dict, adapter, takes_dir: Path, arr_
                               repaint_mode=rp_mode, repaint_strength=rp_strength)
         if mode == "emotional":
             opts.accents_enabled = False
+        opts.cluster_roles = CL.roles_for(cluster_plans.get(cue.id, []))
+        for cp in cluster_plans.get(cue.id, []):
+            g = cp.gesture
+            if g and mode != "emotional":
+                opts.phrase_gestures[g["resolution_hit_id"]] = A.render_figure(
+                    g["figure"], R, pre_roll_s=g["pre_roll_s"], division_s=g["division_s"],
+                    seed=stable_seed("phrase", cp.id), terminal=g["terminal"], tick_db=tuple(g["tick_db"]))
 
         def regen(kind_, src_audio, window, purpose, seed, _cue=cue, _gp=gp):
             req = plan_context_repaint(_cue, settings, mode, window_samples=window, sr=R,
@@ -1617,7 +1660,7 @@ def run_project(project_id: str, *, params: dict, adapter, takes_dir: Path, arr_
     plan_blob = {"plans": plans, "preflight": {k: pre[k] for k in ("ok_for_gpu", "cues", "blocking_conflicts")},
                  "params": {k: v for k, v in params.items() if k in ("accents", "repaint", "ai_accents", "generate",
                                                                      "seed", "model", "gpu_budget", "repaint_mode",
-                                                                     "repaint_strength")}}
+                                                                     "repaint_strength", "cluster_treatments")}}
     rec = RP.save_record(arr_id=arr_id, project_id=project_id, revision_id=revision_id,
                          parent_id=prev["id"] if prev else None, job_id=job_id, kind=kind, status="verifying",
                          mode=mode, plan=plan_blob, report={"accent_label": accent_label}, directory=arr_dir)
@@ -1643,6 +1686,8 @@ def run_project(project_id: str, *, params: dict, adapter, takes_dir: Path, arr_
                 r["alternatives"] = []
             elif r["status"] == PLACED_NOT_VERIFIED:
                 r["alternatives"] = r["alternatives"] + RP.unverified_alternatives(r, mode)
+        CL.annotate_rows(rows, all_cluster_plans)
+        class_check = CL.verify_class_snapshot(class_freeze, rows)
         agg = RP.aggregates(rows, mode)
         tols = [r["tolerance_ms"] for r in rows if r["status"] != EXCLUDED_BY_MODE] or [40.0]
         chance = RP.chance_level(sr_.audio, sr_.sample_rate, float(np.median(tols)),
@@ -1681,9 +1726,12 @@ def run_project(project_id: str, *, params: dict, adapter, takes_dir: Path, arr_
                        "adapter": getattr(adapter, "label", "")},
             "continuity": {"listening_approval": "pending",
                            "note": "musical continuity and accent naturalness need independent listening"},
-            "missing_takes": missing, "created_at": store.now_iso()}
+            "missing_takes": missing, "created_at": store.now_iso(),
+            "clusters": CL.report_block(all_cluster_plans, rows), "cluster_policy": cluster_meta,
+            "class_freeze": {k: class_freeze[k] for k in ("taken", "sha256", "counts")} | {"post_check": class_check}}
         gate_un = [r["hit_id"] for r in rows if r["hit_class"] == "mandatory" and r["status"] != HONOURED]
-        report["export_gate"] = {"blocked": bool(gate_un), "unresolved_mandatory": gate_un}
+        report["export_gate"] = {"blocked": bool(gate_un) or not class_check["ok"], "unresolved_mandatory": gate_un,
+                                 **({} if class_check["ok"] else {"class_freeze_violation": class_check["mismatches"]})}
         RP.update_record(arr_id, status="done", report=report)
     except BaseException:
         RP.update_record(arr_id, status="failed")

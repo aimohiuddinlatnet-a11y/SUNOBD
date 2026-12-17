@@ -250,6 +250,55 @@ def synth_accent(kind: str, sr: int, *, seed: int = 0, pitch_hz: Optional[float]
                   sample_rate=int(sr), seed=int(seed), params=params)
 
 
+FIGURES = ("roll", "riser")
+
+
+def render_figure(figure: str, sr: int, *, pre_roll_s: float, division_s: float, seed: int = 0,
+                  terminal: str = "impact", tick_db: tuple = (-24.0, -12.0)) -> Accent:
+    """One phrase gesture spanning a dense-cut cluster (arrange/cluster.py CONTINUOUS_PHRASE), as ONE Accent whose
+    onset_index is the terminal accent (the cluster's resolution cut).
+
+    roll : quiet ticks on the `division_s` grid counted back from the terminal, in crescendo from tick_db[0] to
+           tick_db[1] dB relative to the terminal's peak, starting at least one division after the anchor (sample 0)
+           and ending at least one division before the terminal (the terminal's onset stays a clean step: B034 guard);
+           terminal = synth_accent(terminal).
+    riser: synth_accent("riser", pre_roll_s=...) (noise crescendo INTO the hit; only for dissolve recipes - its
+           pre-roll masks the step at the terminal, so the arranger does not choose it for cut clusters).
+    Deterministic (same args -> byte-identical audio). Labelled PROVENANCE_SYNTH, kind "phrase_<figure>"."""
+    if figure not in FIGURES:
+        raise ValueError(f"unknown figure {figure!r}; expected one of {FIGURES}")
+    if not 0.0 < float(pre_roll_s) <= 4.0:
+        raise ValueError("pre_roll_s must be within (0, 4] s")
+    if not float(division_s) > 0.0:
+        raise ValueError("division_s must be > 0")
+    if figure == "riser":
+        a = synth_accent("riser", sr, seed=seed, pre_roll_s=float(np.clip(pre_roll_s, 0.2, 4.0)))
+        return Accent(kind="phrase_riser", provenance=PROVENANCE_SYNTH, audio=a.audio, onset_index=a.onset_index,
+                      sample_rate=int(sr), seed=int(seed), params={**a.params, "figure": "riser"})
+    term = synth_accent(terminal, sr, seed=seed)
+    n_pre = int(round(float(pre_roll_s) * sr))
+    div = int(round(float(division_s) * sr))
+    tick = synth_accent("tick", sr, seed=int(seed) + 1).audio
+    pos = []
+    k = 1
+    while n_pre - k * div >= div:
+        pos.append(n_pre - k * div)
+        k += 1
+    pos.sort()
+    y = np.zeros(n_pre + term.audio.size, dtype=np.float64)
+    y[n_pre:] += term.audio
+    lo_db, hi_db = float(tick_db[0]), float(tick_db[1])
+    for i, p in enumerate(pos):
+        db = lo_db if len(pos) == 1 else lo_db + (hi_db - lo_db) * i / (len(pos) - 1)
+        seg = tick[:max(0, min(tick.size, n_pre - p))]          # a tick never reaches into the terminal
+        y[p:p + seg.size] += 10.0 ** (db / 20.0) * seg
+    peak = float(np.max(np.abs(y)))
+    return Accent(kind="phrase_roll", provenance=PROVENANCE_SYNTH, audio=y / peak, onset_index=n_pre,
+                  sample_rate=int(sr), seed=int(seed),
+                  params={"figure": "roll", "pre_roll_s": float(pre_roll_s), "division_s": float(division_s),
+                          "ticks": len(pos), "tick_db": [lo_db, hi_db], "terminal": terminal})
+
+
 # ----------------------------------------------------------------------------------------- placement
 
 def _count_within(accepted: list, t: int, span: int) -> int:

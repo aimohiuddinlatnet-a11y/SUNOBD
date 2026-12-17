@@ -30,6 +30,12 @@ Criterion (all must hold; numbers in scoring_config CONFIRM_*):
      onset) found no event. The step must exist against the music, not only against its momentary decay. Reason
      ACCENT_NOT_ABOVE_RECENT_MUSIC. Composed events are not judged by this rule (on the saved exports it would refuse
      composed events the verifier confirms, e.g. wp24prec060 hit-014 WARP).
+  7. Inserted accents only (P1): the CONFIRM_MIN_STEP_DB step (min over the step windows, best position within +/-10 ms of
+     check 1's detection point) must also exist on the mix HIGH-PASSED at CONFIRM_ACCENT_SUB_BAND_HZ (150 Hz = the WP-13
+     'sub' band edge). Checks 1-6 are broadband POWER steps, and the power of a ~48 Hz sub_boom is all in the sub band: an
+     accent that exists only there passed checks 1-6 and a marginal flux z on a rain texture while the independent
+     verifier (log-magnitude flux over 40 Hz-16 kHz) found no event (harness scripts/vid_p1_accent_kinds.py: 9 of 162
+     sub_boom trials; step above 150 Hz 2.4-3.0 dB). Reason ACCENT_SUB_BAND_ONLY. Composed events are not judged.
 
 There is no nearest-value fallback and no clamping: failing any check returns confirmed=False with a typed reason.
 This module is the arranger's own implementation; it does not import or copy scripts/vid_sync_verify.py (which must
@@ -54,11 +60,12 @@ REASON_NO_FLUX = "NO_FLUX_PEAK"
 REASON_DISAGREE = "DETECTOR_DISAGREEMENT"
 REASON_BELOW_CONTEXT = "ACCENT_BELOW_MUSIC"      # B029: an inserted accent quieter than the music around it
 REASON_NOT_ABOVE_RECENT_MUSIC = "ACCENT_NOT_ABOVE_RECENT_MUSIC"   # B034: step only over the music's decaying tail
+REASON_SUB_BAND_ONLY = "ACCENT_SUB_BAND_ONLY"     # P1: step only in the sub band (< 150 Hz), none above it
 REASONS = (REASON_EDGE, REASON_NO_STEP, REASON_INAUDIBLE, REASON_NO_FLUX, REASON_DISAGREE, REASON_BELOW_CONTEXT,
-           REASON_NOT_ABOVE_RECENT_MUSIC)
+           REASON_NOT_ABOVE_RECENT_MUSIC, REASON_SUB_BAND_ONLY)
 CRITERION = "WP-24 conservative final-mix criterion (broadband step + spectral-flux peak)"
 CRITERION_ACCENT = (CRITERION[:-1] + "; inserted accent not below the surrounding music and its step held against the"
-                    " music of the preceding guard + window)")
+                    " music of the preceding guard + window, and its step present above the sub band)")
 ACCENT_MIN_OVER_CONTEXT_DB = sc.ACCENT_MIN_OVER_CONTEXT_DB   # B029 (config_hash): alias of the scoring_config value
 _EPS = 1e-12
 _LOCAL_MS = 10.0
@@ -79,6 +86,7 @@ class Confirmation:
     accent: bool = False                 # B029 context rule applied (inserted accent)
     context_dbfs: Optional[float] = None  # mean power of the mix over onset +/- CONFIRM_FLUX_CONTEXT_S (accent only)
     step_over_recent_music_db: Optional[float] = None   # B034 check 6: worst-case guarded step (accent only)
+    step_above_sub_db: Optional[float] = None           # P1 check 7: step on the mix high-passed at the sub-band edge
 
     def to_dict(self, sr: Optional[int] = None) -> dict:
         d = {"confirmed": self.confirmed, "reason": self.reason,
@@ -90,6 +98,7 @@ class Confirmation:
             d["post_over_context_db"] = (None if self.context_dbfs is None or self.post_dbfs is None
                                          else _r(self.post_dbfs - self.context_dbfs, 2))
             d["step_over_recent_music_db"] = self.step_over_recent_music_db
+            d["step_above_sub_db"] = self.step_above_sub_db
         if sr is not None:
             d["onset_us"] = None if self.onset_sample is None else int(round(self.onset_sample / sr * 1e6))
         return d
@@ -131,6 +140,24 @@ def guarded_step_db(x: np.ndarray, sr: int, p: int) -> float:
         pre = float(np.max((cs[ends] - cs[starts]) / (ends - starts)))
         worst = min(worst, 10.0 * np.log10((post + _EPS) / (pre + _EPS)))
     return float(worst)
+
+
+def step_above_sub_db(x: np.ndarray, sr: int, p: int) -> float:
+    """P1 check 7: best (over +/-_LOCAL_MS around the detection point p, 0.5 ms grid) of the min-over-windows energy step
+    of the mix high-passed at CONFIRM_ACCENT_SUB_BAND_HZ (4th-order Butterworth, causal, run on a local segment whose
+    start lies 0.3 s before p so the filter has settled)."""
+    from scipy.signal import butter, sosfilt
+    wmax = max(int(round(w / 1000.0 * sr)) for w in sc.CONFIRM_STEP_WINDOWS_MS)
+    ext = int(round(_LOCAL_MS / 1000.0 * sr))
+    a = max(0, p - int(0.3 * sr))
+    b = min(x.size, p + ext + wmax + 1)
+    seg = sosfilt(butter(4, sc.CONFIRM_ACCENT_SUB_BAND_HZ, "highpass", fs=sr, output="sos"), x[a:b])
+    hop = max(1, int(round(_STEP_HOP_MS / 1000.0 * sr)))
+    cands = np.arange(p - ext, p + ext + 1, hop, dtype=np.int64) - a
+    cands = cands[(cands - wmax >= 0) & (cands + wmax <= seg.size)]
+    if cands.size == 0:
+        return float("-inf")
+    return float(_steps(seg, sr, cands).min(axis=0).max())
 
 
 def _flux(x: np.ndarray, sr: int, centre: int) -> tuple[np.ndarray, np.ndarray]:
@@ -238,8 +265,16 @@ def confirm_hit(audio, sr: int, target: int, tol_ms: float, *, ref_sample: Optio
             return Confirmation(False, REASON_NOT_ABOVE_RECENT_MUSIC, p, err, _r(step), steps_db, None,
                                 _r(post_db, 2), accent=True, context_dbfs=_r(ctx_db, 2),
                                 step_over_recent_music_db=_r(g_step))
+    sub_step = None
+    if accent:                                                # check 7 (P1): the step must exist above the sub band
+        sub_step = step_above_sub_db(x, sr, int(cands[j]))
+        if sub_step < sc.CONFIRM_MIN_STEP_DB:
+            return Confirmation(False, REASON_SUB_BAND_ONLY, p, err, _r(step), steps_db, None, _r(post_db, 2),
+                                accent=True, context_dbfs=_r(ctx_db, 2), step_over_recent_music_db=_r(g_step),
+                                step_above_sub_db=_r(sub_step))
     ctx = {"accent": accent, "context_dbfs": None if ctx_db is None else _r(ctx_db, 2),
-           "step_over_recent_music_db": None if g_step is None else _r(g_step)}
+           "step_over_recent_music_db": None if g_step is None else _r(g_step),
+           "step_above_sub_db": None if sub_step is None else _r(sub_step)}
     centres, fl = _flux(x, sr, p)
     med = float(np.median(fl))
     mad = float(np.median(np.abs(fl - med))) * 1.4826

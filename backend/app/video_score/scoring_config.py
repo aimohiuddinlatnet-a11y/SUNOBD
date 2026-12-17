@@ -115,6 +115,15 @@ ACCENT_MIN_OVER_CONTEXT_DB = 0.0
 # create the step). Data (docs/VID_B034_ROOT_CAUSE.md): wp25prec030 hit-005 worst-case 5.31 dB (verifier: no event);
 # every other mix-confirmed accent on the saved exports 7.43..41.6 dB (verifier: event).
 CONFIRM_ACCENT_PRE_GUARD_MS = min(CONFIRM_STEP_WINDOWS_MS)
+# P1 check 7 (inserted accents only): the CONFIRM_MIN_STEP_DB step must also exist ABOVE the sub band, i.e. on the mix
+# high-passed at this corner (Butterworth 4th order, causal). 150 Hz = the upper edge of the WP-13 'sub' band
+# (sync.events.BANDS_HZ), not a tuned number; the step limit is the existing CONFIRM_MIN_STEP_DB. A hit carried only by
+# energy under 150 Hz (a ~48 Hz sub_boom: about two bins of the 1024-point flux) shows a large broadband power step
+# (the power is almost all in the sub band) but no spectral event at all: on 8 s excerpts of real ACE-Step takes the
+# mix criterion confirmed 9 of 162 sub_boom trials (one rain-texture position) where the independent verifier found
+# no event; their step above 150 Hz is 2.4-3.0 dB. Every impact / tick / cymbal trial confirmed on the same excerpts
+# keeps >= 6.0 dB above 150 Hz (docs / qa/evidence/5090/vid/p1_subboom).
+CONFIRM_ACCENT_SUB_BAND_HZ = 150.0
 # Repaint triage (WP-25B package 1). A hit is not sent to the engine when preflight reported it in a BLOCKING
 # DENSITY_CONFLICT (needs a cluster treatment decision) or when its target lies farther than its own tolerance from the
 # nearest REPAINT_GRID_DIVISION-th of a beat of the measured cue grid (0/14 repaints placed an off-grid target: B027u).
@@ -172,7 +181,7 @@ def confirm_dict() -> dict:
             "flux_context_s": CONFIRM_FLUX_CONTEXT_S, "flux_k": CONFIRM_FLUX_K,
             "flux_peak_ms": CONFIRM_FLUX_PEAK_MS, "agree_ms": CONFIRM_AGREE_MS,
             "chance_positions": CONFIRM_CHANCE_POSITIONS, "accent_min_over_context_db": ACCENT_MIN_OVER_CONTEXT_DB,
-            "accent_pre_guard_ms": CONFIRM_ACCENT_PRE_GUARD_MS}
+            "accent_pre_guard_ms": CONFIRM_ACCENT_PRE_GUARD_MS, "accent_sub_band_hz": CONFIRM_ACCENT_SUB_BAND_HZ}
 
 
 def exact(x: float) -> Fraction:
