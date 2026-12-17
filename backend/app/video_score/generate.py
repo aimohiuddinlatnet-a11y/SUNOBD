@@ -1029,8 +1029,10 @@ def run_generation(project_id: str, *, adapter: GenerationAdapter, takes_dir: Pa
                           max_segment_s=max_segment_s, single_pass=single_pass, cue_ids=chosen,
                           grid_plans=grid_plans)
 
-    return _run(project_id, plan_fn, adapter=adapter, takes_dir=takes_dir, variants=variants, actor=actor,
-                wait_s=wait_s, cancel=cancel)
+    rep = _run(project_id, plan_fn, adapter=adapter, takes_dir=takes_dir, variants=variants, actor=actor,
+               wait_s=wait_s, cancel=cancel)
+    rep["base_seed"] = int(base_seed)      # B040 provenance: which seed family produced these takes
+    return rep
 
 
 def regenerate_cue(project_id: str, cue_id: str, *, adapter: GenerationAdapter, takes_dir: Path | str,

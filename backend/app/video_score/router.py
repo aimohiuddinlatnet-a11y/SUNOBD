@@ -22,7 +22,7 @@ from typing import Any, Optional, Union
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 
 from ..l23.errors import HTTP_STATUS, SCHEMA_VERSION, ErrorCode, L23Error
 from . import export as vs_export
@@ -711,6 +711,8 @@ class _Generate(_In):
     cue_ids: Optional[list[str]] = None
     scope: str = "all"
     variants: int = Field(default=1, ge=1, le=4)
+    # B040: seed family of the base takes (planner.stable_seed). Default 12345 = the historical behaviour.
+    base_seed: StrictInt = Field(default=12345, ge=0, le=2 ** 31 - 1)
 
 
 def _gen_gate(p: dict) -> None:
@@ -733,7 +735,7 @@ def generate_route(project_id: str, body: dict = Depends(json_body),
         raise _bad("unknown cue id")
     _gen_gate(p)
     js, _, rep = jobs.create_jobs([("vs.generate_cue", {"scope": b.scope, "cue_ids": b.cue_ids,
-                                                         "variants": b.variants})],
+                                                         "variants": b.variants, "base_seed": b.base_seed})],
                                   project_id=project_id, asset_id=p["video_id"], key=idempotency_key,
                                   route="POST /generate")
     return _jobs_response(js, rep)
@@ -910,7 +912,8 @@ class _Arrange(_In):
     ai_accents: bool = False             # AI-sliced accent one-shots before synthetic (explicit opt-in, 1 GPU call)
     repaint: bool = False                # Scene Sync: allow REPAINT (Precision: always in the ladder)
     require_feasible: bool = False       # 409 when preflight has blocking conflicts (nothing queued)
-    seed: int = Field(default=12345, ge=0, le=2 ** 31 - 1)
+    seed: int = Field(default=12345, ge=0, le=2 ** 31 - 1)   # repaint/accent seed base (unchanged)
+    base_seed: StrictInt = Field(default=12345, ge=0, le=2 ** 31 - 1)  # B040: base takes' seed family
     gpu_budget: Optional[_GpuBudget] = None
 
 
