@@ -651,11 +651,21 @@ def draft(project_id: str, body: dict = Depends(json_body)):
     sheet, report = draft_cuesheet(p["video_id"], asset["duration_us"], fps, scenes,
                                    ProjectSettings.model_validate(p["settings"]), p["mode"],
                                    curve=(curve.values if curve else ()), curve_hz=(curve.sample_hz if curve else 10),
-                                   prompt=b.prompt)
+                                   prompt=b.prompt, previous=_previous_sheet(cur))
     view = apply_cuesheet(project_id, cur["revision_id"], json.loads(sheet.to_json()), author="system",
                           scenes=scenes, actor="ui")
     return _rev_out(view, report={
         k: report[k] for k in ("mode", "cues", "hits", "scene_sources", "unmapped_scenes", "warnings", "llm")})
+
+
+def _previous_sheet(cur: dict):
+    """The sheet being replaced by a redraft, so user-set hit classes and manual markers carry over (WP-16)."""
+    from .models import CueSheet
+    try:
+        sheet = CueSheet.model_validate(cur.get("cuesheet") or {})
+    except Exception:  # an unreadable previous sheet must not block drafting; the draft is then fresh
+        return None
+    return sheet if sheet.cues else None
 
 
 class _Edit(_In):

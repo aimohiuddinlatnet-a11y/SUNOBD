@@ -42,6 +42,7 @@ import numpy as np
 
 from . import media
 from .media import IN_ARGS, MediaError
+from .cuesheet import fill_legacy_hit_classes
 from .models import Cue, CueSheet, HitPoint
 from .render import ScoreRender, cue_stems, decode_audio, match_channels, mix_dialogue_and_music
 from .sync.duration import parse_fps
@@ -344,7 +345,10 @@ def measure_av_sync(path, expected_onset_s: Optional[float] = None, *, window_s:
 CSV_COLUMNS = ["row_type", "id", "cue_id", "idx", "start_us", "end_us", "title", "role", "prompt", "tempo_bpm", "key",
                "instruments", "intensity_start", "intensity_end", "vocal", "lyrics", "seed", "locked", "gen_status",
                "take_id", "take_ids", "scene_ids", "target_us", "kind", "weight", "tolerance_ms", "snap", "achieved_us",
-               "error_ms", "video_id", "duration_us", "fps", "target_curve_ref", "global_json"]
+               "error_ms", "video_id", "duration_us", "fps", "target_curve_ref", "global_json", "hit_class", "origin",
+               "accent_ok", "recipe", "class_source"]
+# WP-16 hit fields (written on hit rows). Import: a column that is absent (an old CSV) leaves the key out of the hit
+# payload, so the model default applies and cuesheet.fill_legacy_hit_classes gives the per-mode class.
 _FORMULA = ("=", "+", "-", "@", "\t", "\r", "'")
 
 
@@ -402,12 +406,18 @@ def cuesheet_to_csv(cs: CueSheet) -> str:
     for h in cs.hit_points:
         w.writerow({"row_type": "hit", "id": _esc(h.id), "cue_id": _esc(h.cue_id), "target_us": h.target_us, "kind": h.kind,
                     "weight": repr(h.weight), "tolerance_ms": h.tolerance_ms, "snap": h.snap,
-                    "achieved_us": _opt(h.achieved_us), "error_ms": _opt(h.error_ms)})
+                    "achieved_us": _opt(h.achieved_us), "error_ms": _opt(h.error_ms),
+                    "hit_class": _esc(h.hit_class), "origin": _esc(h.origin), "accent_ok": int(h.accent_ok),
+                    "recipe": _ostr(h.recipe), "class_source": _esc(h.class_source)})
     return buf.getvalue()
 
 
-def cuesheet_from_csv(text: str) -> CueSheet:
-    rows = list(csv.DictReader(io.StringIO(text, newline="")))
+def cuesheet_from_csv(text: str, mode: Optional[str] = None) -> CueSheet:
+    """Read a cue-sheet CSV. ``mode`` (optional) applies the per-mode default class to hits whose CSV has no hit-class
+    columns (an old CSV); without it those hits keep the model default and stay unmarked until the caller fills them."""
+    reader = csv.DictReader(io.StringIO(text, newline=""))
+    rows = list(reader)
+    cols = set(reader.fieldnames or [])
     sheet = next((r for r in rows if r["row_type"] == "sheet"), None)
     if sheet is None:
         raise MediaError("BAD_ARGUMENT", "CSV has no sheet row")
@@ -421,13 +431,23 @@ def cuesheet_from_csv(text: str) -> CueSheet:
              "seed": i(r["seed"]), "locked": r["locked"] == "1", "gen_status": r["gen_status"],
              "take_id": _unostr(r["take_id"]),
              "take_ids": json.loads(_unesc(r["take_ids"]) or "[]")} for r in rows if r["row_type"] == "cue"]
-    hits = [{"id": _unesc(r["id"]), "cue_id": _unesc(r["cue_id"]), "target_us": int(r["target_us"]), "kind": r["kind"],
+    hits = []
+    for r in rows:
+        if r["row_type"] != "hit":
+            continue
+        h = {"id": _unesc(r["id"]), "cue_id": _unesc(r["cue_id"]), "target_us": int(r["target_us"]), "kind": r["kind"],
              "weight": float(r["weight"]), "tolerance_ms": int(r["tolerance_ms"]), "snap": r["snap"],
-             "achieved_us": i(r["achieved_us"]), "error_ms": f(r["error_ms"])} for r in rows if r["row_type"] == "hit"]
-    return CueSheet.model_validate({"video_id": _unesc(sheet["video_id"]), "duration_us": int(sheet["duration_us"]),
-                                    "fps": sheet["fps"], "cues": cues, "hit_points": hits,
-                                    "target_curve_ref": _unesc(sheet["target_curve_ref"]) or None,
-                                    "global": json.loads(_unesc(sheet["global_json"]) or "{}")})
+             "achieved_us": i(r["achieved_us"]), "error_ms": f(r["error_ms"])}
+        if "hit_class" in cols:  # WP-16 columns: present only in a CSV written after WP-16
+            h.update({"hit_class": _unesc(r["hit_class"]), "origin": _unesc(r["origin"]),
+                      "accent_ok": r["accent_ok"] == "1", "recipe": _unostr(r["recipe"]),
+                      "class_source": _unesc(r["class_source"])})
+        hits.append(h)
+    out = CueSheet.model_validate({"video_id": _unesc(sheet["video_id"]), "duration_us": int(sheet["duration_us"]),
+                                   "fps": sheet["fps"], "cues": cues, "hit_points": hits,
+                                   "target_curve_ref": _unesc(sheet["target_curve_ref"]) or None,
+                                   "global": json.loads(_unesc(sheet["global_json"]) or "{}")})
+    return fill_legacy_hit_classes(out, mode) if mode else out
 
 
 def _write_text(dst: Path, text: str, newline: str = "") -> None:
