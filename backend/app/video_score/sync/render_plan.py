@@ -13,6 +13,7 @@ from typing import Optional
 import librosa
 import numpy as np
 
+from .. import scoring_config as sc
 from ..models import HitPoint, ProjectSettings
 from . import as_channels, from_channels
 from .crossfade import beat_aligned_crossfade, crossfade_at, equal_power_crossfade
@@ -24,6 +25,7 @@ from .intensity_shape import apply_intensity, limit_peaks
 from .metrics import (R_FREE, R_MODE, R_NO_ANCHOR, R_NO_ONSET, R_OUT_OF_TOL, HitResult, SyncReport, audio_sanity,
                       finalize_stats, measure_onset)
 from .onsets import analyze_music, energy_floor
+from .policy import assert_warp
 from .stretch import apply_warp
 from .warp import SYNC_UNREACHABLE, ChainCandidate, WarpPair, build_warp, choose_chain
 
@@ -43,8 +45,6 @@ class RenderSettings:
     channels: int = 1
     mode: str = "scene_sync"
     sync_strength: float = 0.5
-    max_tempo_change: float = 0.12
-    enforce_slew: bool = False
     fps: str = "25/1"
     ending: str = "fade"
     end_marker_s: Optional[float] = None
@@ -116,12 +116,16 @@ def render_plan(segments: list[MusicSegment], hit_points: list[HitPoint], dialog
 
     eligible = mode_eligible(hit_points, s.mode, s.sync_strength)
     matches = match_hits(eligible, an, s.mode, s.sync_strength)
+    pol = sc.policy_for(s.mode)                      # stretch / slew limits come from the central config only
     chain = choose_chain([ChainCandidate(m.hit_id, m.target_s, m.weight, m.candidates) for m in matches
-                          if m.status == "MATCHED"], max_change=s.max_tempo_change, min_gap_s=mode_min_gap_s(s.mode))
+                          if m.status == "MATCHED"], max_change=pol.stretch_limit, min_gap_s=mode_min_gap_s(s.mode))
     weight = {m.hit_id: m.weight for m in matches}
     pairs = [WarpPair(h, a, next(m.target_s for m in matches if m.hit_id == h), weight[h])
              for h, (a, _k) in chain.chosen.items()]
-    wr = build_warp(pairs, music.shape[1] / sr, max_change=s.max_tempo_change, enforce_slew=s.enforce_slew)
+    wr = build_warp(pairs, music.shape[1] / sr, mode=s.mode, sr=sr,
+                    min_ramp_s=an.beat_period_s if an.beat_confidence > 0.3 else None)
+    wm_m, wm_v = wr.map.samples(sr)
+    assert_warp(wm_m, wm_v, s.mode, wr.config_hash)  # hard gate: a violating warp raises POLICY_VIOLATION, no render
     y = apply_warp(music, sr, wr.map, total, s.stretch_engine)
 
     if s.intensity:
@@ -188,11 +192,15 @@ def render_plan(segments: list[MusicSegment], hit_points: list[HitPoint], dialog
                                   None if rise is None else round(rise, 2),
                                   None if anchor is None else anchor * 1000.0))
     rep.unreachable = unreachable_rows
+    rep.policy = {"config_hash": wr.config_hash, "mode": s.mode, "stretch_limit": pol.stretch_limit,
+                  "slew_limit": pol.slew_limit, "stretch_limit_status": pol.stretch_limit_status,
+                  "max_stretch_deviation": round(wr.max_ratio_deviation, 6), "max_slew": round(wr.max_slew, 6),
+                  "ramp_points": wr.ramp_points, "breakpoints": int(len(wm_m)), "violations": 0}
     rep.warnings = list(wr.warnings) + join_warn + [{"code": "NO_ANCHOR", "hit_id": m.hit_id} for m in matches
                                                     if m.status == "NO_ANCHOR"]
     if an.beat_confidence < 0.3:
         rep.warnings.append({"code": "LOW_BEAT_CONFIDENCE", "value": round(an.beat_confidence, 3)})
-    if music.shape[1] / sr + 1e-9 < duration_s - (wr.map.video_s[-1] - wr.map.music_s[-1] if len(wr.map.video_s) else 0):
+    if float(wr.map.music_to_video(music.shape[1] / sr)) + 1e-9 < duration_s:   # last ratio is held past the anchors
         rep.warnings.append({"code": "MUSIC_SHORT", "music_s": round(music.shape[1] / sr, 3)})
     rep.duration, rep.ending = dur.to_dict(), end_info
     rep.audio = audio_sanity(y, sr)

@@ -103,6 +103,7 @@ class SyncReport:
     ending: dict = field(default_factory=dict)
     audio: dict = field(default_factory=dict)
     max_ratio_deviation: float = 0.0
+    policy: dict = field(default_factory=dict)   # WP-15: config_hash, limits, measured max stretch/slew
     render: str = "final"                  # final (export render) | preview
     hits_within_tolerance: int = 0         # == hits_honoured by definition (kept explicit for the UI / QA)
     hits_anchored: int = 0                 # hits the plan anchored (honoured + failed verification)

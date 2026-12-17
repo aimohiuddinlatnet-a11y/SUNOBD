@@ -26,6 +26,11 @@ RevisionOp = Literal[
     "project.create", "cuesheet.draft", "cue.update", "cue.move", "cue.add", "cue.delete", "cue.split", "cue.merge", "hit.add",
     "hit.update", "hit.remove", "settings.update", "curve.update", "take.select"]
 AssetStatus = Literal["pending", "ingesting", "ready", "failed", "deleted"]
+HitClass = Literal["mandatory", "preferred", "optional"]
+HitOrigin = Literal["scene", "user", "vlm", "system"]
+HitRecipe = Literal["cut_hit", "cut_change", "dissolve_swell", "fade_out_in", "hold"]
+HitClassSource = Literal["default", "user"]
+HIT_CLASSES: tuple[str, ...] = ("mandatory", "preferred", "optional")
 
 
 class Strict(BaseModel):
@@ -161,6 +166,14 @@ class HitPoint(Strict):
     snap: SnapMode = "beat"
     achieved_us: Optional[StrictInt] = None
     error_ms: Optional[float] = None
+    # WP-16 (additive; schema_version stays 1; old payloads without these keys still load). The model defaults are a
+    # mode-independent fallback; drafting and legacy loading apply the per-mode default (cuesheet.default_hit_class).
+    # class_source "user" marks a class the user set: system or automatic drafting must never overwrite it.
+    hit_class: HitClass = "preferred"
+    origin: HitOrigin = "scene"
+    accent_ok: StrictBool = True  # False: no added accent (ACCENT_AI / ACCENT_SYNTH) may be placed for this hit
+    recipe: Optional[HitRecipe] = None
+    class_source: HitClassSource = "default"
 
 
 class CueSheet(Strict):

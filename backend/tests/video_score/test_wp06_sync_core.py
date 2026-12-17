@@ -8,6 +8,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from app.l23.errors import ErrorCode, L23Error
 from app.video_score import media
 from app.video_score.models import HitPoint
 from app.video_score.sync.crossfade import (MAX_DISCONTINUITY_RATIO, beat_aligned_crossfade, clamp_fade_s,
@@ -84,9 +85,9 @@ def test_warp_cap_monotonic_and_unreachable_reported():
     assert r.honoured == ["ok1", "ok2"]
     assert [u.hit_id for u in r.unreachable] == ["bad"]          # NEVER silently ignored
     u = r.unreachable[0]
-    assert u.code == SYNC_UNREACHABLE and u.required_ratio > 1.12 and "cap" in u.reason
+    assert u.code == SYNC_UNREACHABLE and u.required_ratio > 1.06 and "cap" in u.reason
     assert r.map.is_monotonic()
-    assert r.max_ratio_deviation <= 0.12 + 1e-9
+    assert r.max_ratio_deviation <= 0.06 + 1e-9                  # Scene Sync hard limit (was 12 %, WP-15)
     assert np.all(r.map.ratios() > 0)
     # inside the map, the honoured anchors map exactly
     assert abs(float(r.map.music_to_video(2.0)) - 2.1) < 1e-12
@@ -96,24 +97,30 @@ def test_warp_cap_monotonic_and_unreachable_reported():
 def test_warp_configurable_cap_and_nonmonotonic():
     p = [WarpPair("a", 2.0, 2.5)]                                  # ratio 1.25
     assert build_warp(p, 5.0).unreachable
-    assert not build_warp(p, 5.0, max_change=0.3).unreachable
+    assert build_warp(p, 5.0, mode="precision").unreachable       # 25 % is beyond every mode (WP-15: was max_change=0.3)
+    with pytest.raises(L23Error) as e:                             # limits can only be tightened, never loosened
+        build_warp(p, 5.0, max_change=0.3)
+    assert e.value.code == ErrorCode.POLICY_VIOLATION
     nm = build_warp([WarpPair("a", 3.0, 3.0), WarpPair("b", 3.5, 2.0)], 6.0)
     assert [u.hit_id for u in nm.unreachable] == ["b"] and nm.map.is_monotonic()
 
 
 def test_warp_heavier_hit_displaces_lighter_and_reports():
-    r = build_warp([WarpPair("light", 2.0, 2.2, 0.2), WarpPair("heavy", 3.0, 3.0, 0.9)], 6.0)
-    # light needs 1.10, then heavy needs 0.8/1.0 = 0.8 (outside); heavy alone is reachable -> light displaced + reported
+    r = build_warp([WarpPair("light", 2.0, 2.1, 0.2), WarpPair("heavy", 3.0, 3.0, 0.9)], 6.0)
+    # light needs 1.05, then heavy needs 0.9/1.0 = 0.9 (outside 6 %); heavy alone is reachable -> light displaced
     assert r.honoured == ["heavy"]
     assert r.unreachable[0].hit_id == "light" and "displaced" in r.unreachable[0].reason
 
 
-def test_warp_slew_is_reported_or_enforced():
-    pairs = [WarpPair("a", 2.0, 2.04), WarpPair("b", 4.0, 3.95)]  # ratios 1.02 then 0.955 -> step 0.065
+def test_warp_slew_is_hard_ramped_or_rejected():
+    pairs = [WarpPair("a", 2.0, 2.04), WarpPair("b", 4.0, 3.95)]  # ratios 1.02 then 0.955 -> step 6.4 % > 3 %
     r = build_warp(pairs, 6.0)
-    assert any(w["code"] == "SYNC_SLEW" for w in r.warnings)
-    e = build_warp(pairs, 6.0, enforce_slew=True)
-    assert e.honoured == ["a"] and [u.hit_id for u in e.unreachable] == ["b"]
+    assert r.honoured == ["a", "b"] and r.ramp_points > 0         # solved by inserted ramp breakpoints, not a warning
+    assert r.max_slew <= 0.03 + 1e-9 and not r.warnings
+    # two anchors 0.2 s apart cannot hold a 10 % tempo step inside 3 % slew: the later hit is rejected, typed
+    q = build_warp([WarpPair("a", 0.4, 0.42), WarpPair("b", 0.6, 0.61)], 6.0)
+    assert q.honoured == ["a"] and [u.hit_id for u in q.unreachable] == ["b"] and "slew" in q.unreachable[0].reason
+    assert q.max_slew <= 0.03 + 1e-9
 
 
 def test_stretch_preserves_pitch_and_length():

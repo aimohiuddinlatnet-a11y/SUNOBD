@@ -40,7 +40,7 @@ def test_reachable_hits_within_one_video_frame(fps, frame_ms):
     assert r.report.max_abs_error_ms <= frame_ms and r.report.p95_abs_error_ms <= frame_ms
     assert r.report.mean_abs_error_ms <= 20.0                          # architecture target: median/mean <= 20 ms
     assert all(h.achieved_us is not None for h in r.hit_points)
-    assert r.report.max_ratio_deviation <= 0.12 + 1e-9
+    assert r.report.max_ratio_deviation <= 0.08 + 1e-9     # Precision hard limit (WP-15; was 12 %)
 
 
 def test_measured_error_table_for_report(capsys):
@@ -67,7 +67,7 @@ def test_loose_mode_within_one_beat_and_climax_only():
 
 def test_unreachable_hit_is_reported_not_hidden():
     # previous honoured pair: music 20.5 s -> video 20.52 s. "far": music anchor 21.0 s, target 21.19 s
-    # -> the 0.5 s of music would have to become 0.67 s of video: ratio 1.34 > 1.12 cap.
+    # -> the 0.5 s of music would have to become 0.67 s of video: ratio 1.34 > 1.08 Precision cap.
     hp = hits() + [HitPoint(id="far", cue_id="c", target_us=int(21.19e6), kind="cut", weight=0.5, snap="beat",
                             tolerance_ms=40)]
     r = run(hp=hp)

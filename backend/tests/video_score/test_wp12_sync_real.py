@@ -223,18 +223,18 @@ def test_cue_start_join_places_next_take_at_cue_start_and_keeps_its_first_hit(re
 # ----------------------------------------------------------------------------- chain choice (pure)
 
 def test_chain_uses_next_best_anchor_groups_cluster_and_types_reasons():
-    c = [ChainCandidate("A", 2.0, 0.6, ((2.08, "beat", 0.08), (1.90, "beat", 0.10))),
-         ChainCandidate("B", 2.5, 0.6, ((2.45, "beat", 0.05),)),
-         ChainCandidate("C", 2.55, 0.3, ((2.47, "onset", 0.08),)),
+    c = [ChainCandidate("A", 2.0, 0.6, ((2.08, "beat", 0.08), (1.97, "beat", 0.10))),
+         ChainCandidate("B", 2.5, 0.6, ((2.47, "beat", 0.05),)),
+         ChainCandidate("C", 2.55, 0.3, ((2.51, "onset", 0.08),)),
          ChainCandidate("D", 6.0, 0.2, ((4.0, "beat", 0.0),))]
-    res = choose_chain(c, max_change=0.12, min_gap_s=0.25)
-    # greedy-nearest would take A@2.08, after which B needs ratio 1.35: the optimum takes A@1.90 and keeps both
-    assert res.chosen == {"A": (1.90, "beat"), "B": (2.45, "beat")}
+    res = choose_chain(c, max_change=0.06, min_gap_s=0.25)      # Scene Sync limit (WP-15: was 0.12)
+    # greedy-nearest would take A@2.08, after which B needs ratio 1.28: the optimum takes A@1.97 and keeps both
+    assert res.chosen == {"A": (1.97, "beat"), "B": (2.47, "beat")}
     assert res.excluded["C"][0] == "MIN_GAP" and res.excluded["C"][3] == "B"
     code, why, ratio, _ = res.excluded["D"]
-    assert code == "STRETCH_CAP" and ratio > 1.12 and "cap" in why
+    assert code == "STRETCH_CAP" and ratio > 1.06 and "cap" in why
     w = build_warp([WarpPair(h, m, {"A": 2.0, "B": 2.5}[h]) for h, (m, _) in res.chosen.items()], 8.0)
-    assert not w.unreachable and w.max_ratio_deviation <= 0.12 + 1e-9
+    assert not w.unreachable and w.max_ratio_deviation <= 0.06 + 1e-9
 
 
 def test_unanchorable_heavy_hit_does_not_block_reachable_lighter_neighbour(real):

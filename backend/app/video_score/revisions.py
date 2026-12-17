@@ -17,7 +17,8 @@ from typing import Any, Callable, Optional
 
 from ..l23.errors import ErrorCode, L23Error
 from . import store
-from .models import (Author, Cue, CueSheet, HitPoint, IntensityCurve, Mode, ProjectSettings, RevisionOp,
+from .cuesheet import default_hit_class, fill_legacy_hit_classes
+from .models import (HIT_CLASSES, Author, Cue, CueSheet, HitPoint, IntensityCurve, Mode, ProjectSettings, RevisionOp,
                      ScoreProject)
 
 
@@ -32,10 +33,15 @@ def _view(project_id: str) -> dict:
     p = store.get_project(project_id)
     rev = store.get_revision(p["current_revision_id"])  # type: ignore[index]
     return {"project_id": project_id, "revision_id": rev["id"], "seq": rev["seq"],  # type: ignore[index]
-            "cuesheet": json.loads(store.get_cuesheet(rev["id"]).to_json()),  # type: ignore[union-attr,index]
+            "cuesheet": json.loads(_sheet(rev["id"], p["mode"]).to_json()),  # type: ignore[index]
             "can_undo": rev["parent_id"] is not None,  # type: ignore[index]
             "can_redo": bool(store.get_redo_stack(project_id)),
             "target_curve": _target_curve(rev["id"])}
+
+
+def _sheet(revision_id: str, mode: str) -> CueSheet:
+    """Stored cue sheet with the WP-16 per-mode class defaults filled in for pre-WP-16 hit payloads."""
+    return fill_legacy_hit_classes(store.get_cuesheet(revision_id), mode)  # type: ignore[arg-type]
 
 
 def _target_curve(revision_id: str) -> Optional[dict]:
@@ -211,17 +217,33 @@ def _op_cue_merge(sheet: dict, op: dict, ctx: dict) -> None:
             h["cue_id"] = first["id"]
 
 
+def _check_class(value: Any) -> None:
+    if not isinstance(value, str) or value not in HIT_CLASSES:
+        raise L23Error(ErrorCode.INVALID_INPUT, "hit_class must be mandatory, preferred or optional")
+
+
 def _op_hit_add(sheet: dict, op: dict, ctx: dict) -> None:
     hit = dict(op["hit"])
     hit.setdefault("id", store.new_id())
+    hit.setdefault("origin", "user")  # a hit the user adds is a manual marker unless the op says otherwise
+    if "hit_class" in hit:
+        _check_class(hit["hit_class"])
+        hit["class_source"] = "user"
+    else:
+        hit["hit_class"] = default_hit_class(ctx["mode"], hit["kind"], hit["origin"])
+        hit.setdefault("class_source", "default")
     sheet["hit_points"].append(hit)
 
 
 def _op_hit_update(sheet: dict, op: dict, ctx: dict) -> None:
     hit = _find(sheet["hit_points"], op["hit_id"], "hit point")
     patch = op["fields"]
-    if not isinstance(patch, dict) or "id" in patch:
-        raise L23Error(ErrorCode.INVALID_INPUT, "hit.update fields must be a dict without id")
+    if not isinstance(patch, dict) or "id" in patch or "class_source" in patch:
+        raise L23Error(ErrorCode.INVALID_INPUT, "hit.update fields must be a dict without id or class_source")
+    if "hit_class" in patch:
+        # A class the user sets is recorded as user-owned, so no later automatic draft can overwrite it.
+        _check_class(patch["hit_class"])
+        patch = {**patch, "class_source": "user"}
     hit.update(patch)
 
 
@@ -288,8 +310,9 @@ def edit(project_id: str, base_revision_id: str, ops: list[dict], author: Author
         raise L23Error(ErrorCode.INVALID_INPUT, "unknown project id")
     if p["current_revision_id"] != base_revision_id:
         raise _stale()
-    sheet = json.loads(store.get_cuesheet(base_revision_id).to_json())  # type: ignore[union-attr]
-    ctx: dict[str, Any] = {"project_id": project_id, "settings": dict(p["settings"]), "curves": []}
+    sheet = json.loads(_sheet(base_revision_id, p["mode"]).to_json())
+    ctx: dict[str, Any] = {"project_id": project_id, "settings": dict(p["settings"]), "curves": [],
+                           "mode": p["mode"]}
     for op in ops:
         fn = _OPS.get(op.get("op")) if isinstance(op, dict) else None
         if fn is None:

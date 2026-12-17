@@ -31,6 +31,7 @@ class ErrorCode(str, Enum):
     ANALYSIS_FAILED = "ANALYSIS_FAILED"
     GPU_BUSY = "GPU_BUSY"
     SYNC_UNREACHABLE = "SYNC_UNREACHABLE"
+    POLICY_VIOLATION = "POLICY_VIOLATION"
 
 
 HTTP_STATUS = {
@@ -51,6 +52,7 @@ HTTP_STATUS = {
     ErrorCode.ANALYSIS_FAILED: 422,
     ErrorCode.GPU_BUSY: 409,
     ErrorCode.SYNC_UNREACHABLE: 422,
+    ErrorCode.POLICY_VIOLATION: 422,
 }
 
 DEFAULT_HINTS = {
@@ -70,7 +72,8 @@ DEFAULT_HINTS = {
     ErrorCode.UNSUPPORTED_MEDIA: "Use a supported video file (checked by content, not by extension).",
     ErrorCode.ANALYSIS_FAILED: "The analysis step failed; retry, or try another file or fewer options.",
     ErrorCode.GPU_BUSY: "Another GPU job is running; wait for it to finish, then retry.",
-    ErrorCode.SYNC_UNREACHABLE: "The cue cannot reach its hit points within the stretch budget; regenerate it at a closer tempo."
+    ErrorCode.SYNC_UNREACHABLE: "The cue cannot reach its hit points within the stretch budget; regenerate it at a closer tempo.",
+    ErrorCode.POLICY_VIOLATION: "The warp breaks the stretch/slew policy (scoring_config); nothing was rendered. Use a mode with a wider limit or fewer hit points, or regenerate at a closer tempo.",
 }
 
 # --- redaction -------------------------------------------------------------------------------------------------

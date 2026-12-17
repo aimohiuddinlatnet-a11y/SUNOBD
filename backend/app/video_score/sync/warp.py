@@ -1,13 +1,15 @@
-"""Piecewise-linear, monotone time-warp map between music time and video time.
+"""Piecewise-linear, monotone time-warp map between music time and video time, under the HARD scoring policy.
 
-Local stretch ratio r = d(video)/d(music) per segment must satisfy |r - 1| <= max_change (default 0.12, i.e. +/-12 %).
-A hit whose (anchor -> target) pair cannot be reached inside the cap is NEVER silently ignored: it is returned in
-`WarpResult.unreachable` with code SYNC_UNREACHABLE, the reason and the best-effort ratio. Segments start at (0, 0);
-after the last honoured pair the ratio is 1. `build_warp` is greedy in time order; when a heavier hit collides with a
-lighter honoured one, the lighter one is displaced (and reported). `choose_chain` (used by render_plan) first picks,
-per hit, the anchor among its candidates that maximises the total honoured weight under the same cap (exact DP), so
-build_warp then only sees a feasible chain. Slew: |r_k - r_{k-1}| above `slew` produces a SYNC_SLEW warning
-(or rejects the pair when enforce_slew=True) so the tempo never jumps audibly without being reported.
+Policy (scoring_config.py, docs/VID_PRECISION_DESIGN.md section 2): per-mode stretch limit d_k = |r_k - 1| <= L and
+slew s_k = |r_k / r_(k-1) - 1| <= 3 % at every interior breakpoint, evaluated on integer-sample breakpoints
+(`policy.check_warp`, exact arithmetic). Constraints are never merely reported: `build_warp` first tries the anchors
+alone, then INSERTS RAMP BREAKPOINTS between anchors (a small deterministic LP over the sub-segment ratios, equality
+on every anchor interval, bounds + relative slew inequalities), and only if no feasible ramp exists the pair is
+REJECTED with a typed Unreached (SYNC_UNREACHABLE, reason cap/slew) - or displaced by a heavier hit. A pair that cannot
+be reached is never silently ignored: it is returned in `WarpResult.unreachable`.
+Segments start at (0, 0); after the last honoured anchor the LAST RATIO IS HELD (no snap back to 1.0).
+`choose_chain` (used by render_plan) first picks, per hit, the anchor among its candidates that maximises the total
+honoured weight under the stretch limit (exact DP); build_warp then enforces slew on that chain.
 """
 from __future__ import annotations
 
@@ -15,11 +17,15 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 import numpy as np
+from scipy.optimize import linprog
+
+from ...l23.errors import ErrorCode, L23Error
+from .. import scoring_config as sc
+from . import policy as pol
 
 SYNC_UNREACHABLE = "SYNC_UNREACHABLE"
-SYNC_SLEW = "SYNC_SLEW"
-DEFAULT_MAX_CHANGE = 0.12
-DEFAULT_SLEW = 0.03
+DEFAULT_MAX_CHANGE = sc.SCENE_SYNC_STRETCH_LIMIT     # only used by choose_chain callers that give no mode limit
+DEFAULT_SLEW = sc.SLEW_LIMIT
 MIN_SEGMENT_S = 0.05
 
 
@@ -49,13 +55,22 @@ class WarpMap:
     music_s: np.ndarray
     video_s: np.ndarray
 
+    @property
+    def hold_ratio(self) -> float:
+        """Ratio held after the last breakpoint (the last segment's ratio; 1.0 when there is no segment)."""
+        return float(self.ratios()[-1]) if len(self.music_s) > 1 else 1.0
+
     def music_to_video(self, t):
         t = np.asarray(t, dtype=np.float64)
-        return np.interp(t, self.music_s, self.video_s) + np.maximum(0.0, t - self.music_s[-1])  # ratio 1 beyond
+        return np.interp(t, self.music_s, self.video_s) + self.hold_ratio * np.maximum(0.0, t - self.music_s[-1])
 
     def video_to_music(self, t):
         t = np.asarray(t, dtype=np.float64)
-        return np.interp(t, self.video_s, self.music_s) + np.maximum(0.0, t - self.video_s[-1])
+        return np.interp(t, self.video_s, self.music_s) + np.maximum(0.0, t - self.video_s[-1]) / self.hold_ratio
+
+    def samples(self, sr: int):
+        """Integer-sample breakpoints (music, video) at `sr`: the quantities the policy is evaluated on."""
+        return (np.round(self.music_s * sr).astype(np.int64), np.round(self.video_s * sr).astype(np.int64))
 
     def ratios(self) -> np.ndarray:
         return np.diff(self.video_s) / np.diff(self.music_s)
@@ -71,6 +86,11 @@ class WarpResult:
     unreachable: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
     max_change: float = DEFAULT_MAX_CHANGE
+    slew: float = DEFAULT_SLEW
+    mode: str = "scene_sync"
+    sr: int = sc.POLICY_SAMPLE_RATE
+    ramp_points: int = 0               # breakpoints inserted by the solver (not anchors)
+    config_hash: str = ""
 
     @property
     def max_ratio_deviation(self) -> float:
@@ -81,6 +101,12 @@ class WarpResult:
     def max_ratio_step(self) -> float:
         r = self.map.ratios()
         return float(np.max(np.abs(np.diff(r)))) if len(r) > 1 else 0.0
+
+    @property
+    def max_slew(self) -> float:
+        """max s_k = |r_k / r_(k-1) - 1| over interior breakpoints (the policy's slew measure)."""
+        r = self.map.ratios()
+        return float(np.max(np.abs(r[1:] / r[:-1] - 1.0))) if len(r) > 1 else 0.0
 
 
 @dataclass
@@ -172,33 +198,133 @@ def choose_chain(cands: list[ChainCandidate], *, max_change: float = DEFAULT_MAX
     return ChainResult(chosen, excluded)
 
 
-def build_warp(pairs: list[WarpPair], music_len_s: float, *, max_change: float = DEFAULT_MAX_CHANGE,
-               slew: float = DEFAULT_SLEW, enforce_slew: bool = False) -> WarpResult:
+def _limits(mode: str, max_change, slew):
+    p = sc.policy_for(mode)
+    L = p.stretch_limit if max_change is None else float(max_change)
+    S = p.slew_limit if slew is None else float(slew)
+    if L > p.stretch_limit + 1e-12 or S > p.slew_limit + 1e-12 or L <= 0 or S <= 0:
+        raise L23Error(ErrorCode.POLICY_VIOLATION,
+                       f"limit override stretch {L} / slew {S} would loosen the {mode} policy "
+                       f"({p.stretch_limit} / {p.slew_limit}); overrides may only tighten")
+    return L, S
+
+
+def _ramp_lp(nodes, L, S, min_seg, max_seg):
+    """Sub-segment breakpoints (integer samples) for anchor nodes [(m, v)] starting at (0, 0), or None if infeasible.
+
+    Variables are the sub-segment ratios rho_i (equal music split of each anchor interval into n_k >= 1 parts of
+    >= min_seg samples). Linear constraints: sum d_i rho_i = dv_k per interval; 1-L <= rho_i <= 1+L; relative slew
+    (1-S) rho_(i-1) <= rho_i <= (1+S) rho_(i-1). Objective: minimise tempo deviation plus step size (deterministic)."""
+    dms, dvs, ns = [], [], []
+    for (m0, v0), (m1, v1) in zip(nodes[:-1], nodes[1:]):
+        dm = m1 - m0
+        dms.append(dm)
+        dvs.append(v1 - v0)
+        ns.append(max(1, min(max_seg, dm // max(min_seg, 1))))
+    if all(n == 1 for n in ns):
+        return None
+    d: list = []
+    owner: list = []
+    for k, (dm, n) in enumerate(zip(dms, ns)):
+        cuts = [round(j * dm / n) for j in range(n + 1)]
+        d += [cuts[j + 1] - cuts[j] for j in range(n)]
+        owner += [k] * n
+    N = len(d)
+    D = float(sum(d))
+    nv = 3 * N                                    # rho, u (|rho-1|), w (|rho_i - rho_(i-1)|, w_0 unused)
+    c = np.zeros(nv)
+    c[N:2 * N] = np.asarray(d, dtype=float) / D
+    c[2 * N + 1:] = 0.5 / N
+    A, b = [], []
+
+    def row(entries, rhs):
+        r = np.zeros(nv)
+        for i, x in entries:
+            r[i] += x
+        A.append(r)
+        b.append(rhs)
+
+    for i in range(N):
+        row([(i, 1.0), (N + i, -1.0)], 1.0)       # rho - u <= 1
+        row([(i, -1.0), (N + i, -1.0)], -1.0)     # -rho - u <= -1
+        if i:
+            row([(i, 1.0), (i - 1, -(1 + S))], 0.0)
+            row([(i - 1, 1 - S), (i, -1.0)], 0.0)
+            row([(i, 1.0), (i - 1, -1.0), (2 * N + i, -1.0)], 0.0)
+            row([(i - 1, 1.0), (i, -1.0), (2 * N + i, -1.0)], 0.0)
+    Aeq = np.zeros((len(dms), nv))
+    beq = np.asarray(dvs, dtype=float)
+    for i in range(N):
+        Aeq[owner[i], i] = d[i]
+    bounds = [(1 - L, 1 + L)] * N + [(0, None)] * (2 * N)
+    res = linprog(c, A_ub=np.asarray(A), b_ub=np.asarray(b), A_eq=Aeq, b_eq=beq, bounds=bounds, method="highs")
+    if res.status != 0:
+        return None
+    rho = res.x[:N]
+    ms, vs = [0], [0]
+    i = 0
+    for k, n in enumerate(ns):
+        m0, v0 = nodes[k]
+        acc = 0.0
+        mm = m0
+        for j in range(n):
+            mm += d[i]
+            acc += d[i] * rho[i]
+            ms.append(int(mm))
+            vs.append(int(v0 + (dvs[k] if j == n - 1 else round(acc))))
+            i += 1
+    return ms, vs
+
+
+def solve_samples(nodes, L, S, sr, min_ramp_s=None):
+    """Integer-sample breakpoints [(m, v)] (including (0, 0) and every anchor) that satisfy the policy exactly, or
+    None. Anchors alone first; otherwise ramp points are inserted (LP, with rounding margins that fall to 0)."""
+    ms, vs = [n[0] for n in nodes], [n[1] for n in nodes]
+    if not pol.check_warp(ms, vs, L, S):
+        return list(nodes)
+    min_seg = int(round(sc.min_ramp_spacing_s(None) * sr)) if min_ramp_s is None else \
+        int(round(sc.min_ramp_spacing_s(min_ramp_s) * sr))
+    for k in range(len(nodes) - 1):                       # the mean ratio of an interval can never be ramped away
+        dm, dv = nodes[k + 1][0] - nodes[k][0], nodes[k + 1][1] - nodes[k][1]
+        if pol.check_warp([0, dm], [0, dv], L, S):
+            return None
+    eps = 1.0 / max(min_seg, 1)
+    for f in (4.0, 1.0, 0.0):
+        sol = _ramp_lp(nodes, L - 2 * f * eps, S - 4 * f * eps, min_seg, sc.MAX_RAMP_SEGMENTS) \
+            if L - 2 * f * eps > 0 and S - 4 * f * eps > 0 else None
+        if sol and not pol.check_warp(sol[0], sol[1], L, S):
+            return list(zip(*sol))
+    return None
+
+
+def build_warp(pairs: list[WarpPair], music_len_s: float, *, mode: str = "scene_sync",
+               max_change: Optional[float] = None, slew: Optional[float] = None,
+               sr: int = sc.POLICY_SAMPLE_RATE, min_ramp_s: Optional[float] = None) -> WarpResult:
+    """Hard-policy warp. `max_change`/`slew` default to the mode's configured limits; overrides may only TIGHTEN them
+    (loosening raises POLICY_VIOLATION). Pairs that cannot be placed inside the policy, even
+    with inserted ramp breakpoints, are returned in `unreachable` (typed reason), never silently dropped."""
+    L, S = _limits(mode, max_change, slew)
     pairs = sorted(pairs, key=lambda p: (p.music_s, p.video_s, p.hit_id))
+    min_seg_anchor = int(round(MIN_SEGMENT_S * sr))
     stack: list[WarpPair] = []          # accepted nodes after (0, 0)
     unreachable: list[Unreached] = []
-    warnings: list[dict] = []
 
-    def prev_node(st, upto=None):
-        k = len(st) if upto is None else upto
-        return (0.0, 0.0) if k == 0 else (st[k - 1].music_s, st[k - 1].video_s)
-
-    def prev_ratio(st):
-        if len(st) == 0:
-            return 1.0
-        pm, pv = prev_node(st, len(st) - 1)
-        return (st[-1].video_s - pv) / (st[-1].music_s - pm)
+    def nodes_of(st):
+        return [(0, 0)] + [(int(round(p.music_s * sr)), int(round(p.video_s * sr))) for p in st]
 
     def check(p: WarpPair, st):
-        pm, pv = prev_node(st)
-        dm, dv = p.music_s - pm, p.video_s - pv
-        if dm < MIN_SEGMENT_S or dv < MIN_SEGMENT_S:
+        nd = nodes_of(st)
+        pm, pv = nd[-1]
+        m, v = int(round(p.music_s * sr)), int(round(p.video_s * sr))
+        dm, dv = m - pm, v - pv
+        if dm < min_seg_anchor or dv < min_seg_anchor:
             return None, "segment shorter than 50 ms or non-monotonic (anchor/target order differs)"
         r = dv / dm
-        if abs(r - 1.0) > max_change + 1e-9:
-            return r, f"needs local ratio {r:.3f}, cap is +/-{max_change * 100:.0f} %"
-        if enforce_slew and abs(r - prev_ratio(st)) > slew + 1e-9:
-            return r, f"ratio step {abs(r - prev_ratio(st)):.3f} exceeds slew {slew}"
+        if pol.check_warp([0, dm], [0, dv], L, S):
+            return r, f"needs local ratio {r:.3f}, cap is +/-{L * 100:.0f} %"
+        if solve_samples(nd + [(m, v)], L, S, sr, min_ramp_s) is None:
+            return r, (f"no ramp satisfies the slew limit {S * 100:g} % (ratio {r:.3f} against the previous "
+                       f"segments); slew is a hard constraint")
         return r, None
 
     for p in pairs:
@@ -215,16 +341,11 @@ def build_warp(pairs: list[WarpPair], music_len_s: float, *, max_change: float =
             unreachable.append(Unreached(p.hit_id, p.video_s, p.music_s, r, SYNC_UNREACHABLE, why))
         else:
             stack.append(p)
-    # a displaced node may leave its successor unreachable only if it was checked before: re-verify chain
-    m = [0.0] + [p.music_s for p in stack]
-    v = [0.0] + [p.video_s for p in stack]
-    if music_len_s > m[-1] + 1e-9:   # explicit tail node at ratio 1 keeps the map total over the whole take
-        m.append(float(music_len_s))
-        v.append(v[-1] + (music_len_s - m[-2]))
-    wm = WarpMap(np.asarray(m, dtype=np.float64), np.asarray(v, dtype=np.float64))
-    rr = wm.ratios()
-    for i in range(1, len(rr)):
-        if abs(rr[i] - rr[i - 1]) > slew + 1e-9:
-            warnings.append({"code": SYNC_SLEW, "at_video_s": round(float(wm.video_s[i]), 6),
-                             "step": round(float(abs(rr[i] - rr[i - 1])), 4), "limit": slew})
-    return WarpResult(wm, [p.hit_id for p in stack], unreachable, warnings, max_change)
+    nd = nodes_of(stack)
+    sol = solve_samples(nd, L, S, sr, min_ramp_s)
+    if sol is None:                                     # cannot happen: every prefix was verified feasible
+        raise L23Error(ErrorCode.POLICY_VIOLATION, "internal: accepted warp chain has no feasible solution")
+    wm = WarpMap(np.asarray([x[0] for x in sol], dtype=np.float64) / sr,
+                 np.asarray([x[1] for x in sol], dtype=np.float64) / sr)
+    return WarpResult(wm, [p.hit_id for p in stack], unreachable, [], L, S, mode, sr, len(sol) - len(nd),
+                      sc.config_hash())

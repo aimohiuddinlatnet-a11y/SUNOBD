@@ -143,6 +143,14 @@ def status():
         media_roots=len(jobs.media_roots()) - 1, network_egress=False)
 
 
+@router.get("/scoring-config")
+def scoring_config_route():
+    """Read-only central scoring configuration (stretch / slew policy per mode) + its config_hash (WP-15)."""
+    from . import scoring_config as sc
+    return _w(config=sc.CONFIG.to_dict(), config_hash=sc.config_hash(),
+              pending_owner_approval=["precision.stretch_limit"])
+
+
 @router.get("/media-roots")
 def media_roots():
     """Server-configured read roots as indexes only (no paths are disclosed)."""

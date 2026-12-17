@@ -118,9 +118,14 @@ def apply_warp(y, sr: int, wmap: WarpMap, out_len: int, engine: str = "librosa")
                        (o1 - g, o1, float(m1 - g), 1.0)]
         else:
             pieces.append((o0, o1, float(m0), r))
-    if len(m):  # tail beyond the last node at ratio 1
+    if len(m):  # tail beyond the last node HOLDS the last ratio (policy: no snap back to 1.0); anchor guard kept verbatim
         o0 = int(v[-1])
-        pieces.append((o0, max(out_len, o0), float(m[-1]), 1.0))
+        hold = float(wmap.hold_ratio)
+        end = max(out_len, o0)
+        if abs(hold - 1.0) < 1e-4 or end - o0 <= 6 * g:
+            pieces.append((o0, end, float(m[-1]), 1.0 if abs(hold - 1.0) < 1e-4 else hold))
+        else:
+            pieces += [(o0, o0 + g, float(m[-1]), 1.0), (o0 + g, end, float(m[-1] + g), hold)]
     out = np.zeros((y.shape[0], out_len))
     for k, (o0, o1, mo, ratio) in enumerate(pieces):
         if o0 >= out_len:

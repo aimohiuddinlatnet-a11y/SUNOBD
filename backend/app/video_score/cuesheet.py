@@ -29,7 +29,7 @@ from typing import Any, Callable, Optional, Sequence
 from pydantic import ValidationError
 
 from ..l23.errors import ErrorCode, L23Error
-from .models import Cue, CueSheet, HitPoint, ProjectSettings
+from .models import HIT_CLASSES, Cue, CueSheet, HitPoint, ProjectSettings
 
 MODES = ("emotional", "scene_sync", "precision")
 MIN_CUE_S = 8.0               # scene_sync / precision merge scenes until a cue is at least this long
@@ -276,6 +276,82 @@ def map_controls(settings: ProjectSettings, cue: Cue) -> dict:
             "energy": round((cue.intensity_start + cue.intensity_end) / 2.0, 3)}
 
 
+# --- hit classes, recipes (WP-16) ---------------------------------------------------------------------------------
+def default_hit_class(mode: str, kind: str, origin: str) -> str:
+    """Documented per-mode default class (docs/VID_PRECISION_DESIGN.md section 2.2 and 3).
+    precision   : user-added / manual markers and climax or ending -> mandatory; scene cuts and accents -> preferred.
+    scene_sync  : every drafted hit -> preferred (major transitions and climax / ending); minor cuts are not hits.
+    emotional   : climax and ending -> preferred; everything else -> optional (not targeted)."""
+    if mode == "precision":
+        return "mandatory" if origin == "user" or kind in ("climax", "ending") else "preferred"
+    if mode == "scene_sync":
+        return "preferred"
+    if mode == "emotional":
+        return "preferred" if kind in ("climax", "ending") else "optional"
+    raise _bad(f"mode must be one of {', '.join(MODES)}")
+
+
+def default_recipe(mode: str, kind: str, boundary: Optional[str]) -> Optional[str]:
+    """Transition recipe of a hit (design section 4.1). Emotional only uses cut_change, dissolve_swell, fade_out_in
+    and hold, so it never gets cut_hit."""
+    if kind == "ending":
+        return "fade_out_in"
+    if boundary == "fade":
+        return "fade_out_in"
+    if boundary == "dissolve":
+        return "dissolve_swell"
+    if kind == "climax":
+        return "cut_change"
+    if mode == "precision" and kind in ("cut", "accent", "impact"):
+        return "cut_hit"
+    return "cut_change"
+
+
+def _user_owned(h: HitPoint) -> bool:
+    return h.class_source == "user" or h.origin == "user" or h.hit_class == "mandatory"
+
+
+def fill_legacy_hit_classes(sheet: CueSheet, mode: str) -> CueSheet:
+    """Give the per-mode default class to hits whose stored payload predates WP-16 (no `hit_class` key). Only hits
+    whose field was absent are touched (pydantic `model_fields_set`), so an explicit class is never overwritten.
+    The stored revision is not changed: the caller gets the filled sheet, and the next edit persists it."""
+    for h in sheet.hit_points:
+        if "hit_class" not in h.model_fields_set:
+            h.hit_class = default_hit_class(mode, h.kind, h.origin)
+    return sheet
+
+
+def _carry_user_hits(hits: list[HitPoint], previous: CueSheet, cues: list[Cue]) -> tuple[list[HitPoint], dict]:
+    """Keep the user's work across a redraft. A previous hit the user owns (set or added its class, or a mandatory
+    hit) is matched to a new hit with the same target and kind and passes its class on; an unmatched one is kept as
+    it was, so drafting never silently removes it."""
+    out = list(hits)
+    used: set[int] = set()
+    kept = matched = 0
+    ids = {h.id for h in out}
+    for prev in previous.hit_points:
+        if not _user_owned(prev):
+            continue
+        idx = next((i for i, h in enumerate(out) if i not in used and h.target_us == prev.target_us
+                    and h.kind == prev.kind), None)
+        if idx is not None:
+            used.add(idx)
+            matched += 1
+            if prev.class_source == "user":
+                out[idx] = out[idx].model_copy(update={"hit_class": prev.hit_class, "class_source": "user"})
+            continue
+        cue = next((c for c in cues if c.start_us <= prev.target_us < c.end_us), cues[-1] if cues else None)
+        if cue is None:
+            continue
+        new_id = prev.id if prev.id not in ids else f"{prev.id}-kept"
+        while new_id in ids:
+            new_id += "-kept"
+        ids.add(new_id)
+        out.append(prev.model_copy(update={"id": new_id, "cue_id": cue.id}))
+        kept += 1
+    return out, {"matched": matched, "kept_unmatched": kept}
+
+
 # --- drafting ---------------------------------------------------------------------------------------------------
 def _nearest(points: Sequence[int], target: float) -> int:
     return min(points, key=lambda p: (abs(p - target), p))
@@ -338,13 +414,17 @@ def _hit_weight(conf: float, d_int: float) -> float:
 def draft_cuesheet(video_id: str, duration_us: int, fps: str, scenes: Sequence[dict], settings: ProjectSettings,
                    mode: str, *, curve: Sequence[float] = (), curve_hz: int = 10, prompt: str = "",
                    vlm: Optional[dict[str, dict]] = None, markers: Sequence[dict] = (),
-                   llm: Optional[Callable[[dict], Any]] = None) -> tuple[CueSheet, dict]:
+                   llm: Optional[Callable[[dict], Any]] = None,
+                   previous: Optional[CueSheet] = None) -> tuple[CueSheet, dict]:
     """Draft an editable cue sheet. Returns (sheet, report). Deterministic when `llm` is None.
 
     markers: manual hit markers [{"t_us", "kind"?, "weight"?}] (precision mode honours all of them; the other modes
     add them as accents with the user's weight). llm: optional callable(context)->list of {"idx", "title"?,
     "prompt_hint"?}; only titles and a short prompt hint are taken from it and the structure is never changed; any
-    failure or invalid output falls back to the deterministic draft (report["llm"] says which)."""
+    failure or invalid output falls back to the deterministic draft (report["llm"] says which).
+
+    previous: the sheet being replaced. User-owned hits of it (classes the user set, manual markers, mandatory hits)
+    are carried into the draft so a redraft never silently changes or removes them (report["carried_hits"])."""
     if mode not in MODES:
         raise _bad(f"mode must be one of {', '.join(MODES)}")
     scenes = sorted((dict(s) for s in scenes), key=lambda s: (int(s["start_us"]), s.get("idx", 0)))
@@ -447,7 +527,12 @@ def draft_cuesheet(video_id: str, duration_us: int, fps: str, scenes: Sequence[d
     for n, h in enumerate(sorted(hits_spec, key=lambda h: (h["t"], h["kind"])), 1):
         cue = next((c for c in cues if c.start_us <= h["t"] < c.end_us), cues[-1])
         hits.append(HitPoint(id=f"hit-{n:03d}", cue_id=cue.id, target_us=int(h["t"]), kind=h["kind"],
-                             weight=round(clamp01(h["weight"]), 3), tolerance_ms=int(h["tol"]), snap=h["snap"]))
+                             weight=round(clamp01(h["weight"]), 3), tolerance_ms=int(h["tol"]), snap=h["snap"],
+                             origin=h["origin"], hit_class=default_hit_class(mode, h["kind"], h["origin"]),
+                             recipe=default_recipe(mode, h["kind"], h.get("boundary")), class_source="default"))
+    carried = {"matched": 0, "kept_unmatched": 0}
+    if previous is not None:
+        hits, carried = _carry_user_hits(hits, previous, cues)
 
     llm_state = "off"
     if llm is not None:
@@ -461,6 +546,7 @@ def draft_cuesheet(video_id: str, duration_us: int, fps: str, scenes: Sequence[d
               "climax_us": climax_us, "llm": llm_state,
               "scene_sources": {"vlm": s_src.count("vlm"), "visual_fallback": s_src.count("visual_fallback")},
               "unmapped_scenes": [s["id"] for s in scenes if s["id"] not in mapped],
+              "carried_hits": carried,
               "warnings": detect_named_references(user_prompt, settings.genre, settings.mood,
                                                   " ".join(settings.reference_traits))}
     validate_cuesheet(sheet, mode, scenes=scenes)
@@ -472,8 +558,10 @@ def _hit_specs(mode, scenes, s_int, spans, dur, fms, settings, climax_us, climax
     strength = settings.sync_strength if mode != "emotional" else min(settings.sync_strength, 0.3)
     thr = (1.0 - strength) * 0.5
     if mode == "emotional":
-        out.append({"t": climax_us, "kind": "climax", "weight": 0.9, "tol": max(250.0, 6 * fms), "snap": "downbeat"})
-        out.append({"t": dur, "kind": "ending", "weight": 1.0, "tol": max(250.0, 6 * fms), "snap": "downbeat"})
+        out.append({"t": climax_us, "kind": "climax", "weight": 0.9, "tol": max(250.0, 6 * fms), "snap": "downbeat",
+                    "origin": "system", "boundary": None})
+        out.append({"t": dur, "kind": "ending", "weight": 1.0, "tol": max(250.0, 6 * fms), "snap": "downbeat",
+                    "origin": "system", "boundary": None})
     else:
         tol = fms if mode == "precision" else 2 * fms
         for j in range(1, len(scenes)):
@@ -484,18 +572,22 @@ def _hit_specs(mode, scenes, s_int, spans, dur, fms, settings, climax_us, climax
             w = _hit_weight(float(scenes[j].get("boundary_conf", 0.5)), s_int[j] - s_int[j - 1])
             if mode == "precision":
                 out.append({"t": t, "kind": "cut" if btype == "cut" else "accent", "weight": w, "tol": tol,
-                            "snap": "onset" if btype == "cut" else "beat"})
+                            "snap": "onset" if btype == "cut" else "beat", "origin": "scene", "boundary": btype})
             elif btype == "cut" and w >= thr:
-                out.append({"t": t, "kind": "cut", "weight": w, "tol": tol, "snap": "beat"})
+                out.append({"t": t, "kind": "cut", "weight": w, "tol": tol, "snap": "beat", "origin": "scene",
+                            "boundary": btype})
         if mode == "scene_sync":
             near = next((h for h in out if abs(h["t"] - climax_us) <= fms * 1000), None)
             if near is not None:
                 near.update(kind="climax", weight=max(near["weight"], 0.9), snap="downbeat")
             else:
-                out.append({"t": climax_us, "kind": "climax", "weight": 0.9, "tol": tol, "snap": "downbeat"})
-            out.append({"t": dur, "kind": "ending", "weight": 1.0, "tol": tol, "snap": "downbeat"})
+                out.append({"t": climax_us, "kind": "climax", "weight": 0.9, "tol": tol, "snap": "downbeat",
+                            "origin": "system", "boundary": None})
+            out.append({"t": dur, "kind": "ending", "weight": 1.0, "tol": tol, "snap": "downbeat",
+                        "origin": "system", "boundary": None})
         elif climax_user:
-            out.append({"t": climax_us, "kind": "climax", "weight": 0.9, "tol": tol, "snap": "downbeat"})
+            out.append({"t": climax_us, "kind": "climax", "weight": 0.9, "tol": tol, "snap": "downbeat",
+                        "origin": "user", "boundary": None})
     for m in markers:
         t = int(m.get("t_us", -1))
         if not 0 <= t <= dur:
@@ -504,7 +596,7 @@ def _hit_specs(mode, scenes, s_int, spans, dur, fms, settings, climax_us, climax
         if kind not in ("accent", "impact", "climax", "cut"):
             raise _bad("manual marker kind must be accent, impact, climax or cut")
         out.append({"t": t, "kind": kind, "weight": clamp01(m.get("weight", 0.7)),
-                    "tol": int(m.get("tolerance_ms", fms)), "snap": "onset"})
+                    "tol": int(m.get("tolerance_ms", fms)), "snap": "onset", "origin": "user", "boundary": None})
     return out
 
 
