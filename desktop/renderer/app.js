@@ -114,7 +114,18 @@
 
   // ---------- the parts to install ----------
   /** One option: a checkbox (or a fixed mark for what is always or already installed), what it gives, its size. */
+  /** The licence line under a part: its licence, a restriction where there is one, and that ticking it accepts it. */
+  function licenceLine(id) {
+    const l = ctx.features.licences && ctx.features.licences[id];
+    if (!l) return '';
+    const parts = [`${t('lic.label')}: ${l.licence}`];
+    if (l.restriction) parts.push(t('lic.' + l.restriction));
+    if (l.consent) parts.push(t('lic.consent'));
+    return `<p class="licline${l.restriction ? ' restricted' : ''}">${esc(parts.join(' · '))}</p>`;
+  }
+
   function pickRow({ id, checked, fixed, size, title, text, children = '' }) {
+    children = (fixed === 'installed' ? '' : licenceLine(id)) + children;
     const box = fixed
       ? `<span class="box fixed" aria-hidden="true">${ICON.ok}</span>`
       : `<input type="checkbox" class="box" id="pick-${id}" data-pick="${id}"${checked ? ' checked' : ''}>`;
@@ -125,6 +136,14 @@
       <span class="size">${esc(state)}</span>
       ${children}
     </li>`;
+  }
+
+  // Cinematic Score Studio's models are off by default and need an explicit consent: ticking the part only asks for it.
+  let vsAsk = false;
+  function videoScoreConsent() {
+    const f = ctx.features;
+    if (f.installed.videoScore || !(vsAsk || f.selection.videoScore)) return '';
+    return `<label class="consent"><input type="checkbox" data-consent="videoScore"${f.selection.videoScore ? ' checked' : ''}><span>${esc(f.videoScoreConsentText)}<br><b>${esc(t('vs.consent'))}</b></span></label>`;
   }
 
   function pickBlock() {
@@ -149,6 +168,7 @@
         ${f.coverOffered ? pickRow({ id: 'cover', checked: sel.cover, fixed: inst.cover && 'installed', size: f.sizes.cover, title: t('pick.cover'), text: t('pick.cover.text') }) : ''}
         ${pickRow({ id: 'aceBase', checked: sel.aceBase, fixed: inst.aceBase && 'installed', size: f.sizes.aceBase, title: t('pick.aceBase'), text: t('pick.aceBase.text') })}
         ${pickRow({ id: 'aceXl', checked: sel.aceXl, fixed: inst.aceXl && 'installed', size: f.sizes.aceXl, title: t('pick.aceXl'), text: t('pick.aceXl.text'), children: xlWarning() })}
+        ${f.videoScoreOffered ? pickRow({ id: 'videoScore', checked: sel.videoScore || vsAsk, fixed: inst.videoScore && 'installed', size: f.sizes.videoScore, title: t('pick.videoScore'), text: t('pick.videoScore.text'), children: videoScoreConsent() }) : ''}
       </ul>
       <p class="note">${esc(t('pick.later'))}</p>
     </section>`;
@@ -294,9 +314,14 @@
   async function onPick(ev) {
     const el = ev.target;
     // the token field changes too; only the boxes are picks
-    if (!(el instanceof HTMLInputElement) || !(el.dataset.pick || el.dataset.prec || el.dataset.sa3 || el.dataset.amlm)) return;
+    if (!(el instanceof HTMLInputElement) || !(el.dataset.pick || el.dataset.prec || el.dataset.sa3 || el.dataset.amlm || el.dataset.consent)) return;
     const sel = { ...ctx.features.selection, yue2Precisions: [...ctx.features.selection.yue2Precisions], sa3Models: [...ctx.features.selection.sa3Models], aceMusicLms: [...(ctx.features.selection.aceMusicLms || [])] };
-    if (el.dataset.pick) sel[el.dataset.pick] = el.checked;
+    if (el.dataset.pick === 'videoScore') {
+      // only asks for the consent line; nothing is selected until the consent box is ticked
+      vsAsk = el.checked;
+      if (!el.checked) { sel.videoScore = false; sel.videoScoreConsent = false; } else { sel.videoScore = false; sel.videoScoreConsent = false; }
+    } else if (el.dataset.pick) sel[el.dataset.pick] = el.checked;
+    if (el.dataset.consent === 'videoScore') { sel.videoScore = el.checked; sel.videoScoreConsent = el.checked; }
     // Stable Audio 3 ticked: its usual checkpoints with it, unless some are there already
     if (el.dataset.pick === 'stableAudio' && el.checked && sel.sa3Models.length === 0) sel.sa3Models = [...ctx.features.sa3Defaults];
     // ACE Music ticked: its INT4 language model with it
@@ -312,7 +337,7 @@
       if (sel.yue2Precisions.length === 0) { el.checked = true; return; }
     }
     if (el.dataset.sa3) sel.sa3Models = el.checked ? [...sel.sa3Models, el.dataset.sa3] : sel.sa3Models.filter((m) => m !== el.dataset.sa3);
-    const focusId = el.dataset.pick ? `[data-pick="${el.dataset.pick}"]` : el.dataset.prec ? `[data-prec="${el.dataset.prec}"]` : el.dataset.amlm ? `[data-amlm="${el.dataset.amlm}"]` : `[data-sa3="${el.dataset.sa3}"]`;
+    const focusId = el.dataset.consent ? `[data-consent="${el.dataset.consent}"]` : el.dataset.pick ? `[data-pick="${el.dataset.pick}"]` : el.dataset.prec ? `[data-prec="${el.dataset.prec}"]` : el.dataset.amlm ? `[data-amlm="${el.dataset.amlm}"]` : `[data-sa3="${el.dataset.sa3}"]`;
     await api.setFeatures(sel);
     ctx = await api.context();
     showCheckResult();
@@ -548,6 +573,8 @@
     locale = chooseLocale(ctx.languages);
     document.documentElement.lang = locale;
     document.documentElement.dir = RTL.has(locale) ? 'rtl' : 'ltr';
+    const aboutLink = document.getElementById('about-link');
+    if (aboutLink) { aboutLink.textContent = t('about.link'); aboutLink.addEventListener('click', () => api.openAbout()); }
     api.onEvent(onEvent);
     if (params.get('state') === 'crashed') return showCrashed(params.get('message') || '');
     runChecksAndShow();

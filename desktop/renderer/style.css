@@ -111,3 +111,10 @@ details pre { margin: 6px 0 0; padding: 14px 16px; background: var(--panel); bor
 .hfstatus { min-height: 1.4em; margin: 6px 0; color: var(--soft); }
 .hfstatus.ok { color: var(--ok); }
 .hfstatus.bad { color: var(--err); }
+
+/* licence line under each part of the picker, the consent box, and the About link in the header */
+.brand #about-link { margin-inline-start: auto; font-weight: 500; font-size: .875rem; }
+.pick .licline { grid-column: 2 / 4; margin: 2px 0 0; color: var(--mute); font-size: .8125rem; }
+.pick .licline.restricted { color: var(--warn); }
+.pick .consent { grid-column: 2 / 4; display: flex; gap: 10px; align-items: flex-start; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 8px; background: #1a1a22; font-size: .875rem; }
+.pick .consent input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--violet); flex: none; }

@@ -68,6 +68,9 @@ fs.cpSync(assistantSrc, path.join(out, 'prompt-assistant'), {
   },
 });
 
+// Hash lockfiles of every Python environment the installer creates (uv --require-hashes / --locked).
+fs.cpSync(path.join(root, 'desktop', 'locks'), path.join(out, 'locks'), { recursive: true });
+
 // Licence texts shipped with the installer (own MIT licence, third-party notices, FFmpeg LGPL notice).
 fs.mkdirSync(path.join(out, 'legal'), { recursive: true });
 for (const [from, to] of [[path.join(root, 'LICENSE'), 'LICENSE'], [path.join(root, 'THIRD_PARTY_NOTICES.md'), 'THIRD_PARTY_NOTICES.md'], [path.join(root, '..', 'docs', 'FFMPEG_LICENSING.md'), 'FFMPEG_LICENSING.md']]) {

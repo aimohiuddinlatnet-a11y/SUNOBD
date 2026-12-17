@@ -26,7 +26,7 @@ test('the video group is a separate, draft, optional entry that is off by defaul
 });
 
 test('the video group is not selected by default and nothing builds it on the default selection', () => {
-  assert.equal(Object.keys(DEFAULT_SELECTION).some((k) => /video/i.test(k)), false);
+  for (const [k, v] of Object.entries(DEFAULT_SELECTION)) if (/video/i.test(k)) assert.equal(v, false, `${k} is off by default`);
   const ids = buildComponents({ L: layout(tmp(), 'win32-x64', manifest), manifest, platform: 'win32-x64', resources: { acePatch: 'x', backend: 'x' }, selection: nothing }).map((c) => c.id);
   assert.equal(ids.some((id) => /video|vlm|qwen/i.test(id)), false, `ids: ${ids.join(',')}`);
 });

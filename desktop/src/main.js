@@ -23,6 +23,7 @@ const EXTERNAL = {
   'acemusic-license': `https://huggingface.co/${manifest.aceMusic.hf.repo}/blob/${manifest.aceMusic.hf.revision}/LICENSE`,
 };
 const SETUP_PAGE = path.join(__dirname, '..', 'renderer', 'index.html');
+const ABOUT_PAGE = path.join(__dirname, '..', 'renderer', 'about.html');
 
 // Tests point the app at throwaway folders.
 if (process.env.REMIQORA_USER_DATA) app.setPath('userData', process.env.REMIQORA_USER_DATA);
@@ -57,6 +58,9 @@ function buildContext(dataRoot) {
   };
 }
 
+/** The optional video-scoring models are offered on Windows x64 only (the platform the release is qualified on). */
+const videoScoreOffered = () => !!manifest.videoScore && PLATFORM === 'win32-x64';
+
 /** Keeps the picked parts (only ids and precisions we know) and rebuilds the context from them. */
 async function saveFeatures(picked) {
   const clean = {
@@ -71,6 +75,9 @@ async function saveFeatures(picked) {
     cover: !!picked.cover && coverOffered(manifest, PLATFORM),
     aceMusic: !!picked.aceMusic && aceMusicOffered(manifest, PLATFORM),
     aceMusicLms: ACE_MUSIC_LMS.filter((m) => Array.isArray(picked.aceMusicLms) && picked.aceMusicLms.includes(m)),
+    // the optional video-scoring models need the consent flag that the consent box sets: one without the other is off
+    videoScore: !!picked.videoScore && !!picked.videoScoreConsent && videoScoreOffered(),
+    videoScoreConsent: !!picked.videoScore && !!picked.videoScoreConsent && videoScoreOffered(),
   };
   savedFeatures = clean;
   await updateConfig(app.getPath('userData'), { features: clean });
@@ -82,7 +89,7 @@ async function saveFeatures(picked) {
  * was picked but not finished (an "add" left half way) does not hold the app back; its Install button resumes it.
  */
 function coreContext() {
-  const none = { yue2: false, yue2Precisions: [], demucs: false, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [] };
+  const none = { yue2: false, yue2Precisions: [], demucs: false, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [], videoScore: false, videoScoreConsent: false };
   return { ...ctx, selection: resolveSelection(none, ctx.installed) };
 }
 
@@ -145,6 +152,7 @@ function createWindow() {
     minHeight: 620,
     show: false,
     title: 'L23 Music Studio',
+    autoHideMenuBar: true, // the Help menu (About and licences, F1) shows with Alt
     backgroundColor: '#0f0f14',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
@@ -164,6 +172,35 @@ function createWindow() {
     }
   });
   if (!app.isPackaged && process.env.REMIQORA_DEVTOOLS) win.webContents.openDevTools({ mode: 'detach' });
+}
+
+let aboutWin = null;
+/** The About and licences window: our own static page, same sandboxed preload, closes independently of the main window. */
+function openAbout() {
+  if (aboutWin && !aboutWin.isDestroyed()) { aboutWin.focus(); return; }
+  aboutWin = new BrowserWindow({
+    width: 920, height: 780, minWidth: 360, minHeight: 480, parent: win || undefined, title: 'L23 Music Studio', backgroundColor: '#16161d', autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  aboutWin.setMenuBarVisibility(false);
+  aboutWin.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  aboutWin.webContents.on('will-navigate', (event) => event.preventDefault());
+  aboutWin.on('closed', () => { aboutWin = null; });
+  aboutWin.loadFile(ABOUT_PAGE);
+}
+
+/** What the About window shows: versions, the licence files shipped in resources/legal (size-capped), licences from the manifest. */
+async function aboutData() {
+  const dir = resourcePaths(app.isPackaged).legal;
+  const read = async (name) => { try { return (await fs.promises.readFile(path.join(dir, name), 'utf8')).slice(0, 400000); } catch { return ''; } };
+  return {
+    version: app.getVersion(),
+    platform: PLATFORM,
+    electron: process.versions.electron,
+    ffmpegVersion: manifest.ffmpeg.version,
+    legal: { LICENSE: await read('LICENSE'), THIRD_PARTY_NOTICES: await read('THIRD_PARTY_NOTICES.md'), FFMPEG_LICENSING: await read('FFMPEG_LICENSING.md') },
+    licences: Object.fromEntries(Object.entries(manifest.licences || {}).filter(([k]) => !k.startsWith('_'))),
+  };
 }
 
 function showSetup(query = {}) {
@@ -249,6 +286,10 @@ function registerIpc() {
         aceMusicDefaultLms: ACE_MUSIC_DEFAULT_LMS,
         aceMusicVramMiB: manifest.aceMusic.recommendedVramMiB,
         aceMusicVramGB: manifest.aceMusic.vramGB,
+        // Cinematic Score Studio's optional models: offered, the consent text to show, and each part's licence line
+        videoScoreOffered: videoScoreOffered(),
+        videoScoreConsentText: manifest.videoScore ? manifest.videoScore.consent.text : '',
+        licences: Object.fromEntries(Object.entries(manifest.licences || {}).filter(([k]) => !k.startsWith('_'))),
         // nothing picked yet: the screen may still adjust the defaults to the card (q4_0 on a small one)
         untouched: savedFeatures === null,
         // no state.json either: a first run, not an install from before the choice (those never get covers by default)
@@ -341,6 +382,8 @@ function registerIpc() {
   ipcMain.handle('setup:pause', () => { if (setupAbort) setupAbort.abort(new Error('paused')); });
   ipcMain.handle('setup:launch', () => launch());
   ipcMain.handle('setup:open-external', (_e, key) => { if (EXTERNAL[key]) shell.openExternal(EXTERNAL[key]); });
+  ipcMain.handle('about:open', () => openAbout());
+  ipcMain.handle('about:data', () => aboutData());
   ipcMain.handle('setup:open-logs', () => shell.openPath(ctx.L.logs));
   ipcMain.handle('setup:show-data', () => shell.openPath(ctx.L.root));
 }
@@ -359,9 +402,10 @@ async function boot() {
     ctx = buildContext(ctx.L.root);
   }
   registerIpc();
-  Menu.setApplicationMenu(process.platform === 'darwin'
-    ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }])
-    : null);
+  const helpMenu = { label: 'Help', submenu: [{ label: 'About L23 Music Studio and licences', accelerator: 'F1', click: () => openAbout() }] };
+  Menu.setApplicationMenu(Menu.buildFromTemplate(process.platform === 'darwin'
+    ? [{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }, helpMenu]
+    : [helpMenu]));
   createWindow();
   // A saved data root means the user already went through the first run; go straight in when nothing is missing.
   if (config.dataRoot && (await isSetupComplete(coreContext(), { ignoreSkipped: true }))) await launch();

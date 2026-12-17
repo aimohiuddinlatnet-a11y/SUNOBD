@@ -28,6 +28,8 @@ function resourcePaths(isPackaged) {
       aceMusicPatch: path.join(base, 'patches', 'ace-music.patch'),
       sa3Server: path.join(base, 'sa3-server'),
       promptAssistant: path.join(base, 'prompt-assistant'),
+      locks: path.join(base, 'locks'),
+      legal: path.join(base, 'legal'),
     };
   }
   const root = repoRoot();
@@ -38,6 +40,8 @@ function resourcePaths(isPackaged) {
     aceMusicPatch: path.join(root, 'external', 'patches', 'ace-music.patch'),
     sa3Server: path.join(root, 'external', 'sa3-server'),
     promptAssistant: path.join(root, 'external', 'prompt-assistant'),
+    locks: path.join(root, 'desktop', 'locks'),
+    legal: path.join(root, 'desktop', 'resources', 'legal'),
   };
 }
 
@@ -130,6 +134,9 @@ function layout(root, platform = PLATFORM, manifest = null) {
     // ACE Music V1 Flash: bin/ (the acemusic service), src/ (its source and .venv), models/, and the service's own
     // library/ and config/ (backend/app/config.py, ACE_MUSIC_DIR)
     aceMusic: path.join(root, 'engines', 'ACEMusic'),
+    // Cinematic Score Studio (optional): its Python environment and the Qwen3-VL model folder (read by the video_score backend)
+    videoScoreEnv: path.join(root, 'engines', 'video_score_env'),
+    videoScoreVlm: path.join(root, 'models', 'video-score', 'Qwen3-VL-4B-Instruct'),
     backendVenv,
     backendPython: path.join(backendVenv, IS_WINDOWS ? 'Scripts' : 'bin', IS_WINDOWS ? 'python.exe' : 'python'),
     data: path.join(root, 'data'),

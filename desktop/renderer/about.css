@@ -1,0 +1,18 @@
+/* About and licences screen. Bangla needs a font with the Bengali script: Windows ships Nirmala UI, macOS Kohinoor Bangla. */
+.about :lang(bn), .about [lang="bn"] { font-family: 'Nirmala UI', 'Kohinoor Bangla', 'Noto Sans Bengali', 'Inter', system-ui, sans-serif; line-height: 1.75; }
+.about .brand { flex-wrap: wrap; }
+.about .langs { margin-inline-start: auto; display: flex; gap: 4px; }
+.about .langs .btn[aria-pressed="true"] { background: var(--violet); color: var(--night); border-color: var(--violet); }
+.about h1 { margin: 0 0 4px; font-size: 1.6rem; }
+.about h2 { margin: 28px 0 8px; font-size: 1.1rem; }
+.about .lead { color: var(--soft); margin: 0 0 12px; }
+.about table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.about th, .about td { text-align: start; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--hairline); }
+.about th { color: var(--mute); font-weight: 600; }
+.about td.warn { color: var(--warn); }
+.about details { margin: 10px 0; border: 1px solid var(--hairline); border-radius: 8px; padding: 6px 12px; }
+.about summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.about pre { max-height: 360px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: 400 .8rem/1.5 Consolas, 'Cascadia Mono', monospace; color: var(--soft); background: #101016; padding: 12px; border-radius: 6px; }
+.about .notice { border-inline-start: 3px solid var(--violet); padding: 6px 12px; margin: 10px 0; background: #1a1a22; border-radius: 4px; }
+.about .meta { color: var(--mute); font-size: .85rem; }
+@media (max-width: 640px) { .about table, .about thead, .about tbody, .about tr, .about td, .about th { display: block; } .about thead { display: none; } .about tr { border-bottom: 1px solid var(--hairline); padding: 6px 0; } .about td { border: 0; padding: 2px 4px; } .about td::before { content: attr(data-h) ": "; color: var(--mute); } }

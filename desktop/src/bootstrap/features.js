@@ -9,6 +9,8 @@
 //   assistant - the prompt assistant's environment; its model comes from the app's Models page;
 //   cover   - album covers: stable-diffusion.cpp's sd-server and the Z-Image Turbo weights (about 10 GB), in the
 //             layout the backend reads (backend/app/engine_parts.py), so its Models page shows them installed;
+//   videoScore - Cinematic Score Studio's optional models (Python environment and Qwen3-VL-4B-Instruct). Never on by
+//             default; ticking it needs the explicit consent flag (videoScoreConsent) or it stays off;
 //   aceMusic - ACE Music V1 Flash: its service binary, its source and Python environment (with vLLM on Windows) and its
 //             weights, with the language models picked (aceMusicLms: int4, bf16, fp8). Offered on Windows and on Apple
 //             silicon, where MLX runs it: there the language model is fixed (manifest "aceMusic.mlx") and not picked.
@@ -23,7 +25,7 @@ const PRECISIONS = ['q8_0', 'q4_0', 'bf16'];
 // what installs from before the picker had: bf16 is only ever added by choice (it is the largest file)
 const LEGACY_PRECISIONS = ['q8_0', 'q4_0'];
 const SA3_MODELS = ['medium', 'small-music', 'small-sfx'];
-const FEATURE_IDS = ['yue2', 'demucs', 'aceBase', 'aceXl', 'stableAudio', 'assistant', 'cover', 'aceMusic'];
+const FEATURE_IDS = ['yue2', 'demucs', 'aceBase', 'aceXl', 'stableAudio', 'assistant', 'cover', 'aceMusic', 'videoScore'];
 // ACE Music's language models, in the order the screen lists them: INT4 for vLLM (the default), BF16 for the
 // Transformers runtime (no vLLM), FP8 for vLLM.
 const ACE_MUSIC_LMS = ['int4', 'bf16', 'fp8'];
@@ -32,13 +34,13 @@ const ACE_MUSIC_DEFAULT_LMS = ['int4'];
 const ACE_MUSIC_VLLM_LMS = ['int4', 'fp8'];
 
 /** Which components each feature brings. */
-const FEATURE_COMPONENTS = { yue2: ['engine', 'weights'], demucs: ['demucs'], aceBase: ['ace-base-model'], aceXl: ['ace-xl-model'], stableAudio: ['stable-audio', 'sa3-models'], assistant: ['prompt-assistant'], cover: ['cover-server', 'cover-models'], aceMusic: ['ace-music-bin', 'ace-music-env', 'ace-music-models'] };
+const FEATURE_COMPONENTS = { yue2: ['engine', 'weights'], demucs: ['demucs'], aceBase: ['ace-base-model'], aceXl: ['ace-xl-model'], stableAudio: ['stable-audio', 'sa3-models'], assistant: ['prompt-assistant'], cover: ['cover-server', 'cover-models'], aceMusic: ['ace-music-bin', 'ace-music-env', 'ace-music-models'], videoScore: ['video-score-env', 'video-score-vlm'] };
 
 /**
  * First-run defaults: everything but the arranger's base models and Stable Audio 3, YuE2 in q8_0 only. Covers start
  * off here; the first-run screen ticks them on a card with enough memory (8 GB) and on Apple Silicon.
  */
-const DEFAULT_SELECTION = Object.freeze({ yue2: false, yue2Precisions: ['q8_0'], demucs: true, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [] });
+const DEFAULT_SELECTION = Object.freeze({ yue2: false, yue2Precisions: ['q8_0'], demucs: true, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [], videoScore: false, videoScoreConsent: false });
 
 /** Covers need a pinned sd.cpp build for the platform. */
 const coverOffered = (manifest, platform) => !!(manifest.cover && manifest.cover.assets[platform]);
@@ -172,7 +174,16 @@ function detectInstalled(L, manifest = MANIFEST, platform = PLATFORM) {
     cover: fs.existsSync(sdServerPath(L)) && manifest.cover.models.every((m) => coverModelInstalled(L, m)),
     aceMusic: aceMusicInstalled(L, manifest, platform),
     aceMusicLms: aceMusicLmsInstalled(L, manifest, platform),
+    videoScore: videoScoreInstalled(L, manifest),
   };
+}
+
+/** The Cinematic Score Studio environment and the pinned Qwen3-VL shards are there (sizes as pinned). */
+function videoScoreInstalled(L, manifest = MANIFEST) {
+  const vs = manifest.videoScore;
+  if (!vs || !L.videoScoreEnv) return false;
+  if (!fs.existsSync(path.join(L.videoScoreEnv, IS_WINDOWS ? 'Scripts' : 'bin', IS_WINDOWS ? 'python.exe' : 'python'))) return false;
+  return vs.vlm.files.filter((f) => f.sha256).every((f) => { try { return fs.statSync(path.join(L.videoScoreVlm, f.name)).size === f.bytes; } catch { return false; } });
 }
 
 /**
@@ -202,6 +213,9 @@ function resolveSelection(saved, installed, { legacyInstall = false } = {}) {
     // a saved pick from before ACE Music existed has no such key: not picked, unless on disk
     aceMusic: !!base.aceMusic || !!installed.aceMusic,
     aceMusicLms: ACE_MUSIC_LMS.filter((m) => lms.has(m)),
+    // never on without the consent that came with it (a saved pick from before this part existed has neither key)
+    videoScore: (!!base.videoScore && !!base.videoScoreConsent) || !!installed.videoScore,
+    videoScoreConsent: (!!base.videoScore && !!base.videoScoreConsent) || !!installed.videoScore,
   };
   // YuE2 without a precision cannot run: fall back to q8_0.
   if (sel.yue2 && sel.yue2Precisions.length === 0) sel.yue2Precisions = ['q8_0'];
@@ -234,6 +248,7 @@ function featureSizes(manifest, platform, selection) {
     cover: coverBytes(manifest, platform),
     aceMusic: aceMusicBytes(manifest, platform, selection.aceMusicLms && selection.aceMusicLms.length ? selection.aceMusicLms : ACE_MUSIC_DEFAULT_LMS),
     aceMusicLms: Object.fromEntries(ACE_MUSIC_LMS.map((m) => [m, manifest.aceMusic ? manifest.aceMusic.lms[m].bytes : 0])),
+    videoScore: manifest.videoScore ? manifest.videoScore.python.approxBytes + manifest.videoScore.vlm.bytes : 0,
   };
 }
 
@@ -270,5 +285,5 @@ module.exports = {
   sa3Offered, sa3Defaults, sa3ModelInstalled, sa3Bytes, coverOffered, coverBytes, coverModelInstalled, sdServerPath,
   aceMusicOffered, aceMusicMlx, aceMusicEnvBytes, aceMusicBytes, aceMusicLmBytes, aceMusicBin, aceMusicPython, aceMusicModels, aceMusicHasVllm, aceMusicNoVllmMarker,
   aceMusicFolderComplete, aceMusicLmsInstalled, aceMusicInstalled, settledAceMusicLms,
-  detectInstalled, resolveSelection, weightPackages, featureSizes, excludedComponents,
+  videoScoreInstalled, detectInstalled, resolveSelection, weightPackages, featureSizes, excludedComponents,
 };

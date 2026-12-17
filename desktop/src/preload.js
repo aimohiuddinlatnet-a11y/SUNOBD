@@ -18,6 +18,9 @@ contextBridge.exposeInMainWorld('remiqora', {
   checkHfToken: (token, models) => ipcRenderer.invoke('setup:hf-check', token, models),
   // or sign in to Hugging Face in the browser, which hands the app a token
   signInHf: (models) => ipcRenderer.invoke('setup:hf-signin', models),
+  // the About and licences window (data comes from the main process; nothing is written)
+  openAbout: () => ipcRenderer.invoke('about:open'),
+  aboutData: () => ipcRenderer.invoke('about:data'),
   // For the app itself (the same window shows it): what is installed, and adding a part left out at install.
   installed: () => ipcRenderer.invoke('app:features'),
   addFeatures: (ids) => ipcRenderer.invoke('app:add-features', ids),

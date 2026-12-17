@@ -7,6 +7,8 @@ const { downloadFile, withRetries } = require('./download');
 const { extract, extractAtomic } = require('./extract');
 const { applyGitPatch } = require('./patch');
 const { runCommand, cleanEnv } = require('../proc');
+const { pinnedFiles, assertVerified, sizesMatch } = require('./verify');
+const { runProbe, saveProbe, loadProbe, GpuBlockedError } = require('./probe');
 const { IS_WINDOWS } = require('../paths');
 const {
   LEGACY_PRECISIONS, ACE_MUSIC_LMS, ACE_MUSIC_DEFAULT_LMS, ACE_MUSIC_VLLM_LMS, weightPackages, excludedComponents, sa3ModelInstalled, sa3Bytes, coverModelInstalled, sdServerPath,
@@ -17,6 +19,8 @@ const APP_VERSION = require('../../package.json').version;
 const exists = (p) => fsp.access(p).then(() => true, () => false);
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 const sha1 = (text) => crypto.createHash('sha1').update(text).digest('hex').slice(0, 12);
+/** Short hash of a file's bytes, or `fallback` when it is not there (lockfiles go into component versions). */
+const fileHash = (file, fallback = '') => { try { return crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex').slice(0, 12); } catch { return fallback; } };
 
 /**
  * A line of a tool's output as the note under the progress bar, without advice that is not for the user:
@@ -120,6 +124,9 @@ function fetchTo(ctx, file, base, total, report) {
   });
 }
 
+/** The hash lock that goes with demucsProject(platform) (locks/demucs-cuda or demucs-mac). */
+const demucsLockFile = (locksDir, platform) => path.join(locksDir || '', platform.startsWith('darwin') ? 'demucs-mac' : 'demucs-cuda', 'uv.lock');
+
 /** Demucs is a throwaway uv project. torch has to come from the CUDA wheel index, or it silently falls back to CPU. */
 function demucsProject(platform) {
   const head = `[project]
@@ -193,14 +200,29 @@ async function placeEngineFiles(extracted, L) {
  * `selection` (bootstrap/features.js) leaves out the optional parts the user did not pick; without one, all of them.
  */
 function buildComponents({ L, manifest, platform, resources, selection }) {
-  const sel = selection || { yue2: true, yue2Precisions: [...LEGACY_PRECISIONS], demucs: true, aceBase: true, aceXl: false, stableAudio: true, assistant: true, cover: false, aceMusic: false };
+  const sel = selection || { yue2: true, yue2Precisions: [...LEGACY_PRECISIONS], demucs: true, aceBase: true, aceXl: false, stableAudio: true, assistant: true, cover: false, aceMusic: false, videoScore: false };
   const engine = manifest.engine.assets[platform];
   const uvAsset = manifest.uv.assets[platform];
   const ffAsset = manifest.ffmpeg.assets[platform];
   const logFile = path.join(L.logs, 'setup.log');
   const retrying = (ctx, report, run) =>
     withRetries(run, { signal: ctx.signal, onRetry: (n, of) => report({ note: `connection lost, trying again (${n}/${of})` }) });
+  const locksDir = resources.locks || '';
+  const backendLock = path.join(locksDir, 'backend-requirements.lock.txt');
   const patchHash = () => fsp.readFile(resources.acePatch, 'utf8').then(sha1).catch(() => 'nopatch');
+  const pins = (manifest.hfPins && manifest.hfPins.repos) || {};
+  /**
+   * The hash gate for downloaded model files: every pinned file (hfPins, sha256 from the Hugging Face metadata) under
+   * `root` is hashed and compared; a file that differs is moved aside and the component fails (verify.js).
+   */
+  const verifyPinned = async (pinId, root, report, { wanted, toLocal, only } = {}) => {
+    const pin = pins[pinId];
+    if (!pin) throw new Error(`No integrity pin for ${pinId}: refusing to accept its files.`);
+    let entries = pinnedFiles(pin, wanted);
+    if (only) entries = entries.filter(([name]) => only(name));
+    report({ note: `verifying ${entries.length} files against the pinned sha256` });
+    await assertVerified(root, entries, { toLocal, onProgress: (name) => report({ note: `verifying ${name}` }) });
+  };
 
   const uv = {
     id: 'uv',
@@ -276,14 +298,16 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
     id: 'backend-env',
     weight: 60e6,
     // Re-run when a new app version changes the backend's requirements.
-    version: `py3.12-${sha1(fs.existsSync(path.join(resources.backend, 'requirements.txt')) ? fs.readFileSync(path.join(resources.backend, 'requirements.txt'), 'utf8') : '')}`,
+    version: `py3.12-${sha1(fs.existsSync(path.join(resources.backend, 'requirements.txt')) ? fs.readFileSync(path.join(resources.backend, 'requirements.txt'), 'utf8') : '')}${fileHash(backendLock) ? `-${fileHash(backendLock)}` : ''}`,
     verify: () => exists(L.backendPython),
     async install(ctx, report) {
       const env = uvEnv(L);
       const note = noteOf(report);
       // Both download (Python itself, then the packages) and both pick up where a failed try stopped.
       await retrying(ctx, report, () => runCommand(L.uvBin, ['venv', '--python', '3.12', '--allow-existing', L.backendVenv], { env, onLine: note, signal: ctx.signal, logFile }));
-      await retrying(ctx, report, () => runCommand(L.uvBin, ['pip', 'install', '--python', L.backendPython, '-r', path.join(resources.backend, 'requirements.txt')], { env, onLine: note, signal: ctx.signal, logFile }));
+      // From the hash lock, and nothing is installed whose sha256 the lock does not list (uv refuses it).
+      if (!fs.existsSync(backendLock)) throw new Error('The backend hash lock (locks/backend-requirements.lock.txt) is missing from this build of the app.');
+      await retrying(ctx, report, () => runCommand(L.uvBin, ['pip', 'install', '--require-hashes', '--python', L.backendPython, '-r', backendLock], { env, onLine: note, signal: ctx.signal, logFile }));
     },
   };
 
@@ -300,7 +324,8 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
       const patched = (await exists(marker)) && (await fsp.readFile(marker, 'utf8')).trim() === wanted;
       if (!patched) {
         // The source archive is a sliver of this component's weight; `uv sync` below is the bulk.
-        const archive = await fetchTo(ctx, { url: manifest.aceStep.url }, 0, manifest.aceStep.approxBytes, report);
+        // the archive's sha256 is pinned: a different archive is refused before it is unpacked or run
+        const archive = await fetchTo(ctx, { url: manifest.aceStep.url, sha256: manifest.aceStep.sha256 }, 0, manifest.aceStep.approxBytes, report);
         const tmp = `${L.aceStep}.tmp`;
         // A re-patch that was cut short (closed app, a locked file) left the environment and the models
         // in the temporary folder: they go back before that folder is cleared.
@@ -320,7 +345,8 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
         await fsp.rm(archive, { force: true });
       }
       await withCacheGrowth(L.uvCache, manifest.aceStep.approxBytes, report, () =>
-        retrying(ctx, report, () => runCommand(L.uvBin, ['sync'], { cwd: L.aceStep, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
+        // --frozen: the environment is exactly upstream's uv.lock at the pinned commit (it carries sha256 for every file)
+        retrying(ctx, report, () => runCommand(L.uvBin, ['sync', '--frozen'], { cwd: L.aceStep, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
     },
   };
 
@@ -341,6 +367,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
       const checkpoints = path.join(L.aceStep, 'checkpoints');
       await withCacheGrowth(checkpoints, manifest.aceModels.approxBytes, report, () =>
         retrying(ctx, report, () => runCommand(L.uvBin, ['run', '--with', 'hf_xet', 'acestep-download', '--force'], { cwd: L.aceStep, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
+      await verifyPinned('ace-main', checkpoints, report);
     },
   };
 
@@ -356,6 +383,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
       const checkpoints = path.join(L.aceStep, 'checkpoints');
       await withCacheGrowth(checkpoints, manifest.aceBaseModel.approxBytes, report, () =>
         retrying(ctx, report, () => runCommand(L.uvBin, ['run', '--with', 'hf_xet', 'acestep-download', '--force', '--model', manifest.aceBaseModel.folder], { cwd: L.aceStep, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
+      await verifyPinned('ace-base', path.join(checkpoints, manifest.aceBaseModel.folder), report);
     },
   };
 
@@ -370,19 +398,24 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
       const checkpoints = path.join(L.aceStep, 'checkpoints');
       await withCacheGrowth(checkpoints, manifest.aceXlModel.approxBytes, report, () =>
         retrying(ctx, report, () => runCommand(L.uvBin, ['run', '--with', 'hf_xet', 'acestep-download', '--force', '--model', manifest.aceXlModel.folder], { cwd: L.aceStep, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
+      await verifyPinned('ace-xl-base', path.join(checkpoints, manifest.aceXlModel.folder), report);
     },
   };
 
   const demucs = {
     id: 'demucs',
     weight: manifest.demucs.approxBytes,
-    version: `demucs-${sha1(demucsProject(platform))}`,
+    version: `demucs-${sha1(demucsProject(platform))}${fileHash(demucsLockFile(locksDir, platform)) ? `-${fileHash(demucsLockFile(locksDir, platform))}` : ''}`,
     verify: () => exists(path.join(L.demucs, '.venv')),
     async install(ctx, report) {
       await fsp.mkdir(L.demucs, { recursive: true });
       await fsp.writeFile(path.join(L.demucs, 'pyproject.toml'), demucsProject(platform));
+      // the hash lock for exactly this project; --locked stops if the project and the lock disagree
+      const lock = demucsLockFile(locksDir, platform);
+      if (!fs.existsSync(lock)) throw new Error('The Demucs hash lock is missing from this build of the app.');
+      await fsp.copyFile(lock, path.join(L.demucs, 'uv.lock'));
       await withCacheGrowth(L.uvCache, manifest.demucs.approxBytes, report, () =>
-        retrying(ctx, report, () => runCommand(L.uvBin, ['sync'], { cwd: L.demucs, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
+        retrying(ctx, report, () => runCommand(L.uvBin, ['sync', '--locked'], { cwd: L.demucs, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
       // Fetch the separation model now (about 80 MB), so the first "split into stems" does not stall on a download.
       const fetchModel = `from demucs.pretrained import get_model; get_model('${manifest.demucs.model}')`;
       await retrying(ctx, report, () => runCommand(L.uvBin, ['run', 'python', '-c', fetchModel], { cwd: L.demucs, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile }));
@@ -394,10 +427,10 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
    * engines/, then `uv sync`. The version is a hash of the sources, so an app update with changed sources copies them
    * again (and `uv sync` only fetches what changed). Their models are downloaded from the app, not here.
    */
-  const bundledUvProject = ({ id, weight, src, dest, pkg, label }) => ({
+  const bundledUvProject = ({ id, weight, src, dest, pkg, label, lock }) => ({
     id,
     weight,
-    version: `${id}-${treeHash(src, 'nosrc')}`,
+    version: `${id}-${treeHash(src, 'nosrc')}${fileHash(lock) ? `-${fileHash(lock)}` : ''}`,
     verify: () => exists(path.join(dest, '.venv')),
     async install(ctx, report) {
       if (!src || !(await exists(path.join(src, 'pyproject.toml')))) {
@@ -407,12 +440,15 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
       // the old sources go; the venv and the generated files stay
       await fsp.rm(path.join(dest, pkg), { recursive: true, force: true });
       await fsp.cp(src, dest, { recursive: true, force: true });
+      // the hash lock shipped with the app; --locked stops if the sources' pyproject and the lock disagree
+      if (!fs.existsSync(lock)) throw new Error(`The ${label} hash lock is missing from this build of the app.`);
+      await fsp.copyFile(lock, path.join(dest, 'uv.lock'));
       await withCacheGrowth(L.uvCache, weight, report, () =>
-        retrying(ctx, report, () => runCommand(L.uvBin, ['sync'], { cwd: dest, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
+        retrying(ctx, report, () => runCommand(L.uvBin, ['sync', '--locked'], { cwd: dest, env: uvEnv(L), onLine: noteOf(report), signal: ctx.signal, logFile })));
     },
   });
   // Stable Audio 3: its server here, the checkpoints in the next step.
-  const stableAudio = bundledUvProject({ id: 'stable-audio', weight: manifest.stableAudio.approxBytes, src: resources.sa3Server, dest: L.stableAudio, pkg: 'sa3_server', label: 'Stable Audio 3 server' });
+  const stableAudio = bundledUvProject({ id: 'stable-audio', weight: manifest.stableAudio.approxBytes, src: resources.sa3Server, dest: L.stableAudio, pkg: 'sa3_server', label: 'Stable Audio 3 server', lock: path.join(locksDir, 'sa3-server', 'uv.lock') });
 
   // The Stable Audio 3 checkpoints picked on the first-run screen, which checked the token and saved it where
   // huggingface_hub looks (HF_HOME/token). sa3-server's own downloader fetches them, as the app's Models page does;
@@ -446,6 +482,19 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
       throw e;
     }
   };
+  const verifySa3 = async (model, report) => {
+    const repoDir = path.join(L.hfHome, 'hub', `models--${manifest.stableAudio.models[model].repo.replace('/', '--')}`, 'snapshots');
+    const snapshots = await fsp.readdir(repoDir).catch(() => []);
+    const pinId = `sa3-${model}`;
+    let checked = 0;
+    for (const snap of snapshots) {
+      const root = path.join(repoDir, snap);
+      // only files the snapshot holds (the downloader fetches what the engine loads); the required ones must be among them
+      await verifyPinned(pinId, root, report, { only: (name) => fs.existsSync(path.join(root, name)) });
+      checked += 1;
+    }
+    if (!checked) throw new Error(`${manifest.stableAudio.models[model].repo}: no downloaded snapshot to verify`);
+  };
   const sa3Models = {
     id: 'sa3-models',
     weight: sa3Bytes(manifest, sa3Picked),
@@ -465,13 +514,15 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
             onRetry: (n, of) => report({ note: `connection lost, trying again (${n}/${of})` }),
           });
         }
+        // the checkpoint's files in the Hugging Face cache snapshot are hashed against the pins (gated repos included)
+        await verifySa3(model, report);
         base += bytes;
         report({ done: base, total });
       }
     },
   };
   // The prompt assistant: its language model comes from the Models page too.
-  const promptAssistant = bundledUvProject({ id: 'prompt-assistant', weight: manifest.promptAssistant.approxBytes, src: resources.promptAssistant, dest: L.promptAssistant, pkg: 'prompt_assistant', label: 'prompt assistant' });
+  const promptAssistant = bundledUvProject({ id: 'prompt-assistant', weight: manifest.promptAssistant.approxBytes, src: resources.promptAssistant, dest: L.promptAssistant, pkg: 'prompt_assistant', label: 'prompt assistant', lock: path.join(locksDir, 'prompt-assistant', 'uv.lock') });
 
   // Album covers: stable-diffusion.cpp's prebuilt sd-server (its release zips, flat, unpacked into one bin/ folder;
   // on Windows the CUDA runtime zip too), then the Z-Image Turbo weights into models/. The same files and layout as
@@ -682,6 +733,8 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
           { cwd: aceMusicModels(L), env: { ...uvEnv(L), HF_HUB_DISABLE_TELEMETRY: '1' }, onLine: noteOf(report), signal: ctx.signal, logFile })));
       const missing = amFolders().filter((f) => !aceMusicFolderComplete(L, f));
       if (missing.length) throw new Error(`ACE Music: ${missing.join(', ')} did not download completely`);
+      // hash gate: the files of the folders just fetched, against the sha256 pinned for the same revision
+      await verifyPinned('ace-music-flash', aceMusicModels(L), report, { only: (n) => folders.some((f) => n.startsWith(`${f}/`)) });
     },
   };
 
@@ -710,12 +763,90 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
       } finally {
         clearInterval(timer);
       }
+      // the hash gate: the YuE2 / SheetSage2 / MuScriptor files the downloader left, against the pinned sha256
+      const modelsRoot = path.join(L.yue2, 'models');
+      const yue2Files = new Set([...sel.yue2Precisions.map((p) => `yue2-3b-${p}.gguf`), 'yue2-vae-f16.gguf']);
+      await verifyPinned('yue2-gguf', path.join(modelsRoot, 'Yue2-3B-GGUF'), report, { only: (n) => yue2Files.has(n) });
+      await verifyPinned('sheetsage2-gguf', path.join(modelsRoot, 'SheetSage2-GGUF'), report, { only: (n) => n === 'sheetsage2-orig.gguf' });
+      await verifyPinned('muscriptor-gguf', path.join(modelsRoot, 'MuScriptor-Small-GGUF'), report, { toLocal: (n) => n.replace(/^MuScriptor-Small-GGUF\//, '') });
+    },
+  };
+
+  // First-run GPU probe: a tiny torch CUDA kernel in the ACE-Step environment that was just made. It runs BEFORE the
+  // big model downloads, so a PyTorch without code for the card (an RTX 5090 is sm_120) stops the setup with a
+  // plain message instead of after 10 GB; there is no fallback to the CPU or to PTX JIT (probe.js).
+  const acePython = path.join(L.aceStep, '.venv', IS_WINDOWS ? 'Scripts' : 'bin', IS_WINDOWS ? 'python.exe' : 'python');
+  const cudaProbe = {
+    id: 'cuda-probe',
+    weight: 1e6,
+    version: `probe-1-${manifest.aceStep.commit.slice(0, 7)}`,
+    // done only when the last probe passed: a blocked result runs again at the next start, after the user fixed the driver
+    verify: async () => { const r = await loadProbe(L); return !!r && r.status === 'ok'; },
+    async install(ctx, report) {
+      report({ note: 'running a test CUDA kernel in the ACE-Step environment' });
+      const result = await (ctx.probeImpl || runProbe)(acePython);
+      await saveProbe(L, result);
+      report({ note: result.message });
+      if (result.status !== 'ok') throw new GpuBlockedError(result);
+    },
+  };
+
+  // Cinematic Score Studio (optional, off by default, consent-gated; manifest "videoScore"): its Python environment
+  // from two hash locks (--require-hashes), and the Qwen3-VL-4B-Instruct files at the pinned Hugging Face revision,
+  // each safetensors shard checked against its recorded sha256 (the other small files by size).
+  const vs = manifest.videoScore;
+  const vsPython = path.join(L.videoScoreEnv, IS_WINDOWS ? 'Scripts' : 'bin', IS_WINDOWS ? 'python.exe' : 'python');
+  const vsLockMain = path.join(locksDir, 'video-score-requirements.lock.txt');
+  const vsLockNoDeps = path.join(locksDir, 'video-score-nodeps.lock.txt');
+  const videoScoreEnv = {
+    id: 'video-score-env',
+    weight: vs ? vs.python.approxBytes : 0,
+    version: `vs-env-${fileHash(vsLockMain)}-${fileHash(vsLockNoDeps)}`,
+    verify: () => exists(vsPython),
+    async install(ctx, report) {
+      if (!fs.existsSync(vsLockMain) || !fs.existsSync(vsLockNoDeps)) throw new Error('The Cinematic Score Studio hash locks are missing from this build of the app.');
+      const env = uvEnv(L);
+      const note = noteOf(report);
+      await retrying(ctx, report, () => runCommand(L.uvBin, ['venv', '--python', vs.python.version, '--allow-existing', L.videoScoreEnv], { env, onLine: note, signal: ctx.signal, logFile }));
+      await retrying(ctx, report, () => runCommand(L.uvBin, ['pip', 'install', '--require-hashes', '--python', vsPython, '-r', vsLockMain], { env, onLine: note, signal: ctx.signal, logFile }));
+      // scenedetect itself without its dependencies (opencv-python would clash with the headless build; the rest is in the first lock)
+      await retrying(ctx, report, () => runCommand(L.uvBin, ['pip', 'install', '--require-hashes', '--no-deps', '--python', vsPython, '-r', vsLockNoDeps], { env, onLine: note, signal: ctx.signal, logFile }));
+    },
+  };
+  const vlmEntries = () => (vs ? vs.vlm.files.map((f) => [f.name, f]) : []);
+  const videoScoreVlm = {
+    id: 'video-score-vlm',
+    weight: vs ? vs.vlm.bytes : 0,
+    version: vs ? `vlm-${vs.vlm.revision.slice(0, 7)}` : 'none',
+    verify: async () => {
+      for (const f of (vs ? vs.vlm.files : [])) {
+        if (f.name === '.gitattributes' || f.name === 'README.md') continue;
+        try { if ((await fsp.stat(path.join(L.videoScoreVlm, f.name))).size !== f.bytes) return false; } catch { return false; }
+      }
+      return true;
+    },
+    async install(ctx, report) {
+      if (!(await exists(acePython))) throw new Error('The Qwen3-VL download uses the ACE-Step environment, which is not installed yet.');
+      const names = vs.vlm.files.filter((f) => f.name !== '.gitattributes' && f.name !== 'README.md').map((f) => f.name);
+      const script = 'import sys; from huggingface_hub import snapshot_download; snapshot_download(repo_id=sys.argv[1], revision=sys.argv[2], local_dir=sys.argv[3], allow_patterns=sys.argv[4:])';
+      await fsp.mkdir(L.videoScoreVlm, { recursive: true });
+      await withCacheGrowth(L.videoScoreVlm, vs.vlm.bytes, report, () =>
+        retrying(ctx, report, () => runCommand(acePython, ['-I', '-c', script, vs.vlm.repo, vs.vlm.revision, L.videoScoreVlm, ...names],
+          { env: { ...uvEnv(L), HF_HUB_DISABLE_TELEMETRY: '1' }, onLine: noteOf(report), signal: ctx.signal, logFile })));
+      // hash gate: the weight shards against the sha256 recorded for this revision; the other files by their size
+      const weights = vlmEntries().filter(([, f]) => f.sha256);
+      report({ note: 'verifying the Qwen3-VL weight shards (sha256)' });
+      await assertVerified(L.videoScoreVlm, weights, { onProgress: (n) => report({ note: `verifying ${n}` }) });
+      const small = vlmEntries().filter(([n, f]) => !f.sha256 && n !== '.gitattributes' && n !== 'README.md');
+      if (!(await sizesMatch(L.videoScoreVlm, small))) throw new Error('Qwen3-VL: a small file differs in size from the pinned revision; refusing to use it.');
     },
   };
 
   // Order matters: the backend venv provides the Python that runs the weights downloader.
   const left = new Set(excludedComponents(sel));
-  return [uv, ffmpeg, engineStep, backendEnv, aceStep, aceModels, aceBaseModel, aceXlModel, demucs, stableAudio, sa3Models, promptAssistant, weights, coverServer, coverModels, aceMusicBinStep, aceMusicEnvStep, aceMusicModelsStep].filter((c) => !left.has(c.id));
+  // the probe is for CUDA machines; on a Mac there is no CUDA to probe
+  const probeStep = platform.startsWith('darwin') ? [] : [cudaProbe];
+  return [uv, ffmpeg, engineStep, backendEnv, aceStep, ...probeStep, aceModels, aceBaseModel, aceXlModel, demucs, stableAudio, sa3Models, promptAssistant, weights, coverServer, coverModels, aceMusicBinStep, aceMusicEnvStep, aceMusicModelsStep, videoScoreEnv, videoScoreVlm].filter((c) => !left.has(c.id));
 }
 
 /** Path of ffmpeg: a pinned build under tools/ffmpeg where there is one, otherwise whatever the system has. */
@@ -730,4 +861,4 @@ function ffmpegExecutable(L, manifest, platform) {
   return path.join('/usr/local/bin', 'ffmpeg');
 }
 
-module.exports = { buildComponents, ffmpegExecutable, demucsProject, dirSize, treeHash, carryOver, quietNote, downloadComplete };
+module.exports = { buildComponents, ffmpegExecutable, demucsProject, demucsLockFile, dirSize, treeHash, carryOver, quietNote, downloadComplete };

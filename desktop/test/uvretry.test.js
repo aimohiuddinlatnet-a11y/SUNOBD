@@ -33,7 +33,7 @@ test.after(() => { proc.runCommand = realRunCommand; download.withRetries = real
 function setup() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'remiqora-uvretry-'));
   const L = layout(root, PLATFORM, manifest);
-  const resources = { backend: path.join(root, 'no-backend'), acePatch: path.join(root, 'no-patch') };
+  const resources = { backend: path.join(root, 'no-backend'), acePatch: path.join(root, 'no-patch'), locks: path.join(__dirname, '..', 'locks') };
   const byId = Object.fromEntries(buildComponents({ L, manifest, platform: PLATFORM, resources }).map((c) => [c.id, c]));
   return { root, L, byId };
 }
@@ -50,7 +50,7 @@ test('uv sync for Demucs is tried again after a lost connection', async () => {
   const { root, byId } = setup();
   try {
     const notes = await install(byId.demucs);
-    assert.strictEqual(calls.filter((c) => c.args.join(' ') === 'sync').length, 2);
+    assert.strictEqual(calls.filter((c) => c.args.join(' ') === 'sync --locked').length, 2);
     assert.ok(notes.some((n) => n.includes('trying again')));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -62,7 +62,7 @@ test('uv sync for ACE-Step is tried again after a lost connection', async () => 
     fs.mkdirSync(L.aceStep, { recursive: true });
     fs.writeFileSync(path.join(L.aceStep, '.remiqora-patched'), 'nopatch');
     await install(byId['ace-step']);
-    assert.strictEqual(calls.filter((c) => c.args.join(' ') === 'sync').length, 2);
+    assert.strictEqual(calls.filter((c) => c.args.join(' ') === 'sync --frozen').length, 2);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

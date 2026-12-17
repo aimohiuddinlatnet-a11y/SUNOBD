@@ -24,6 +24,8 @@ extraResources:
     to: patches
   - from: resources/legal
     to: legal
+  - from: resources/locks
+    to: locks
   # Stable Audio 3's server and the prompt assistant: uv projects installed from these sources at setup
   - from: resources/sa3-server
     to: sa3-server
