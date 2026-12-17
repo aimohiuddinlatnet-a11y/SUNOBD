@@ -2,11 +2,12 @@
 const fsp = require('node:fs/promises');
 const { buildComponents } = require('./components');
 const { loadState, saveState } = require('./state');
+const { resolveSelection } = require('./features');
 
 /** Components that still have to be installed (missing from state.json, other version, or gone from disk). */
 async function pendingComponents(ctx) {
   const state = await loadState(ctx.L.state);
-  const all = ctx.components || buildComponents(ctx); // ctx.components: test hook
+  const all = typeof ctx.components === 'function' ? ctx.components(ctx) : ctx.components || buildComponents(ctx); // ctx.components: test hook
   const done = new Set();
   for (const c of all) {
     const rec = state.components[c.id];
@@ -65,4 +66,21 @@ async function isSetupComplete(ctx, { ignoreSkipped = false } = {}) {
   return all.every((c) => done.has(c.id) || skipped.has(c.id));
 }
 
-module.exports = { describePlan, runSetup, isSetupComplete };
+/**
+ * The same context with only what is installed picked: what the app needs to LAUNCH (the core stack). An optional part
+ * that was ticked but not finished does not hold the app back, and must not keep uv online either (F11): the launch
+ * gate and the offline-uv gate both use this.
+ */
+function coreContext(ctx) {
+  const none = { yue2: false, yue2Precisions: [], demucs: false, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [], videoScore: false, videoScoreConsent: false };
+  return { ...ctx, selection: resolveSelection(none, ctx.installed) };
+}
+
+/** Ids of components the user picked that are not finished yet while the core stack is complete (an "add" left half way). */
+async function unfinishedOptional(ctx) {
+  const core = new Set((await pendingComponents(coreContext(ctx))).all.map((c) => c.id));
+  const { all, done } = await pendingComponents(ctx);
+  return all.filter((c) => !done.has(c.id) && !core.has(c.id) && !(ctx.skip || []).includes(c.id)).map((c) => c.id);
+}
+
+module.exports = { describePlan, runSetup, isSetupComplete, coreContext, unfinishedOptional };

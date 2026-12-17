@@ -41,10 +41,11 @@ function resolveUserDataDir(current, { env = process.env, homedir = os.homedir()
 /** A plain-language message for a folder the app cannot write to. */
 function unusablePathMessage(what, dirs) {
   return `L23 Music Studio cannot write to the folder for ${what}:\n\n${dirs.join('\n')}\n\n`
-    + 'This can happen with a redirected or roaming Windows profile, a missing profile folder, a read-only or '
-    + 'disconnected drive, or a protected location. Fix the folder, or point the app elsewhere: set the '
-    + 'REMIQORA_USER_DATA environment variable to a writable folder for the app settings, and L23_HOME for the data '
-    + '(models, projects), then start the app again.';
+    + 'What to do: make sure the drive is connected and not read-only, that you are signed in to a normal Windows '
+    + 'account that can write to its own folders, and that antivirus or a company policy is not blocking the folder. '
+    + 'Then start the app again. If it still fails, open the log folder or report the problem from the app.\n\n'
+    + 'Advanced: the settings folder can be moved with the REMIQORA_USER_DATA environment variable and the data '
+    + 'folder (models, projects) with L23_HOME.';
 }
 
 module.exports = { isWritableDir, resolveUserDataDir, unusablePathMessage };

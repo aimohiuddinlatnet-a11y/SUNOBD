@@ -8,7 +8,7 @@ const { spawnTree, killTree, cleanEnv } = require('./proc');
 const { IS_WINDOWS } = require('./paths');
 const { ffmpegExecutable } = require('./bootstrap/components');
 const { backendStorageEnv } = require('./storage');
-const { isSetupComplete } = require('./bootstrap/run');
+const { isSetupComplete, coreContext, unfinishedOptional } = require('./bootstrap/run');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -62,6 +62,8 @@ function backendEnv({ L, manifest, platform, storageFile, installDir, setupCompl
     // uv's own 30 s is too short for a slow line (issue #80); the Models page runs uv through the backend.
     UV_HTTP_TIMEOUT: process.env.UV_HTTP_TIMEOUT || '300',
     PYTHONUTF8: '1',
+    // never write __pycache__ into the install folder (it would make the installed tree differ from the installer, F15)
+    PYTHONDONTWRITEBYTECODE: '1',
     ...offlineUvEnv(setupComplete),
     // The packaged app serves its own window from this origin, so the strict Origin check (only the app's own origin
     // and the dev-server ports) is on by default here. A developer who needs the old check sets REMIQORA_STRICT_ORIGIN=0.
@@ -94,6 +96,7 @@ class BackendServer extends EventEmitter {
     this.child = null;
     this.url = null;
     this.port = null;
+    this.pendingOptional = [];
   }
 
   async start({ timeoutMs = 90000, preferredPort } = {}) {
@@ -102,10 +105,16 @@ class BackendServer extends EventEmitter {
     await fsp.mkdir(L.data, { recursive: true });
     const port = await freePort(preferredPort);
     this.port = port;
+    // The same gate as the launch: the core stack the app needs to run. An optional part that was ticked but is not
+    // finished does not keep uv online (F11); it is listed in `pendingOptional` and the log for the app to surface.
     let setupComplete = false;
-    try { setupComplete = await isSetupComplete(this.ctx, { ignoreSkipped: true }); } catch { /* unknown: leave uv online */ }
+    this.pendingOptional = [];
+    try {
+      setupComplete = await isSetupComplete(coreContext(this.ctx), { ignoreSkipped: true });
+      if (setupComplete) this.pendingOptional = await unfinishedOptional(this.ctx);
+    } catch { /* unknown: leave uv online */ }
     const logStream = fs.createWriteStream(path.join(L.logs, 'backend-server.log'), { flags: 'a' });
-    logStream.write(`\n--- start ${new Date().toISOString()} port ${port}\n`);
+    logStream.write(`\n--- start ${new Date().toISOString()} port ${port} offline-uv ${setupComplete}${this.pendingOptional.length ? ` unfinished optional parts: ${this.pendingOptional.join(', ')}` : ''}\n`);
 
     const child = spawnTree(L.backendPython, ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(port)], {
       cwd: resources.backend,

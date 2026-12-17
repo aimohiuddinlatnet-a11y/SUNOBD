@@ -25,7 +25,10 @@ test('userData falls back to LOCALAPPDATA, then the home folder, then reports fa
   assert.equal(r3.usedFallback, true);
   const r4 = resolveUserDataDir('A', { env, homedir: 'H', writable: () => false });
   assert.equal(r4.dir, null);
-  assert.match(unusablePathMessage('x', r4.tried), /REMIQORA_USER_DATA/);
+  const msg = unusablePathMessage('x', r4.tried);
+  assert.match(msg, /What to do/);
+  assert.ok(msg.indexOf('What to do') < msg.indexOf('REMIQORA_USER_DATA'), 'plain advice comes before the env names');
+  assert.match(msg, /Advanced: .*REMIQORA_USER_DATA/s);
 });
 
 test('NSIS include removes the updater cache only on a real uninstall', () => {

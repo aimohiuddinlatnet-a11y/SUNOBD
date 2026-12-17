@@ -116,8 +116,10 @@ async function runChecks({ platform, dataRoot, manifest, requiredBytes, fetchImp
   items.push({ id: 'disk', ok: enoughDisk, freeBytes: free, requiredBytes: needBytes });
   if (!enoughDisk) fail('no-disk', { free, required: needBytes });
 
-  items.push({ id: 'network', ok: online });
-  if (!online) fail('offline');
+  // A connectivity test of github.com only (the downloads use their own connection and respect no proxy setting here). It
+  // blocks only when something has to be downloaded: with every part installed there is nothing to fetch (F16).
+  items.push({ id: 'network', ok: online, connectivityOnly: true, needed: needBytes > 0 });
+  if (!online && needBytes > 0) fail('offline');
 
   return { items, blocking };
 }

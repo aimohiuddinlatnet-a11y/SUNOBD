@@ -118,3 +118,11 @@ details pre { margin: 6px 0 0; padding: 14px 16px; background: var(--panel); bor
 .pick .licline.restricted { color: var(--warn); }
 .pick .consent { grid-column: 2 / 4; display: flex; gap: 10px; align-items: flex-start; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 8px; background: #1a1a22; font-size: .875rem; }
 .pick .consent input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--violet); flex: none; }
+.storagebox { margin-top: 16px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--hairline); border-radius: 10px; }
+.storagebox summary { cursor: pointer; font-weight: 600; }
+.storagebox ul { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.storagebox li { display: grid; grid-template-columns: minmax(150px, 1fr) 3fr auto; gap: 4px 12px; align-items: center; }
+.storagebox .path { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: .875rem; word-break: break-all; }
+.storagebox .tag { color: var(--mute); font-size: .8125rem; }
+.storagebox .err { grid-column: 1 / -1; color: #ff8a80; font-size: .875rem; }
+.storagebox .okmsg { color: var(--mute); font-size: .875rem; margin-top: 8px; }

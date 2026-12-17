@@ -6,7 +6,7 @@
   const view = document.getElementById('view');
   const S = {
     en: {
-      title: 'About L23 Music Studio and licences', version: 'Version', platform: 'System',
+      title: 'About L23 Music Studio and licences', version: 'Version', platform: 'System', gpu: 'GPU', gpuNone: 'not checked yet (the GPU check runs during the first setup)',
       own: 'L23 Music Studio makes music on this computer. Its own code is under the MIT licence.',
       upstreamH: 'Upstream',
       upstream: 'This desktop app and installer started from Remiqora (https://github.com/inikolax/remiqora), published under the MIT licence. Copyright (c) 2026 Nikolay Cherkashin (inikolax). The MIT notice is kept in the licence text below.',
@@ -24,7 +24,7 @@
       disclaimer: 'This page is information, not legal advice.',
     },
     bn: {
-      title: 'L23 Music Studio সম্পর্কে ও লাইসেন্স', version: 'সংস্করণ', platform: 'সিস্টেম',
+      title: 'L23 Music Studio সম্পর্কে ও লাইসেন্স', version: 'সংস্করণ', platform: 'সিস্টেম', gpu: 'জিপিইউ', gpuNone: 'এখনও যাচাই হয়নি (প্রথম সেটআপের সময় যাচাই হয়)',
       own: 'L23 Music Studio এই কম্পিউটারেই সঙ্গীত তৈরি করে। এর নিজস্ব কোড MIT লাইসেন্সের অধীন।',
       upstreamH: 'মূল প্রকল্প',
       upstream: 'এই ডেস্কটপ অ্যাপ ও ইনস্টলার Remiqora (https://github.com/inikolax/remiqora) থেকে শুরু হয়েছে, যা MIT লাইসেন্সে প্রকাশিত। কপিরাইট (c) ২০২৬ Nikolay Cherkashin (inikolax)। MIT নোটিশটি নিচের লাইসেন্স পাঠে রাখা আছে।',
@@ -60,6 +60,7 @@
     view.innerHTML = `
       <h1 tabindex="-1" id="title">${esc(t('title'))}</h1>
       <p class="meta">${esc(t('version'))} ${esc(data.version)} · ${esc(t('platform'))} ${esc(data.platform)} · Electron ${esc(data.electron)}</p>
+      <p class="meta" id="gpu-line">${esc(t('gpu'))}: ${esc(data.gpu ? `${data.gpu.arch ? data.gpu.arch + ' · ' : ''}${data.gpu.status} · ${data.gpu.message}` : t('gpuNone'))}</p>
       <p class="lead">${esc(t('own'))}</p>
       <h2>${esc(t('upstreamH'))}</h2>
       <p>${esc(t('upstream'))}</p><p class="notice">${esc(t('upstreamSha'))}</p>

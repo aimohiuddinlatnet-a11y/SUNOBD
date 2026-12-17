@@ -1,11 +1,12 @@
 'use strict';
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const { readJson } = require('./jsonfile');
 
 /** Tiny per-user settings file in Electron's userData folder (the data root itself can live on another drive). */
 async function loadConfig(dir) {
   try {
-    const parsed = JSON.parse(await fsp.readFile(path.join(dir, 'config.json'), 'utf8'));
+    const parsed = await readJson(path.join(dir, 'config.json'));
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
     return {};

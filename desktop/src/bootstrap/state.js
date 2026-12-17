@@ -1,12 +1,13 @@
 'use strict';
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const { readJson } = require('../jsonfile');
 
 const empty = () => ({ schema: 1, components: {} });
 
 async function loadState(file) {
   try {
-    const parsed = JSON.parse(await fsp.readFile(file, 'utf8'));
+    const parsed = await readJson(file);
     return parsed && parsed.schema === 1 && parsed.components ? parsed : empty();
   } catch {
     return empty();

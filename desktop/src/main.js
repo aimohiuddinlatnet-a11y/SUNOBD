@@ -5,7 +5,8 @@ const path = require('node:path');
 const { PLATFORM, resourcePaths, resolveDataRoot, layout, DATA_FOLDER } = require('./paths');
 const manifest = require('../manifest.json');
 const { runChecks } = require('./bootstrap/checks');
-const { describePlan, runSetup, isSetupComplete } = require('./bootstrap/run');
+const { describePlan, runSetup, isSetupComplete, coreContext: coreContextOf } = require('./bootstrap/run');
+const { loadProbe } = require('./bootstrap/probe');
 const { BackendServer } = require('./server');
 const { resolveUserDataDir, unusablePathMessage, isWritableDir } = require('./pathsafety');
 const { loadConfig, updateConfig, ensureWritableDir } = require('./config');
@@ -57,7 +58,7 @@ let hfSignIn = null; // the browser sign-in waiting for its redirect
 
 /** The context every setup call works with; `selection` is what the user picked, widened by what is installed. */
 const storageFile = () => storage.settingsFile(app.getPath('userData'));
-const storageRefusalOpts = () => ({ installDirs: [process.resourcesPath, path.dirname(app.getPath('exe')), __dirname].filter(Boolean) });
+const storageRefusalOpts = () => ({ root: ctx && ctx.L.root, installDirs: [process.resourcesPath, path.dirname(app.getPath('exe')), __dirname].filter(Boolean) });
 
 function buildContext(dataRoot) {
   // the per-role storage choices (first-run step / Settings) move the model cache and the AI-models folder
@@ -109,10 +110,7 @@ async function saveFeatures(picked) {
  * The same context with only what is installed picked: the app can start once that is complete. An optional part that
  * was picked but not finished (an "add" left half way) does not hold the app back; its Install button resumes it.
  */
-function coreContext() {
-  const none = { yue2: false, yue2Precisions: [], demucs: false, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [], videoScore: false, videoScoreConsent: false };
-  return { ...ctx, selection: resolveSelection(none, ctx.installed) };
-}
+const coreContext = () => coreContextOf(ctx);
 
 const hfTokenFile = () => path.join(ctx.L.hfHome, 'token');
 const savedHfToken = () => { try { return fs.readFileSync(hfTokenFile(), 'utf8').trim(); } catch { return ''; } };
@@ -219,6 +217,8 @@ async function aboutData() {
     platform: PLATFORM,
     electron: process.versions.electron,
     ffmpegVersion: manifest.ffmpeg.version,
+    // the installer's own GPU verdict (logs/cuda-probe.json): arch and message, or null when it never ran
+    gpu: await loadProbe(ctx.L).then((p) => (p ? { status: p.status, arch: p.arch || '', message: p.message || '' } : null)).catch(() => null),
     legal: { LICENSE: await read('LICENSE'), THIRD_PARTY_NOTICES: await read('THIRD_PARTY_NOTICES.md'), FFMPEG_LICENSING: await read('FFMPEG_LICENSING.md') },
     licences: Object.fromEntries(Object.entries(manifest.licences || {}).filter(([k]) => !k.startsWith('_'))),
   };
@@ -252,9 +252,20 @@ async function launch() {
       await updateConfig(app.getPath('userData'), { port: savedPort });
     }
     await win.loadURL(url);
+    notifyUnfinished(server.pendingOptional);
   } catch (err) {
     showSetup({ state: 'crashed', message: err.message });
   }
+}
+
+/** Tells the user (once per start, without blocking) that a part they ticked was not finished; its Install button is on the Models page. */
+function notifyUnfinished(ids) {
+  if (!ids || !ids.length || !win || win.isDestroyed()) return;
+  dialog.showMessageBox(win, {
+    type: 'info', title: 'L23 Music Studio', buttons: ['OK'],
+    message: 'Some parts you chose were not finished installing.',
+    detail: `Not installed yet: ${ids.join(', ')}.\n\nThe studio works without them. Open Models in the app and press Install on the part to finish it (internet needed).`,
+  }).catch(() => {});
 }
 
 async function startSetup() {
@@ -377,8 +388,12 @@ function registerIpc() {
   });
   // First-run storage step: where each kind of data goes (backend/app/storage.py roles). Only before the app is running;
   // afterwards the same choices are changed in Settings (/api/settings/storage), which writes the same file.
-  ipcMain.handle('storage:get', () => ({ roles: storage.ROLES, locations: storage.readLocations(storageFile()), file: storageFile(), editable: !(server && server.url) && !setupAbort }));
+  ipcMain.handle('storage:get', () => ({ roles: storage.ROLES, locations: storage.readLocations(storageFile()), defaults: storage.defaultLocations(ctx.L.root), file: storageFile(), editable: !(server && server.url) && !setupAbort }));
+  // Test switch (like REMIQORA_SKIP_COMPONENTS): REMIQORA_TEST_PICK_FOLDERS="a|b|c" answers the folder dialog with the next entry, so
+  // an automated run can drive the setup screen without a native dialog. The pick still goes through every refusal.
+  const testPicks = (process.env.REMIQORA_TEST_PICK_FOLDERS || '').split('|').filter((s) => s !== '');
   ipcMain.handle('storage:choose', async () => {
+    if (testPicks.length) return testPicks.shift();
     const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
     return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
   });

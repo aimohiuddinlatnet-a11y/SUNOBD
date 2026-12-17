@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
+const { readJsonSync, readJson } = require('./jsonfile');
 
 /**
  * Per-role storage locations (the same eight roles and the same settings file as backend/app/storage.py).
@@ -14,11 +15,26 @@ const os = require('node:os');
  */
 const ROLES = ['ai_models', 'music_projects', 'voice_profiles', 'generated_music', 'video_score_projects', 'temp', 'model_cache', 'app_backups'];
 
+/** Where each role lives when nothing is chosen (the desktop layout: everything hangs off the data root). */
+function defaultLocations(root) {
+  const data = path.join(root, 'data');
+  return {
+    ai_models: path.join(root, 'models'),
+    music_projects: data,
+    voice_profiles: path.join(data, 'l23_voice'),
+    generated_music: path.join(data, 'files'),
+    video_score_projects: path.join(data, 'video_score'),
+    temp: path.join(data, 'tmp'),
+    model_cache: path.join(root, 'cache'),
+    app_backups: path.join(root, 'backups'),
+  };
+}
+
 const settingsFile = (userData) => path.join(userData, 'storage.json');
 
 function readLocations(file) {
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const parsed = readJsonSync(file);
     const loc = parsed && typeof parsed.locations === 'object' && parsed.locations ? parsed.locations : {};
     const out = {};
     for (const role of ROLES) if (typeof loc[role] === 'string' && loc[role].trim()) out[role] = loc[role];
@@ -75,6 +91,20 @@ async function saveLocations(file, picked, opts = {}) {
     if (code) { errors[role] = code; continue; }
     next[role] = path.resolve(dir);
   }
+  // two roles may not share one folder (same refusal code as the backend); roles left alone count with what they hold now
+  if (!Object.keys(errors).length) {
+    const defaults = defaultLocations(opts.root || path.join(path.dirname(file), 'L23'));
+    const held = { ...defaults, ...readLocations(file) };
+    const seen = new Map();
+    for (const role of ROLES) {
+      const picked = role in next;
+      const dir = picked ? (next[role] || defaults[role]) : held[role];
+      const key = norm(dir);
+      const other = seen.get(key);
+      if (other) { if (picked) errors[role] = 'duplicate'; else if (other.picked) errors[other.role] = 'duplicate'; }
+      else seen.set(key, { role, picked });
+    }
+  }
   // nothing is created until every choice has passed the refusals
   if (Object.keys(errors).length) return { ok: false, errors };
   for (const [role, dir] of Object.entries(next)) {
@@ -83,7 +113,7 @@ async function saveLocations(file, picked, opts = {}) {
   }
   if (Object.keys(errors).length) return { ok: false, errors };
   let current = { version: 1, locations: {}, previous: {} };
-  try { current = { ...current, ...JSON.parse(await fsp.readFile(file, 'utf8')) }; } catch { /* a new file */ }
+  try { current = { ...current, ...(await readJson(file)) }; } catch { /* a new file */ }
   current.locations = { ...(current.locations || {}) };
   for (const [role, dir] of Object.entries(next)) {
     if (dir === null) delete current.locations[role]; else current.locations[role] = dir;
@@ -98,4 +128,4 @@ function backendStorageEnv({ file, installDir }) {
   return { L23_STORAGE_FILE: file, ...(installDir ? { L23_INSTALL_DIR: installDir } : {}) };
 }
 
-module.exports = { ROLES, settingsFile, readLocations, refusal, ensureUsable, saveLocations, backendStorageEnv };
+module.exports = { ROLES, defaultLocations, settingsFile, readLocations, refusal, ensureUsable, saveLocations, backendStorageEnv };

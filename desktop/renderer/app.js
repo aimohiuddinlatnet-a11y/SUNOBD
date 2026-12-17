@@ -96,7 +96,7 @@
     if (item.id === 'gpu') detail = item.vramMiB ? `${item.name}, ${Math.round(item.vramMiB / 1024)} ${t('unit.gb')}` : item.name;
     if (item.id === 'driver') detail = t('row.driver.detail', { v: item.driver, r: item.required });
     if (item.id === 'disk') detail = t('row.disk.detail', { free: fmtBytes(item.freeBytes), req: fmtBytes(ctx.neededBytes) });
-    if (item.id === 'network') detail = item.ok ? t('row.network.ok') : t('row.network.bad');
+    if (item.id === 'network') detail = `${item.ok ? t('row.network.ok') : t('row.network.bad')} (${t('row.network.note')})`;
     if (item.id === 'platform') detail = item.platform;
     const ok = item.id === 'disk' ? diskOk() : item.ok;
     return `<li>${icon(ok ? 'ok' : 'err')}<span class="name">${esc(t('row.' + item.id))}</span><span class="state">${esc(detail)}</span></li>`;
@@ -104,6 +104,49 @@
 
   function folderBlock() {
     return `<div class="folder"><span class="lbl">${esc(t('folder.label'))}</span><span class="path" id="path">${esc(ctx.dataRoot)}</span><button type="button" class="btn quiet" id="change">${esc(t('folder.change'))}</button></div>`;
+  }
+
+  // ---------- where each kind of data is kept (the eight storage roles, chosen before the backend starts) ----------
+  let st = null;          // { roles, locations, defaults, file, editable } from the main process
+  let stErrors = {};      // role -> refusal code from the last attempt
+  let stOpen = false;     // the section is collapsed until the user wants to change something
+  let stSaved = false;
+
+  const stPath = (role) => st.locations[role] || st.defaults[role];
+  const stError = (code) => { const k = 'st.err.' + code; const v = window.STRINGS[locale][k] ?? window.STRINGS.en[k]; return v || code; };
+
+  function storageBlock() {
+    if (!st || !st.editable) return '';
+    const changed = Object.keys(st.locations).length;
+    const rows = st.roles.map((role) => {
+      const custom = !!st.locations[role];
+      return `<li><span class="name">${esc(t('st.role.' + role))}</span>
+        <span><span class="path" data-st-path="${role}">${esc(stPath(role))}</span> <span class="tag">${esc(t(custom ? 'st.custom' : 'st.default'))}</span></span>
+        <span><button type="button" class="btn quiet" data-st-choose="${role}" aria-label="${esc(t('st.choose') + ' ' + t('st.role.' + role))}">${esc(t('st.choose'))}</button>${custom ? `<button type="button" class="btn quiet" data-st-reset="${role}">${esc(t('st.reset'))}</button>` : ''}</span>
+        ${stErrors[role] ? `<span class="err" role="alert" data-st-error="${role}">${esc(stError(stErrors[role]))}</span>` : ''}
+      </li>`;
+    }).join('');
+    return `<details class="storagebox" id="storagebox"${stOpen ? ' open' : ''}><summary>${esc(t('st.summary', { n: changed }))}</summary>
+      <p class="note">${esc(t('st.lead'))}</p><ul>${rows}</ul>
+      ${stSaved ? `<p class="okmsg" role="status">${esc(t('st.saved'))}</p>` : ''}</details>`;
+  }
+
+  async function storageSet(picked, focus) {
+    stErrors = {};
+    stSaved = false;
+    stOpen = true;
+    const res = await api.storage.set(picked);
+    if (res.ok) { st = await api.storage.get(); ctx = await api.context(); stSaved = true; }
+    else for (const [role, code] of Object.entries(res.errors || {})) stErrors[role === '_' ? picked && Object.keys(picked)[0] : role] = code;
+    showCheckResult();
+    const again = $(focus);
+    if (again) again.focus();
+  }
+
+  async function storageChoose(role) {
+    const dir = await api.storage.choose();
+    if (!dir) return;
+    await storageSet({ [role]: dir }, `[data-st-choose="${role}"]`);
   }
 
   const diskOk = () => {
@@ -354,6 +397,7 @@
       <ul class="rows">${checkResult.items.map((i) => checkRow(i)).join('')}</ul>
       ${pickBlock()}
       ${adding ? '' : folderBlock()}
+      ${adding ? '' : storageBlock()}
       <p class="note">${esc(nothing ? t('pick.nothing') : t(adding ? 'add.note' : 'check.note', { size: fmtBytes(pendingBytes()) }))}</p>
       ${diskOk() ? '' : `<p class="note bad" role="alert">${esc(t('pick.noDisk', { need: fmtBytes(ctx.neededBytes) }))}</p>`}
       ${hfReady() ? '' : `<p class="note bad">${esc(t('hf.needed'))}</p>`}
@@ -363,6 +407,10 @@
       </div>`, title);
     bind('#start', startDownload);
     bind('#change', chooseFolder);
+    for (const b of view.querySelectorAll('[data-st-choose]')) b.addEventListener('click', () => storageChoose(b.dataset.stChoose));
+    for (const b of view.querySelectorAll('[data-st-reset]')) b.addEventListener('click', () => storageSet({ [b.dataset.stReset]: null }, `[data-st-choose="${b.dataset.stReset}"]`));
+    const sbox = $('#storagebox');
+    if (sbox) sbox.addEventListener('toggle', () => { stOpen = sbox.open; });
     bind('#back', () => api.launch());
     bind('#hf-check', () => onHf('token'));
     bind('#hf-signin', () => onHf('browser'));
@@ -382,6 +430,7 @@
     const res = await api.setRoot(dir);
     if (!res.ok) { live.textContent = res.message; return; }
     ctx = await api.context();
+    try { st = await api.storage.get(); } catch { /* keep the old one */ }
     runChecksAndShow();
   }
 
@@ -570,6 +619,7 @@
 
   (async function init() {
     ctx = await api.context();
+    try { st = await api.storage.get(); } catch { st = null; }
     locale = chooseLocale(ctx.languages);
     document.documentElement.lang = locale;
     document.documentElement.dir = RTL.has(locale) ? 'rtl' : 'ltr';

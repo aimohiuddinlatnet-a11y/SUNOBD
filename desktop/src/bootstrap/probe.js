@@ -10,6 +10,7 @@
 const { execFile } = require('node:child_process');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const { readJson } = require('../jsonfile');
 
 /** Python run inside the environment. Prints exactly one JSON line. Never imports anything but torch. */
 const PROBE_SCRIPT = `
@@ -93,7 +94,7 @@ async function saveProbe(L, result) {
   await fsp.writeFile(probeFile(L), JSON.stringify(result, null, 2));
 }
 async function loadProbe(L) {
-  try { return JSON.parse(await fsp.readFile(probeFile(L), 'utf8')); } catch { return null; }
+  try { return await readJson(probeFile(L)); } catch { return null; }
 }
 
 class GpuBlockedError extends Error {

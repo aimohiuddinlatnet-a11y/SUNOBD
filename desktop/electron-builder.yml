@@ -1,6 +1,9 @@
 appId: net.latitude23.musicstudio
 productName: L23 Music Studio
-copyright: Copyright © 2026 Nikolay Cherkashin
+# CompanyName in the exe properties comes from package.json author.name (Latitude-23). Not an Authenticode publisher: the build is unsigned.
+# The required upstream MIT attribution (Remiqora, Nikolay Cherkashin / inikolax) stays in the copyright string and in the
+# shipped LICENSE / THIRD_PARTY_NOTICES (About window).
+copyright: Copyright © 2026 Latitude-23. Portions Copyright © 2026 Nikolay Cherkashin (Remiqora, MIT)
 directories:
   output: dist
   buildResources: build
@@ -36,7 +39,7 @@ win:
   target:
     - target: nsis
       arch: [x64]
-  icon: build/icon.ico   # PLAIN PLACEHOLDER (see build/ICON_TODO.md)
+  icon: build/icon.ico   # PLAIN PLACEHOLDER (see build/ICON_TODO.md); no real Latitude-23 icon exists yet, none was invented
 nsis:
   oneClick: true            # per-user install, no administrator prompt
   perMachine: false

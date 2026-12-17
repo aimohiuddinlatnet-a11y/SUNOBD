@@ -4,7 +4,7 @@
   "version": "0.9.0",
   "private": true,
   "description": "L23 Music Studio desktop app: first-run setup, server lifecycle and installers",
-  "author": "Nikolay Cherkashin <inikolax@gmail.com>",
+  "author": { "name": "Latitude-23" },
   "license": "MIT",
   "main": "src/main.js",
   "engines": {
