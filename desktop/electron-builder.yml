@@ -1,0 +1,70 @@
+appId: net.latitude23.musicstudio
+productName: L23 Music Studio
+copyright: Copyright © 2026 Nikolay Cherkashin
+directories:
+  output: dist
+  buildResources: build
+publish: null
+
+files:
+  - src/**
+  - renderer/**
+  - manifest.json
+  - package.json
+  - "!**/*.map"
+
+# The backend runs from real files (Python cannot import from an asar archive). Its own sibling layout is kept:
+# resources/backend and resources/frontend/dist.
+extraResources:
+  - from: resources/backend
+    to: backend
+  - from: resources/frontend
+    to: frontend
+  - from: resources/patches
+    to: patches
+  - from: resources/legal
+    to: legal
+  - from: resources/locks
+    to: locks
+  # Stable Audio 3's server and the prompt assistant: uv projects installed from these sources at setup
+  - from: resources/sa3-server
+    to: sa3-server
+  - from: resources/prompt-assistant
+    to: prompt-assistant
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico   # PLAIN PLACEHOLDER (see build/ICON_TODO.md)
+nsis:
+  oneClick: true            # per-user install, no administrator prompt
+  perMachine: false
+  deleteAppDataOnUninstall: false   # models and projects are the user's data, not ours to delete
+  artifactName: L23-Music-Studio-Setup.${ext}
+  shortcutName: L23 Music Studio
+
+mac:
+  target:
+    - target: dmg
+      arch: [arm64]
+    - target: zip
+      arch: [arm64]
+  category: public.app-category.music
+  icon: build/icon.png
+  # Ad-hoc signing (no certificate). With identity null the renamed Electron bundle had no valid seal, and a
+  # downloaded copy (quarantine flag set by the browser) was reported as "damaged" with no way to open it (#33).
+  # An ad-hoc seal turns that into the usual "Apple could not verify" prompt, which the user passes once via
+  # System Settings > Privacy & Security > Open Anyway. Hardened runtime stays off: without a Developer ID it
+  # makes library validation reject Electron's frameworks. A Developer ID and notarization is the real fix.
+  identity: "-"
+  hardenedRuntime: false
+  artifactName: L23-Music-Studio-${version}-${arch}.${ext}
+
+# Not released: Linux installs from source with setup_linux.sh. Packaging still works, and the first-run screen
+# reports "unsupported" and points to the README.
+linux:
+  target: [AppImage]
+  category: AudioVideo
+  icon: build/icon.png
+  artifactName: L23-Music-Studio-${version}-${arch}.${ext}

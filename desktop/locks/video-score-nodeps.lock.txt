@@ -1,0 +1,4 @@
+scenedetect==0.7.4 \
+    --hash=sha256:2dd8615ea842f3db3b5d2c8f6e981254b73b194b8dd203291e0b591f367c3ad2 \
+    --hash=sha256:c3e8dc4ec2d5e85f3431469cc3a2f389ae24f098c19bd3e345336a8c1b56f6ad
+    # via -r vs-nodeps.in
