@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Optional
 
 from .. import db
+from ..l23 import source_rights
 from ..l23.errors import ErrorCode, L23Error
 from . import store
 from .models import Attestation
@@ -24,7 +25,7 @@ _FLAGS = ("owns_or_licensed", "third_party_music_present", "allow_reference_audi
 
 def _row_dict(r) -> dict:
     d = {"id": r["id"], "asset_id": r["asset_id"], "actor": r["actor"], "created_at": r["created_at"],
-         "revoked_at": r["revoked_at"]}
+         "revoked_at": r["revoked_at"], "expires_at": r["expires_at"] if "expires_at" in r.keys() else None}
     d.update({k: bool(r[k]) for k in _FLAGS})
     return d
 
@@ -41,16 +42,22 @@ def record_attestation(attestation: dict | Attestation, actor: str = "ui") -> di
     if not att.owns_or_licensed:
         raise L23Error(ErrorCode.RIGHTS_REQUIRED, "ownership or a licence for the video and its audio must be attested",
                        hint="Confirm you own or are licensed to use the video and its audio.")
+    exp = source_rights._expiry(att.expires_at)  # INVALID_INPUT when not ISO-8601
+    if exp is not None and exp <= source_rights._now():
+        raise L23Error(ErrorCode.CONSENT_REVOKED, "the rights attestation has already expired",
+                       hint="Use an expires_at in the future, or omit it for no expiry.")
     aid = store.new_id()
     with store.transaction() as c:
         c.execute("INSERT INTO vs_attestation (id, asset_id, owns_or_licensed, third_party_music_present,"
-                  " allow_reference_audio, third_party_music_licensed, actor, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                  " allow_reference_audio, third_party_music_licensed, actor, created_at, expires_at)"
+                  " VALUES (?,?,?,?,?,?,?,?,?)",
                   (aid, None, 1, int(att.third_party_music_present), int(att.allow_reference_audio),
-                   int(att.third_party_music_licensed), actor, store.now_iso()))
+                   int(att.third_party_music_licensed), actor, store.now_iso(), exp.isoformat() if exp else None))
         store.audit(c, actor, "vs.attestation.record", aid, {
             "third_party_music_present": att.third_party_music_present,
             "allow_reference_audio": att.allow_reference_audio,
-            "third_party_music_licensed": att.third_party_music_licensed})
+            "third_party_music_licensed": att.third_party_music_licensed,
+            "expires_at": exp.isoformat() if exp else None})
     return get_attestation(aid)  # type: ignore[return-value]
 
 
@@ -93,8 +100,13 @@ def _deny(c, actor: str, action: str, asset_id: str, reason: str, purpose: str) 
 
 
 def _lookup(c, asset_id: str):
-    return c.execute("SELECT a.* FROM vs_video_asset v JOIN vs_attestation a ON a.id = v.rights_attestation_id"
-                     " WHERE v.id=?", (asset_id,)).fetchone()
+    return c.execute("SELECT a.*, v.sha256 AS asset_sha256 FROM vs_video_asset v"
+                     " JOIN vs_attestation a ON a.id = v.rights_attestation_id WHERE v.id=?", (asset_id,)).fetchone()
+
+
+def _expired(a) -> bool:
+    exp = source_rights._expiry(a["expires_at"]) if "expires_at" in a.keys() else None
+    return exp is not None and exp <= source_rights._now()
 
 
 def check_video_attestation(asset_id: str, purpose: str, actor: str = "system") -> dict:
@@ -111,7 +123,13 @@ def check_video_attestation(asset_id: str, purpose: str, actor: str = "system") 
         elif not a["owns_or_licensed"]:
             err = _deny(c, actor, "vs.rights.denied", asset_id, "ownership not attested", purpose)
         else:
-            return _row_dict(a)
+            if source_rights.revoked_since(a["asset_sha256"], a["created_at"]):  # POST /api/l23/source-rights/revoke {sha256}
+                err = _deny(c, actor, "vs.rights.denied", asset_id, "attestation was revoked", purpose)
+            elif _expired(a):
+                err = _deny(c, actor, "vs.rights.denied", asset_id, "attestation has expired", purpose)
+                err = L23Error(ErrorCode.CONSENT_REVOKED, err.message, hint=err.hint, status=403)
+            else:
+                return _row_dict(a)
     raise err
 
 

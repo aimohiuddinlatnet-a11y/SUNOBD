@@ -132,7 +132,7 @@ def default_path(role: str, ctx: Context) -> Path:
 
 def load_settings(ctx: Context) -> dict:
     try:
-        data = json.loads(ctx.settings_file.read_text(encoding="utf-8"))
+        data = json.loads(ctx.settings_file.read_text(encoding="utf-8-sig"))  # tolerate a BOM (F12)
     except (OSError, ValueError):
         return {"version": 1, "locations": {}, "previous": {}}
     if not isinstance(data, dict):
@@ -224,10 +224,13 @@ def _nearest_existing(path: Path) -> Optional[Path]:
 
 
 def _writable(directory: Path) -> bool:
+    # One create attempt with a unique name. tempfile.mkstemp retries a refused create up to 10 000 times on Windows
+    # (a folder such as the root of C: that a normal user cannot write to), which froze the whole backend for minutes.
+    probe = Path(directory) / f".l23_write_test_{uuid.uuid4().hex}"
     try:
-        fd, tmp = tempfile.mkstemp(dir=directory, prefix=".l23_write_test_")
+        fd = os.open(str(probe), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         os.close(fd)
-        os.unlink(tmp)
+        os.unlink(probe)
         return True
     except OSError:
         return False
@@ -630,6 +633,9 @@ def migrate(role: str, ctx: Context, *, source: Optional[str] = None, dry_run: b
     complete = not failed and not conflicts
     if complete:
         settings["previous"].pop(role, None)  # the pending-migration hint; the old copy itself stays
+        # what the explicit relink step (storage_relink.py) may rewrite: only from this old root to this new one
+        settings.setdefault("migrated", {})[role] = {"from": str(src), "to": str(dst), "audit_id": audit_id,
+                                                     "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
         _save_settings(ctx, settings)
     result.update({"copied": copied, "skipped_identical": skipped, "verified": verified, "conflicts": conflicts,
                    "failed": failed, "complete": complete, "audit_id": audit_id,

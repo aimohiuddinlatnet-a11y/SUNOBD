@@ -158,6 +158,20 @@ def _state_of(col: str, value: Any, now: Optional[datetime] = None) -> dict:
     return {"state": "valid", "holder": r["holder"], "expires_at": r["expires_at"], "id": r["id"]}
 
 
+def revoked_since(sha256: str, since_iso: Optional[str]) -> bool:
+    """True when a revocation of this audio hash (POST /api/l23/source-rights/revoke {sha256}) was recorded AFTER
+    ``since_iso`` (an attestation's creation time). Lets other attestation stores (video score, style profiles) honour
+    the shared revocation without one asset's revocation touching another's later attestation."""
+    if not sha256 or not since_iso:
+        return False
+    with db._lock:
+        r = _conn().execute("SELECT created_at FROM source_rights WHERE sha256=? AND basis='revoked' "
+                            "ORDER BY id DESC LIMIT 1", (sha256,)).fetchone()
+    if r is None:
+        return False
+    return store.parse_ts(r["created_at"]) > store.parse_ts(since_iso)
+
+
 def track_state(track_id: int, now: Optional[datetime] = None) -> dict:
     return _state_of("track_id", track_id, now)
 

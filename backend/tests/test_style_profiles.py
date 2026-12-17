@@ -16,7 +16,7 @@ from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import db  # noqa: E402
-from app.l23 import store  # noqa: E402
+from app.l23 import store, trust  # noqa: E402
 from app.style import analysis, profiles  # noqa: E402
 from app.style.router import router  # noqa: E402
 
@@ -91,7 +91,7 @@ def env(monkeypatch):
     monkeypatch.setattr(store, "_ready_for", None)
     app = FastAPI()
     app.include_router(router)
-    yield TestClient(app), Path(tmp)
+    yield TestClient(app, headers={"X-L23-UI-Session": trust.session_secret()}), Path(tmp)
     if db._db is not None:
         db._db.close()
 

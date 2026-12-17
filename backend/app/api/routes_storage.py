@@ -5,6 +5,7 @@ leave the old copy). A changed location takes effect when the backend restarts (
 """
 from __future__ import annotations
 
+import asyncio
 import threading
 import uuid
 from typing import Any, Optional
@@ -12,7 +13,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import storage
+from .. import storage, storage_relink
 
 router = APIRouter(prefix="/api/settings/storage", tags=["storage"])
 
@@ -27,6 +28,11 @@ class MigrateBody(BaseModel):
     role: str
     source: Optional[str] = None  # only the recorded previous location or the role's default is accepted
     dry_run: bool = False
+
+
+class RelinkBody(BaseModel):
+    role: str = "generated_music"
+    dry_run: bool = True  # default is the plan; a real run must say dry_run: false
 
 
 def _fail(exc: storage.StorageError) -> HTTPException:
@@ -112,3 +118,19 @@ async def migrate_status(job_id: str):
         if job is None:
             raise HTTPException(404, detail={"code": "unknown_job", "message": "unknown migration job"})
         return dict(job)
+
+
+@router.post("/relink")
+async def relink_storage(body: RelinkBody):
+    """After a finished, verified migrate: point library rows at the copy (only where it exists with the same SHA-256).
+    dry_run lists the rows; a real run backs the database up into app_backups first and is one transaction."""
+    from .. import db
+
+    def work():
+        with db._lock:
+            return storage_relink.relink(body.role, storage.default_context(), db.get_db(), live_db_path=db.DB_PATH,
+                                         dry_run=body.dry_run)
+    try:
+        return await asyncio.to_thread(work)
+    except storage.StorageError as exc:
+        raise _fail(exc)

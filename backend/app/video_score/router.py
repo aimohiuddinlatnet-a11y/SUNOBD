@@ -159,8 +159,21 @@ def media_roots():
 
 
 # --- attestations (rights gate) --------------------------------------------------------------------------------
+def _require_ui(request: Request) -> None:
+    """An attestation is a statement by the person at the desktop UI (WP09): the per-session secret is required and
+    MCP (X-L23-Actor: mcp, which strips the secret) or a bare API client is refused with RIGHTS_REQUIRED 403."""
+    from ..l23 import source_rights
+    from ..l23 import store as l23_store
+    if not source_rights.is_trusted_request(request.headers):
+        l23_store.append_audit(source_rights.actor_of(request.headers), "source.blocked", "video-score attestation",
+                               {"kind": "vs_attestation", "reason": "not the trusted UI session"})
+        raise L23Error(ErrorCode.RIGHTS_REQUIRED, "a video rights attestation can only be made from the trusted desktop UI",
+                       hint="Use the desktop app; it sends the per-session X-L23-UI-Session header.", status=403)
+
+
 @router.post("/attestations", status_code=201)
-def create_attestation(body: dict = Depends(json_body)):
+def create_attestation(request: Request, body: dict = Depends(json_body)):
+    _require_ui(request)
     att = rights.record_attestation(body, actor="ui")
     return _w(attestation=att)
 
@@ -309,6 +322,7 @@ def _register_asset(asset_id: str, path: Path, sha256: str, att: Attestation) ->
 async def upload_asset(request: Request, idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
     if idempotency_key is not None and not idempotency_key.strip():
         raise _bad("idempotency key must be a non-empty string")
+    _require_ui(request)
     asset_id = store.new_id()
     info = await _stream_upload(request, asset_id, jobs.config.max_upload_bytes)
     adir = jobs.asset_dir(asset_id)
@@ -344,11 +358,12 @@ class _FromRoot(_In):
 
 
 @router.post("/assets/from-root")
-def asset_from_root(body: dict = Depends(json_body),
+def asset_from_root(request: Request, body: dict = Depends(json_body),
                     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
     """Reference a file inside a server-configured media root (VS_MEDIA_ROOTS). The client names root INDEX plus a
     relative path; absolute paths, drive letters, '..' and URLs are refused. The file is not copied."""
     from . import media
+    _require_ui(request)
     b = _parse(_FromRoot, body)
     roots = media.approved_roots()
     if b.root_index >= len(roots):

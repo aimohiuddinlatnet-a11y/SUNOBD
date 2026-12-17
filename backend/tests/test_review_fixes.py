@@ -547,12 +547,12 @@ def test_upload_size_cap(client, monkeypatch):
     monkeypatch.setattr(routes_tracks, "MAX_UPLOAD_BYTES", 10)
     big = ("x.wav", b"RIFF" + b"\0" * 20, "audio/wav")
     assert client.post("/api/tracks/upload", files={"audio": big}).status_code == 413
-    assert client.post("/api/tracks", data={"model": "yue2"}, files={"audio": big}).status_code == 413
+    assert client.post("/api/tracks", data={"model": "yue2"}, headers=test_gen_queue.UI, files={"audio": big}).status_code == 413
     spec = {"engine": "ace_step", "batch": [{"request": {"prompt": "p"}, "takes": 1, "save": {}}]}
     assert client.post("/api/jobs", data={"spec": json.dumps(spec)}, files={"audio": big}).status_code == 413
     small = ("x.wav", b"RIFF", "audio/wav")
     assert client.post("/api/tracks/upload", files={"audio": small}).status_code == 400  # D-001: not decodable audio
-    assert client.post("/api/tracks", data={"model": "yue2"}, files={"audio": small}).status_code == 200
+    assert client.post("/api/tracks", data={"model": "yue2"}, headers=test_gen_queue.UI, files={"audio": small}).status_code == 200
 
 
 # ---------------------------------------------------------------- 19: proxy

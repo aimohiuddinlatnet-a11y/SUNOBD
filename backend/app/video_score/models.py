@@ -52,6 +52,7 @@ class Attestation(Strict):
     third_party_music_present: StrictBool
     allow_reference_audio: StrictBool = False
     third_party_music_licensed: StrictBool = False  # separately licensed third-party music (architecture 12.2)
+    expires_at: Optional[StrictStr] = None  # ISO-8601; omitted = no expiry (same convention as source_rights)
 
 
 class VideoAsset(Strict):

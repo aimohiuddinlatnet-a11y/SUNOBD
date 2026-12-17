@@ -186,6 +186,8 @@ def conn() -> sqlite3.Connection:
                     for stmt in _MIGRATIONS[v]:
                         c.execute(stmt)
                     c.execute("INSERT INTO vs_schema (version, applied_at) VALUES (?, ?)", (v, now_iso()))
+            if "expires_at" not in {r[1] for r in c.execute("PRAGMA table_info(vs_attestation)")}:  # WP09: attestation expiry
+                c.execute("ALTER TABLE vs_attestation ADD COLUMN expires_at TEXT")
             c.commit()
         _ready_for = id(c)
     return c

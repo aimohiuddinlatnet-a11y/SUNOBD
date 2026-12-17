@@ -271,12 +271,12 @@ async def run_all() -> None:
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         # -- POST /api/tracks still behaves as before (through track_store.store_track)
         r = await client.post("/api/tracks", data={"model": "yue2", "title": "Hello world", "lyrics": "la", "seed": "5", "params": '{"a": 1}', "abc": "X:1"},
-                              files={"audio": ("track.wav", b"RIFFdata", "audio/wav")})
+                              headers=UI, files={"audio": ("track.wav", b"RIFFdata", "audio/wav")})
         assert r.status_code == 200, r.text
         t = r.json()
         assert t["model"] == "yue2" and t["seed"] == 5 and t["params"] == {"a": 1} and t["abc_url"] and t["filename"].endswith("_Hello_world.wav")
         assert Path(db.get_track(t["id"])["audio_path"]).read_bytes() == b"RIFFdata"
-        r = await client.post("/api/tracks", data={"model": "nope"}, files={"audio": ("x.wav", b"x", "audio/wav")})
+        r = await client.post("/api/tracks", data={"model": "nope"}, headers=UI, files={"audio": ("x.wav", b"x", "audio/wav")})
         assert r.status_code == 400
 
         # -- bad specs -> 400, unknown id -> 404

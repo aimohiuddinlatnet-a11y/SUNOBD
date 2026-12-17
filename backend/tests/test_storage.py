@@ -313,3 +313,29 @@ def test_api_migrate_job_runs_to_completion(client, ctx, tmp_path):
     assert (old / "p2.json").exists()
     assert client.get("/api/settings/storage/migrate/unknown").status_code == 404
     assert any(e["event"] == "migrate_end" for e in client.get("/api/settings/storage/audit").json()["entries"])
+
+
+def test_writable_probe_makes_one_attempt_and_leaves_nothing(tmp_path, monkeypatch):
+    assert storage._writable(tmp_path) is True
+    assert list(tmp_path.iterdir()) == []
+    assert storage._writable(tmp_path / "missing") is False
+    # a refused create (a folder the user may not write to) must answer at once, not retry thousands of times
+    calls = []
+
+    def refuse(*a, **k):
+        calls.append(a)
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(storage.os, "open", refuse)
+    monkeypatch.setattr(storage.tempfile, "mkstemp", lambda *a, **k: pytest.fail("mkstemp retries a refused create 10 000 times"))
+    assert storage._writable(tmp_path) is False
+    assert len(calls) == 1
+
+
+def test_settings_file_with_a_utf8_bom_is_read(ctx, tmp_path):
+    """F12: PowerShell's `Set-Content -Encoding utf8` writes a BOM; the backend must not ignore such a file."""
+    target = tmp_path / "bom-models"
+    ctx.settings_file.parent.mkdir(parents=True, exist_ok=True)
+    ctx.settings_file.write_text(json.dumps({"version": 1, "locations": {"ai_models": str(target)}}), encoding="utf-8-sig")
+    assert ctx.settings_file.read_bytes()[:3] == b"\xef\xbb\xbf"
+    assert storage.load_settings(ctx)["locations"]["ai_models"] == str(target)

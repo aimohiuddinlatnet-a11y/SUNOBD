@@ -5,7 +5,7 @@ import hashlib
 import json
 from typing import Any, Optional
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -25,7 +25,7 @@ def _public(p: dict) -> dict:
     """Never leak anything but abstract data (there is nothing else in a profile, but be explicit)."""
     return {k: p.get(k) for k in ("id", "name", "kind", "revision", "traits", "analysis", "attestation", "source_sha256",
                                   "revisions", "created_at", "updated_at", "contains_audio", "voice_identity", "audit_id")
-            } | {"reference_audio_allowed": profiles.reference_allowed(p)}
+            } | {"reference_audio_allowed": profiles.reference_allowed(p), "attestation_state": profiles.attestation_state(p)}
 
 
 def _err(e: StyleError) -> JSONResponse:
@@ -46,6 +46,17 @@ def _guard(fn):
     return w
 
 
+def _require_ui(request: Request) -> None:
+    """A reference attestation is a statement by the person at the desktop UI (WP09): the per-session secret is required;
+    MCP and bare API clients are refused (RIGHTS_REQUIRED, 403) before any audio is decoded."""
+    from ..l23 import source_rights
+    from ..l23 import store as l23_store
+    if not source_rights.is_trusted_request(request.headers):
+        l23_store.append_audit(source_rights.actor_of(request.headers), "source.blocked", "style attestation",
+                               {"kind": "style_attestation", "reason": "not the trusted UI session"})
+        raise StyleError("RIGHTS_REQUIRED", "a reference attestation can only be made from the trusted desktop UI", 403)
+
+
 def _analyze(data: bytes, name: str, start: Optional[float] = None, end: Optional[float] = None) -> tuple[dict, dict]:
     y, sr = analysis.decode_audio(data, "." + name.rsplit(".", 1)[-1].lower() if "." in name else ".bin")
     if start is not None or end is not None:
@@ -61,6 +72,7 @@ class AttestIn(BaseModel):
     basis: str = ""
     document_ref: Optional[str] = None
     confirmed: bool = False
+    expires_at: Optional[str] = None  # ISO-8601, optional (omitted = no expiry)
 
 
 class FromRecordingIn(BaseModel):
@@ -125,8 +137,9 @@ def delete_recording(rid: str):
 
 @router.post("/profiles/from-reference", status_code=201)
 @_guard
-def from_reference(audio: UploadFile = File(...), name: str = Form(...), attestation: str = Form(...),
+def from_reference(request: Request, audio: UploadFile = File(...), name: str = Form(...), attestation: str = Form(...),
                    start_sec: Optional[float] = Form(None), end_sec: Optional[float] = Form(None)):
+    _require_ui(request)
     try:
         att = json.loads(attestation)
     except ValueError:
@@ -142,7 +155,8 @@ def from_reference(audio: UploadFile = File(...), name: str = Form(...), attesta
 
 @router.post("/profiles/from-recording", status_code=201)
 @_guard
-def from_recording(body: FromRecordingIn):
+def from_recording(request: Request, body: FromRecordingIn):
+    _require_ui(request)
     profiles.validate_attestation(body.attestation.model_dump())
     data, m = recordings.read_bytes(body.recording_id)
     a, t = _analyze(data, "x" + m["suffix"], body.start_sec, body.end_sec)
@@ -154,6 +168,13 @@ def from_recording(body: FromRecordingIn):
 @_guard
 def from_traits(body: TraitsIn):
     return _ok(profile=_public(profiles.create_from_traits(body.name, body.traits)))
+
+
+@router.post("/profiles/{pid}/revoke-attestation")
+@_guard
+def revoke_attestation(pid: str):
+    """Restriction (like source-rights revoke): no UI session needed. Reference audio is refused afterwards."""
+    return _ok(profile=_public(profiles.revoke_attestation(pid)))
 
 
 @router.get("/profiles")

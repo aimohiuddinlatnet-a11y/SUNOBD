@@ -29,6 +29,10 @@ class StyleError(ValueError):
         self.code, self.status = code, status
 
 
+def _now_precise() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -114,6 +118,42 @@ def artist_descriptor(text: str) -> dict:
 
 
 # ---------------------------------------------------------------- attestation
+def _expiry(value: Any) -> Optional[str]:
+    """Optional ISO-8601 expiry (same convention as source_rights): None when omitted; must be in the future."""
+    if value in (None, ""):
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).strip())
+    except ValueError:
+        raise StyleError("INVALID_INPUT", "expires_at must be an ISO-8601 time") from None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    if dt <= datetime.now(timezone.utc):
+        raise StyleError("CONSENT_REVOKED", "the attestation has already expired (expires_at is in the past)", 403)
+    return dt.isoformat()
+
+
+def attestation_state(p: dict) -> str:
+    """none | valid | expired | revoked. Revoked = revoked here (revoke_attestation) or the reference file's sha256 was
+    revoked through the shared source-rights table (POST /api/l23/source-rights/revoke)."""
+    a = p.get("attestation")
+    if not a or a.get("confirmed") is not True:
+        return "none"
+    if a.get("revoked_at"):
+        return "revoked"
+    sha = p.get("source_sha256")
+    if sha:  # POST /api/l23/source-rights/revoke {sha256} recorded after this attestation was made
+        from ..l23 import source_rights
+        if source_rights.revoked_since(sha, a.get("attested_ts")):
+            return "revoked"
+    exp = a.get("expires_at")
+    if exp:
+        dt = datetime.fromisoformat(exp)
+        if (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)) <= datetime.now(timezone.utc):
+            return "expired"
+    return "valid"
+
+
 def validate_attestation(att: Any) -> dict:
     if not isinstance(att, dict):
         raise StyleError("RIGHTS_REQUIRED", "source-rights attestation is required for a reference", 403)
@@ -125,7 +165,7 @@ def validate_attestation(att: Any) -> dict:
     if basis in DOC_REQUIRED and not doc:
         raise StyleError("RIGHTS_REQUIRED", f"basis '{basis}' needs a document_ref (license or permission reference)", 403)
     return {"rights_holder": holder[:200], "basis": basis, "document_ref": doc[:300] or None, "confirmed": True,
-            "attested_at": _now(), "attested_by": "local-user"}
+            "attested_at": _now(), "attested_ts": _now_precise(), "attested_by": "local-user", "expires_at": _expiry(att.get("expires_at"))}
 
 
 def _audit(action: str, pid: str, details: dict) -> Optional[int]:
@@ -191,6 +231,22 @@ def create_from_analysis(name: str, analysis: dict, traits: dict, attestation: d
     return _new(name, "reference", _clean_traits(traits), analysis, att, sha256)
 
 
+def revoke_attestation(pid: str) -> dict:
+    """Revoke a profile's reference attestation (a restriction: no UI session needed). The profile's traits stay, but
+    reference audio is no longer allowed; the file hash is revoked in the shared source-rights table."""
+    with _lock:
+        p = get(pid)
+        a = p.get("attestation")
+        if not a:
+            raise StyleError("INVALID_INPUT", "this profile has no attestation to revoke", 400)
+        if not a.get("revoked_at"):
+            a["revoked_at"] = _now()
+            p["updated_at"] = a["revoked_at"]
+            _write(p)
+    _audit("style.attestation.revoke", pid, {"source_sha256": p.get("source_sha256")})
+    return p
+
+
 def create_from_traits(name: str, traits: dict, kind: str = "traits") -> dict:
     return _new(name, kind, _clean_traits(traits))
 
@@ -251,7 +307,8 @@ def delete(pid: str) -> None:
 
 def reference_allowed(p: dict) -> bool:
     a = p.get("attestation")
-    return bool(a and a.get("confirmed") is True and a.get("basis") in ATTEST_BASES and p.get("source_sha256"))
+    return bool(a and a.get("confirmed") is True and a.get("basis") in ATTEST_BASES and p.get("source_sha256")
+                and attestation_state(p) == "valid")
 
 
 def verify_reference(pid: str, data: bytes) -> bool:

@@ -105,7 +105,7 @@ def env():
     register_l23(app)
     assert register_video_score(app) is True
     e = Env()
-    e.client, e.stub, e.tmp = TestClient(app, base_url="http://127.0.0.1:9000"), stub, Path(tmp)
+    e.client, e.stub, e.tmp = TestClient(app, base_url="http://127.0.0.1:9000", headers={"X-L23-UI-Session": __import__("app.l23.trust", fromlist=["x"]).session_secret()}), stub, Path(tmp)
     c = e.client
     up = _upload(c)
     e.asset_id = up["asset_id"]

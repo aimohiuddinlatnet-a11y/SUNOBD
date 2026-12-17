@@ -80,7 +80,7 @@ def env():
     register_l23(app)
     assert register_video_score(app) is True
     e = Env()
-    e.client = TestClient(app, base_url="http://127.0.0.1:9000")
+    e.client = TestClient(app, base_url="http://127.0.0.1:9000", headers={"X-L23-UI-Session": __import__("app.l23.trust", fromlist=["x"]).session_secret()})
     yield e
     jobs.shutdown()
     media.set_approved_roots(None)
