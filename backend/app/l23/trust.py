@@ -48,6 +48,24 @@ def require_trusted(value: Optional[str], what: str) -> None:
                        hint=f"Use the desktop app; it sends the per-session {UI_SESSION_HEADER} header.", status=403)
 
 
+class McpNeverTrustedMiddleware:
+    """Pure ASGI middleware: a request that says it comes from the MCP server (X-L23-Actor: mcp) loses the UI-session
+    header before any route sees it, so MCP is refused identically by every trusted-UI gate (attestation, consent
+    review, voice activation / jobs, export ...) even if it somehow held the secret. A hostile local process can of
+    course omit the actor header; the secret itself is the boundary (see the module docstring)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http":
+            headers = scope.get("headers") or []
+            if any(k == b"x-l23-actor" and v.strip().lower() == b"mcp" for k, v in headers):
+                scope = dict(scope)
+                scope["headers"] = [(k, v) for k, v in headers if k != UI_SESSION_HEADER.lower().encode("latin-1")]
+        await self.app(scope, receive, send)
+
+
 def bootstrap_allowed(client_host: Optional[str], origin: Optional[str], host: Optional[str]) -> bool:
     """Loopback peer plus an allowed Origin (loopback host, or equal to the request's own Host)."""
     if (client_host or "").lower() not in _LOOPBACK:

@@ -52,7 +52,7 @@ def submit_gate(key: Optional[str], engine: str, entries: list[dict], audio: Opt
                        {"code": exc.code.value, "engine": engine, "batch_index": i})
             raise
         try:
-            source_rights.resolve(req, audio is not None, trusted)
+            source_rights.resolve(req, audio is not None, trusted, e.get("save"))
         except L23Error as exc:
             _audit("job.submit_blocked", "source_rights", {"code": exc.code.value, "engine": engine, "batch_index": i,
                                                            "reason": exc.message})
@@ -76,7 +76,7 @@ def submit_done(key: Optional[str], engine: str, entries: list[dict], audio: Opt
             return [int(x) for x in json.loads(rec["job_id"])]
     sha = hashlib.sha256(audio).hexdigest() if audio else None
     for jid, e in zip(ids, entries):
-        rec = source_rights.resolve(e["request"], audio is not None)
+        rec = source_rights.resolve(e["request"], audio is not None, True, e.get("save"))
         if rec is not None:  # D-002: every source-taking job leaves a rights record + audit event
             source_rights.record(rec, "job.submit", job_id=jid, sha256=sha)
         pid = e["request"].get("voice_profile_id")
@@ -86,11 +86,11 @@ def submit_done(key: Optional[str], engine: str, entries: list[dict], audio: Opt
     return ids
 
 
-def start_gate(job_id: int, request: dict, has_audio: bool = False) -> dict:
+def start_gate(job_id: int, request: dict, has_audio: bool = False, save: Optional[dict] = None) -> dict:
     """Run right before the engine call. Returns the request without the voice rights fields. A failed check raises
     gen_queue.JobError whose text starts with the error code (CONSENT_REVOKED / RIGHTS_REQUIRED)."""
     try:
-        rec = source_rights.resolve(request, has_audio)
+        rec = source_rights.resolve(request, has_audio, True, save)  # expiry / revocation / mismatch re-checked now
         if rec is not None and not source_rights.job_recorded(job_id):
             raise L23Error(ErrorCode.RIGHTS_REQUIRED, "no source-rights record exists for this job")
     except L23Error as exc:

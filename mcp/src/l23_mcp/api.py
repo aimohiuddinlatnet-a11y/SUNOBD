@@ -36,7 +36,9 @@ _HTTP_HINTS = {
 
 class Api:
     def __init__(self, cfg: Config, transport: httpx.AsyncBaseTransport | None = None):
-        headers = {"User-Agent": "l23-mcp/0.1"}
+        # X-L23-Actor: mcp on EVERY call: the backend audits it as 'mcp' and never treats it as the trusted desktop UI
+        # (it strips the UI-session header from such requests), so MCP can never attest rights or approve consent.
+        headers = {"User-Agent": "l23-mcp/0.1", "X-L23-Actor": "mcp"}
         if cfg.token:
             headers["X-L23-Token"] = cfg.token
         self._c = httpx.AsyncClient(base_url=cfg.base_url, headers=headers, timeout=cfg.timeout, transport=transport)

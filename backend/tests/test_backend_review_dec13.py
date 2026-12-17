@@ -254,10 +254,16 @@ def test_transcribe_route_says_504_on_timeout(am, monkeypatch):
         raise gen_queue.SheetSageTimeout("YuE2's server did not write the notes within 10 minutes")
 
     monkeypatch.setattr(gen_queue, "sheetsage_transcribe", slow)
+    from app.l23 import register_l23, source_rights, trust
     app = FastAPI()
     app.include_router(routes_engines.router)
+    register_l23(app)  # WP-03: the uploaded song needs a source-rights declaration from the trusted UI
+    ui = {trust.UI_SESSION_HEADER: trust.session_secret(),
+          source_rights.DECL_HEADER: '{"basis":"attested","attested":true,"holder":"Fake Holder"}'}
     with TestClient(app) as c:
-        r = c.post("/api/engines/ace_music/transcribe", files={"file": ("a.mp3", b"ID3 x", "audio/mpeg")})
+        denied = c.post("/api/engines/ace_music/transcribe", files={"file": ("a.mp3", b"ID3 x", "audio/mpeg")})
+        assert denied.status_code == 403 and denied.json()["error"]["code"] == "RIGHTS_REQUIRED"
+        r = c.post("/api/engines/ace_music/transcribe", files={"file": ("a.mp3", b"ID3 x", "audio/mpeg")}, headers=ui)
     assert r.status_code == 504 and "within 10 minutes" in r.json()["detail"]
     assert not gen_queue.gpu_borrow.locked()
 

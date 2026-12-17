@@ -197,6 +197,9 @@ def test_vox003_library_asset_keeps_provenance_and_needs_rights(env):
     assert code_of(voice.add_asset_from_library, p["id"], tid, "reference") == ErrorCode.RIGHTS_REQUIRED
     assert code_of(voice.add_asset_from_library, p["id"], tid, "reference", "vocals") == ErrorCode.INVALID_INPUT
     _, p2 = enrolled()
+    from app.l23 import source_rights  # WP-03: an uploaded library track needs its own rights attestation first
+    assert code_of(voice.add_asset_from_library, p2["id"], tid, "reference") == ErrorCode.RIGHTS_REQUIRED
+    source_rights.attest_track(tid, "Fake Holder")
     a = voice.add_asset_from_library(p2["id"], tid, "reference")
     assert a["provenance"]["track_id"] == tid and a["provenance"]["source"] == "library"
     assert a["provenance"]["track_model"] == "upload" and "path" not in json.dumps(a).lower()
@@ -253,15 +256,16 @@ def test_vox006_convert_refused_not_available_without_runtime(env):
     ref = voice.add_asset(p["id"], synth_wav(4, seed=22), "reference", "upload")
     body = {"kind": "voice_convert", "voice_profile_id": p["id"], "purpose": "preview",
             "params": {"source_asset_id": src["id"], "reference_asset_id": ref["id"], "preview_seconds": 20}}
-    r = client.post("/api/l23/voice/jobs", json=body)
+    assert client.post("/api/l23/voice/jobs", json=body).status_code == 403  # WP-03: trusted desktop UI only
+    r = client.post("/api/l23/voice/jobs", json=body, headers=TRUSTED)
     assert r.status_code == 409 and r.json()["error"]["code"] == "NOT_AVAILABLE"
     assert "owner approval" in r.json()["error"]["message"]            # GPL runtime is approval-gated
     with db._lock:
         assert store.conn().execute("SELECT COUNT(*) FROM voice_job").fetchone()[0] == 0   # nothing queued, no audio
     body["params"]["preview_seconds"] = 45
-    assert client.post("/api/l23/voice/jobs", json=body).json()["error"]["code"] == "INVALID_INPUT"
+    assert client.post("/api/l23/voice/jobs", json=body, headers=TRUSTED).json()["error"]["code"] == "INVALID_INPUT"
     body["purpose"] = "training"
-    assert client.post("/api/l23/voice/jobs", json=body).json()["error"]["code"] == "INVALID_INPUT"
+    assert client.post("/api/l23/voice/jobs", json=body, headers=TRUSTED).json()["error"]["code"] == "INVALID_INPUT"
     audit = client.get("/api/l23/audit?limit=500").json()
     assert any(e["action"] == "voice_job.refused" and e["details"]["code"] == "NOT_AVAILABLE" for e in audit["items"])
 
@@ -474,6 +478,27 @@ def test_runtime_availability_reports_missing_pieces(env):
     assert items["seed_vc"]["gpl"] is True and any("owner approval" in m for m in items["seed_vc"]["missing"])
     assert any("weight rmvpe" in m for m in items["rvc"]["missing"])
     assert all(len(w.sha256) == 64 for s in voice_runtime.RUNTIMES.values() for w in s.weights)
+
+
+def test_voice_engine_disabled_state_and_hash_mismatch_refused(env):
+    d, client = env
+    items = {i["runtime"]: i for i in client.get("/api/l23/voice/runtimes").json()["items"]}
+    assert items["rvc"]["state"] == "weights_not_installed" and "not installed" in items["rvc"]["state_label"]
+    assert items["rvc"]["available"] is False
+    # a wrong file at the right path is refused, never trusted (tiny fake bytes, not a model)
+    w = voice_runtime.RUNTIMES["rvc"].weights[0]
+    f = d / "no-models" / "rvc" / w.relpath
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(b"x" * w.size)
+    a = voice_runtime.availability("rvc")
+    assert a["available"] is False and a["state"] == "weights_hash_mismatch" and any("hash mismatch" in m for m in a["missing"])
+    # backend refuses inference and training without verified weights, even with valid consent
+    _, p = enrolled()
+    for kind in ("voice_train", "voice_infer"):
+        assert code_of(voice.submit_job, kind, p["id"], "training" if kind == "voice_train" else "render", {}) in (
+            ErrorCode.NOT_AVAILABLE, ErrorCode.INVALID_INPUT)
+    with db._lock:
+        assert store.conn().execute("SELECT COUNT(*) FROM voice_job").fetchone()[0] == 0
 
 
 def test_profile_api_has_no_paths(env):

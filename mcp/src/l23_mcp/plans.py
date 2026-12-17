@@ -21,7 +21,8 @@ TASKS = (GENERATE, *APPROVAL_TASKS)
 # keys that could carry a filesystem path, URL, model file, command or credential: refused anywhere in parameters
 _FORBIDDEN_KEY = re.compile(
     r"(?i)(path|(^|_)files?($|_)|(^|_)dir($|_)|directory|folder|(^|_)(url|uri)($|_)|lora|checkpoint|weights|"
-    r"(^|_)samples?($|_)|reference|ref_audio|token|secret|password|shell|cmd|command|exec|script|consent|grant)")
+    r"(^|_)samples?($|_)|reference|ref_audio|token|secret|password|shell|cmd|command|exec|script|consent|grant|"
+    r"rights|attest|holder|(^|_)(src|ctx|init|context|source|input)_?audio)")
 _ALLOWED_KEYS = {"audio_format"}
 _VOICE_KEYS = {"voice_profile_id", "voice_profile", "voice", "purpose", "commercial"}
 _TRANSFER_KEY = re.compile(r"(?i)(export|upload|transfer|publish|share|send)")

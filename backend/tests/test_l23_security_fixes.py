@@ -181,8 +181,19 @@ def test_start_gate_blocks_job_without_record_and_strips_declaration(env):
 
 
 # ---------------------------------------------------------------------------------------------- E-06
-def test_stems_and_export_of_uploaded_track_need_attestation(env):
+def test_stems_and_export_of_uploaded_track_need_attestation(env, monkeypatch):
     app, d = env
+    # Never start a real Demucs run from a unit test: only the rights gate is under test here.
+    from app import stems as _stems
+    from app.api import routes_stems as _routes_stems
+    started: list[int] = []
+
+    async def _fake_start(track_id, force=False):
+        started.append(track_id)
+        return _stems.StemJob(status="done")
+
+    monkeypatch.setattr(_routes_stems.stems, "start", _fake_start)
+    monkeypatch.setattr(_routes_stems.features, "has_demucs", lambda: True)
     cl = local(app)
     up = cl.post("/api/tracks/upload", files={"audio": ("a.wav", wav_bytes(), "audio/wav")}).json()["id"]
     assert cl.post(f"/api/tracks/{up}/stems").status_code == 403
@@ -192,7 +203,8 @@ def test_stems_and_export_of_uploaded_track_need_attestation(env):
     r = cl.post("/api/l23/source-rights", json={"track_id": up, "holder": "Fake Holder", "attested": True}, headers=UI)
     assert r.status_code == 200
     assert cl.get(f"/api/tracks/{up}/download").status_code == 200
-    assert cl.post(f"/api/tracks/{up}/stems").status_code != 403  # past the rights gate (engine absent -> 409)
+    assert cl.post(f"/api/tracks/{up}/stems").status_code == 200  # past the rights gate; separation stubbed
+    assert started == [up]
     gid = gen_track(d)
     assert cl.get(f"/api/tracks/{gid}/download").status_code == 200
     passed = [e for e in store.list_audit(500)["items"] if e["action"] == "source.gate_passed"]

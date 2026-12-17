@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
 from .. import db, features, midi
+from ..l23 import source_rights
 from ..config import ALLOW_CONCURRENT_MODELS
 from ..gen_queue import queue as gen_queue
 from ..orchestrator.manager import manager
@@ -52,8 +53,10 @@ async def cancel_midi(track_id: int, source: str):
 async def start_midi(track_id: int, source: str, force: bool = False):
     if source not in midi.SOURCES:
         raise HTTPException(status_code=404, detail="unknown source")
-    if not db.get_track(track_id):
+    row = db.get_track(track_id)
+    if not row:
         raise HTTPException(status_code=404, detail="track not found")
+    source_rights.gate_track(row, "midi")  # WP-03: notes/MIDI of an uploaded track need a valid attestation
     # SheetSage2 has the GPU (gen_queue.gpu_borrow): when it is done, the engine that had the GPU before is started
     # again, which would stop YuE2 under this transcription.
     if gen_queue.gpu_borrowed():
@@ -96,6 +99,9 @@ async def delete_midi(track_id: int):
 async def midi_file(track_id: int, source: str):
     if source not in midi.SOURCES:
         raise HTTPException(status_code=404, detail="unknown source")
+    row = db.get_track(track_id)
+    if row is not None:
+        source_rights.gate_track(row, "midi_export")  # an export of a revoked / expired attestation is refused
     path = db.get_track_midi(track_id).get(source)
     if not path or not Path(path).exists():
         raise HTTPException(status_code=404, detail="MIDI file not found")

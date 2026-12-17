@@ -57,7 +57,8 @@ _DIGITS = {"en": "0123456789", "bn": "০১২৩৪৫৬৭৮৯"}
 
 # --- paths ---------------------------------------------------------------------------------------------------------
 def _root() -> Path:
-    return Path(db.DATA_DIR) / "l23_voice"
+    from .. import storage
+    return storage.active_path("voice_profiles", Path(db.DATA_DIR) / "l23_voice")
 
 
 def profile_dir(profile_id: str) -> Path:
@@ -347,6 +348,8 @@ def add_asset_from_library(profile_id: str, track_id: int, role: str, stem: Opti
     data = src.read_bytes()
     if data[:4] != b"RIFF":
         data = _ffmpeg_to_wav(src)
+    from . import source_rights  # WP-03: an uploaded track needs a valid (not missing / expired / revoked) attestation
+    source_rights.gate_track(row, "voice_asset", actor)
     prov = {"track_id": int(track_id), "track_model": row["model"], "stem": stem,
             "track_created_at": row["created_at"]}
     return add_asset(profile_id, data, role, "library", take_id=f"track-{int(track_id)}", provenance=prov,
@@ -677,8 +680,66 @@ def _validate_params(c: sqlite3.Connection, kind: str, profile: sqlite3.Row, pur
     return out, warnings
 
 
+def source_gate(asset: Any, decl: Optional[dict] = None, trusted: bool = False, actor: str = "ui",
+                at_start: bool = False) -> Optional[dict]:
+    """WP-03: the sung guide recording of a voice_convert / voice_infer job needs its own source rights (the singer's
+    consent covers the voice, not the performance). mic = recorded live (no gate); library = the library track's
+    record (own-generated passes, an uploaded track needs a valid attestation); upload = an attestation of that
+    exact file (sha256) made by the trusted UI, re-checked when the job starts. Raises RIGHTS_REQUIRED / CONSENT_REVOKED."""
+    from . import source_rights as sr
+    if asset["source"] == "mic":
+        return None
+    try:
+        prov = json.loads(asset["provenance"] or "{}")
+    except (TypeError, ValueError):
+        prov = {}
+    tid = prov.get("track_id")
+    if asset["source"] == "library" and isinstance(tid, int):
+        row = db.get_track(tid)
+        if row is None:
+            raise L23Error(ErrorCode.RIGHTS_REQUIRED, "the library track this recording came from no longer exists")
+        return {"basis": sr._require_track_usable(row), "track_id": tid}
+    sha = asset["sha256"]
+    st = sr.sha_state(sha)
+    if st["state"] == "valid":
+        return {"basis": "attested", "sha256": sha}
+    if st["state"] in ("revoked", "expired"):
+        raise sr._revoked(f"the rights attestation for this recording was {st['state']}")
+    if at_start:
+        raise L23Error(ErrorCode.RIGHTS_REQUIRED, "no rights attestation exists for this guide recording")
+    rec = sr.require_source_rights(decl, kind="voice_source", trusted=trusted, actor=actor, sha256=sha)
+    if rec["basis"] != "attested":
+        raise L23Error(ErrorCode.RIGHTS_REQUIRED, "an uploaded guide recording needs a rights attestation")
+    return rec
+
+
+def cancel_source_dependent(track_id: Optional[int] = None, sha256: Optional[str] = None, actor: str = "ui") -> list[str]:
+    """Cancel queued/running voice jobs whose guide recording is the given library track or file hash (a revoked
+    source attestation). Returns the job ids."""
+    out: list[str] = []
+    with db._lock:
+        c = store.conn()
+        rows = c.execute("SELECT id, params FROM voice_job WHERE status IN ('queued','running') "
+                         "AND kind IN ('voice_convert','voice_infer')").fetchall()
+        for r in rows:
+            aid = json.loads(r["params"]).get("source_asset_id")
+            a = c.execute("SELECT sha256, provenance FROM voice_asset WHERE id=?", (str(aid),)).fetchone() if aid else None
+            if a is None:
+                continue
+            try:
+                t = json.loads(a["provenance"] or "{}").get("track_id")
+            except (TypeError, ValueError):
+                t = None
+            if (track_id is not None and t == track_id) or (sha256 is not None and a["sha256"] == sha256):
+                out.append(r["id"])
+    for jid in out:
+        cancel_job(jid, actor)
+    return out
+
+
 def submit_job(kind: str, voice_profile_id: str, purpose: str, params: dict, project_id: Optional[str] = None,
-               commercial: bool = False, actor: str = "ui") -> dict:
+               commercial: bool = False, actor: str = "ui", source_decl: Optional[dict] = None,
+               trusted: bool = False) -> dict:
     """Queue a voice job only if rights pass AND the runtime + verified weights are present. Otherwise a typed
     error (RIGHTS_REQUIRED / CONSENT_REVOKED / NOT_AVAILABLE / INVALID_INPUT); the refusal is audited."""
     if kind not in KINDS:
@@ -691,6 +752,10 @@ def submit_job(kind: str, voice_profile_id: str, purpose: str, params: dict, pro
             c = store.conn()
             prof = _profile(c, voice_profile_id)
             clean, warnings = _validate_params(c, kind, prof, purpose, params)
+            src_asset = (c.execute("SELECT * FROM voice_asset WHERE id=?", (clean["source_asset_id"],)).fetchone()
+                         if clean.get("source_asset_id") else None)
+        if src_asset is not None:
+            source_gate(src_asset, source_decl, trusted, actor)
         runtime = voice_runtime.TASK_RUNTIME[kind]
         voice_runtime.require(kind)  # NOT_AVAILABLE unless venv, pinned checkout, worker and verified weights exist
     except L23Error as exc:
@@ -755,6 +820,12 @@ def run_job(job_id: str) -> dict:
             return job
         try:  # use-time checks; weight hashing in require() happens outside the DB lock
             rights.check_voice_use(job["profile_id"], job["purpose"], job["project_id"], commercial=job["commercial"])
+            if job["params"].get("source_asset_id"):  # the guide recording's own rights, re-checked at start
+                with db._lock:
+                    sa = store.conn().execute("SELECT * FROM voice_asset WHERE id=?",
+                                              (job["params"]["source_asset_id"],)).fetchone()
+                if sa is not None:
+                    source_gate(sa, at_start=True)
             adapter = voice_runtime.require(job["kind"])
         except L23Error as exc:
             with db._lock:

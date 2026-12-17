@@ -14,9 +14,10 @@ import re
 import shutil
 from pathlib import Path
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from ..config import ACE_STEP_DIR
+from ..l23 import source_rights
 
 router = APIRouter(prefix="/api/lora-dataset", tags=["lora-dataset"])
 
@@ -40,11 +41,18 @@ def _unique_dest(target_dir: Path, filename: str) -> Path:
 
 @router.post("/upload")
 async def upload_dataset_files(
+    request: Request,
     dataset_name: str = Form(...),
     files: list[UploadFile] = File(...),
 ):
     if not files:
         raise HTTPException(status_code=400, detail="No files provided")
+    # WP-03: training audio needs an attestation (trusted UI session + X-L23-Source-Rights), never own_generated
+    rec = source_rights.require_for_request(request, kind="lora_dataset_upload", record_it=False)
+    if rec["basis"] != "attested":
+        raise source_rights.L23Error(source_rights.ErrorCode.RIGHTS_REQUIRED,
+                                     "training data needs a rights attestation from the desktop UI")
+    source_rights.record(rec, "lora_dataset_upload", actor=source_rights.actor_of(request.headers))
 
     safe_name = _sanitize_dataset_name(dataset_name)
     target_dir = ACE_STEP_DIR / "datasets" / safe_name

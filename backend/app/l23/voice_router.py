@@ -8,12 +8,12 @@ import asyncio
 import json
 from typing import Any, Optional
 
-from fastapi import APIRouter, BackgroundTasks, File, Form, Header, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, Header, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 
 from .. import db
-from . import trust, voice, voice_runtime, wiring
+from . import source_rights, trust, voice, voice_runtime, wiring
 from .errors import SCHEMA_VERSION, ErrorCode, L23Error
 
 router = APIRouter(prefix="/api/l23/voice", tags=["l23-voice"])
@@ -22,6 +22,20 @@ TRUSTED_UI_HEADER = trust.UI_SESSION_HEADER
 
 def _wrap(**data: Any) -> dict:
     return {"schema_version": SCHEMA_VERSION, **data}
+
+
+def _trusted_request(request: Request, what: str) -> None:
+    """Trusted desktop UI only: the per-session secret AND not the MCP actor (X-L23-Actor: mcp), identically for
+    direct API calls and MCP."""
+    if not source_rights.is_trusted_request(request.headers):
+        store_audit_denied(request, what)
+        raise L23Error(ErrorCode.RIGHTS_REQUIRED, f"{what} is only available from the trusted desktop UI",
+                       hint=f"Use the desktop app; it sends the per-session {trust.UI_SESSION_HEADER} header.", status=403)
+
+
+def store_audit_denied(request: Request, what: str) -> None:
+    from . import store
+    store.append_audit(source_rights.actor_of(request.headers), "voice.denied", what, {"reason": "not trusted"})
 
 
 def _trusted(value: Optional[str], what: str) -> None:
@@ -76,6 +90,7 @@ class JobIn(_Strict):
     params: dict = {}
     project_id: Optional[str] = None
     commercial: bool = False
+    source_rights: Optional[dict] = None  # rights declaration for an uploaded guide recording (voice_convert / voice_infer)
 
 
 class ExportIn(_Strict):
@@ -117,7 +132,8 @@ async def add_asset(profile_id: str, file: UploadFile = File(...), role: str = F
 
 
 @router.post("/profiles/{profile_id}/assets/from-library", status_code=201)
-async def add_library_asset(profile_id: str, body: LibraryAssetIn):
+async def add_library_asset(profile_id: str, body: LibraryAssetIn, request: Request):
+    _trusted_request(request, "using a library track as a voice recording")
     a = await asyncio.to_thread(voice.add_asset_from_library, profile_id, body.track_id, body.role, body.stem)
     return _wrap(asset=a)
 
@@ -164,9 +180,11 @@ async def delete(profile_id: str, x_l23_trusted_ui: Optional[str] = Header(None,
 
 
 @router.post("/jobs", status_code=201)
-async def submit(body: JobIn, background: BackgroundTasks):
+async def submit(body: JobIn, background: BackgroundTasks, request: Request):
+    _trusted_request(request, "voice conversion / training")  # WP-03: never from MCP or a bare API client
     job = await asyncio.to_thread(voice.submit_job, body.kind, body.voice_profile_id, body.purpose, body.params,
-                                  body.project_id, body.commercial)
+                                  body.project_id, body.commercial, source_rights.actor_of(request.headers),
+                                  body.source_rights, True)
     background.add_task(voice.run_job, job["id"])  # one at a time (voice._run_lock); rights re-checked at start
     return _wrap(job=job)
 

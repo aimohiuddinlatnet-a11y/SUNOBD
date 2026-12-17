@@ -14,7 +14,7 @@ It talks only to the loopback backend HTTP API. No shell, no file paths, no cons
 Env: `L23_API_URL` (default `http://127.0.0.1:9000`, the backend's `run.bat` port; must be loopback), `L23_API_TOKEN` (optional, sent as `X-L23-Token`).
 
 ## Register with Claude Code (run it yourself; this repo never does)
-    claude mcp add l23-music-studio --scope user --env L23_API_URL=http://127.0.0.1:9000 -- "E:\SUNOMUSIC\source\mcp\.venv\Scripts\python.exe" -m l23_mcp.server
+    claude mcp add l23-music-studio --scope user --env L23_API_URL=http://127.0.0.1:9000 -- "<path-to>\source\mcp\.venv\Scripts\python.exe" -m l23_mcp.server
 
 For Claude Desktop copy `claude_config_example.json` into its config and replace the placeholders. Keep the token out of Git.
 

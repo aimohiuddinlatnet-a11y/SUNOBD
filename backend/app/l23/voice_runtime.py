@@ -168,8 +168,19 @@ def availability(runtime: str, verify_hashes: bool = True) -> dict:
             missing.append(f"weight {w.name} ({w.licence}, {w.size} bytes, not approved/downloaded)")
         elif p.stat().st_size != w.size or (verify_hashes and sha256_file(p) != w.sha256):
             missing.append(f"weight {w.name} hash mismatch")
+    wmissing = [m for m in missing if m.startswith("weight ") and "hash mismatch" not in m]
+    wbad = [m for m in missing if m.startswith("weight ") and "hash mismatch" in m]
+    if not missing:
+        state, label = "ready", "ready"
+    elif wbad:
+        state, label = "weights_hash_mismatch", "Voice weights failed verification (hash mismatch); engine disabled."
+    elif wmissing:
+        state, label = "weights_not_installed", "Voice weights not installed/approved; the voice engine is disabled."
+    else:
+        state, label = "runtime_incomplete", "Voice runtime incomplete; the voice engine is disabled."
     return {"runtime": runtime, "licence": spec.licence, "gpl": spec.gpl, "repo": spec.repo,
-            "pinned_sha": spec.pinned_sha, "tasks": list(spec.tasks), "available": not missing, "missing": missing}
+            "pinned_sha": spec.pinned_sha, "tasks": list(spec.tasks), "available": not missing, "missing": missing,
+            "state": state, "state_label": label}
 
 
 class VoiceAdapter(Protocol):

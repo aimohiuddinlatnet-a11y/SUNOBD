@@ -80,6 +80,7 @@ async def stem_file(track_id: int, stem_name: str):
     if not row or not row["stems_json"]:
         raise HTTPException(status_code=404, detail="stems not found")
     voice.track_gate(row, "playback")  # stems of a deleted/revoked voice are not served (VOX-011)
+    source_rights.gate_track(row, "stems_export")  # WP-03: a revoked / expired attestation stops serving the stems
     path = json.loads(row["stems_json"]).get(stem_name)
     if not path or not Path(path).exists():
         raise HTTPException(status_code=404, detail="stem file not found")

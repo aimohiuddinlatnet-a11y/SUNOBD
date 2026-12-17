@@ -19,6 +19,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from ..config import MODELS
+from ..l23 import proxy_gate
+from ..l23.errors import L23Error
 from ..orchestrator.manager import manager
 from ..orchestrator.state import ModelStatus
 
@@ -164,6 +166,10 @@ def _make_proxy_route(model_id: str):
         refusal = check_upstream_path(prefix, request.method, path)
         if refusal is not None:
             return JSONResponse({"error": refusal[1]}, status_code=refusal[0])
+        try:  # WP-03: source rights / trust / path-in-body, before anything reaches the engine
+            await proxy_gate.enforce(prefix, request.method, path, request)
+        except L23Error as exc:
+            return JSONResponse(exc.to_dict(), status_code=exc.status)
         rs = manager.state.models[model_id]
         if rs.status != ModelStatus.RUNNING:
             return JSONResponse({"error": f"model '{model_id}' is not active"}, status_code=503)

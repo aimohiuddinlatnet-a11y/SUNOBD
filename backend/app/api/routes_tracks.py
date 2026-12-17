@@ -130,7 +130,9 @@ async def save_track(
     params: str = Form("{}"),
     abc: Optional[str] = Form(None),
     audio: UploadFile = File(...),
+    x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor"),
 ):
+    source_rights.refuse_mcp(x_l23_actor, "track save")  # WP-03
     if model not in ALLOWED_TRACK_MODELS:
         raise HTTPException(status_code=400, detail=f"unknown track model/origin '{model}'")
     check_upload_size(audio)
@@ -162,7 +164,9 @@ async def save_track(
 async def upload_track(
     audio: UploadFile = File(...),
     title: Optional[str] = Form(None),
+    x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor"),
 ):
+    source_rights.refuse_mcp(x_l23_actor, "track upload")  # WP-03
     ext = (audio.filename or "").rsplit(".", 1)[-1].lower()
     if ext not in UPLOAD_AUDIO_EXT:
         raise HTTPException(

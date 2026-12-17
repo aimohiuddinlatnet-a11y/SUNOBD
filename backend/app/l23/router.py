@@ -1,6 +1,7 @@
 """Minimal /api/l23 API. No endpoint grants consent without the review step."""
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Optional
 
 from fastapi import APIRouter, Header, Query, Request
@@ -53,6 +54,12 @@ class SourceRightsIn(BaseModel):
     track_id: int
     holder: str
     attested: bool
+    expires_at: Optional[str] = None  # ISO-8601; the attestation lapses then (CONSENT_REVOKED on use)
+
+
+class SourceRightsRevokeIn(BaseModel):
+    track_id: Optional[int] = None  # an uploaded library track ...
+    sha256: Optional[str] = None  # ... or an uploaded file known by its hash (proxy upload, voice guide recording)
 
 
 @router.post("/source-rights")
@@ -62,7 +69,35 @@ def attest_source_rights(body: SourceRightsIn,
     trust.require_trusted(x_l23_trusted_ui, "source-rights attestation")
     if body.attested is not True:
         raise L23Error(ErrorCode.INVALID_INPUT, "attested must be true")
-    return _wrap(source_rights=source_rights.attest_track(body.track_id, body.holder))
+    return _wrap(source_rights=source_rights.attest_track(body.track_id, body.holder, expires_at=body.expires_at))
+
+
+@router.get("/source-rights/{track_id}")
+def source_rights_state(track_id: int):
+    """none | valid | expired | revoked for an uploaded track's attestation (no holder text beyond what was recorded)."""
+    return _wrap(track_id=track_id, **source_rights.track_state(track_id))
+
+
+@router.post("/source-rights/revoke")
+async def revoke_source_rights(body: SourceRightsRevokeIn,
+                               x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor")):
+    """Withdraw the attestation of an uploaded track: it is a restriction, so no UI session is needed (like a consent
+    revoke). Stems / downloads / new jobs are refused at once; queued jobs that depend on it are cancelled and a
+    running one is flagged (its next start/commit re-checks)."""
+    actor = "mcp" if (x_l23_actor or "").strip().lower() == "mcp" else "ui"
+    if (body.track_id is None) == (body.sha256 is None):
+        raise L23Error(ErrorCode.INVALID_INPUT, "give exactly one of track_id or sha256")
+    if body.track_id is not None:
+        res = source_rights.revoke_track(body.track_id, actor=actor)
+    else:
+        res = {**source_rights.revoke_audio(body.sha256, actor=actor), "jobs_to_cancel": []}
+    cancelled = await wiring.cancel_jobs(res["jobs_to_cancel"])
+    from . import voice
+    voice_jobs = await asyncio.to_thread(voice.cancel_source_dependent, body.track_id, (body.sha256 or "").lower() or None,
+                                         actor)
+    store.append_audit(actor, "source.revoke_cancel_jobs", f"track:{body.track_id}" if body.track_id else "sha256",
+                       {"jobs": res["jobs_to_cancel"], "cancelled": cancelled, "voice_jobs": voice_jobs})
+    return _wrap(**res, jobs_cancelled=cancelled, voice_jobs_cancelled=voice_jobs)
 
 
 @router.post("/consents", status_code=201)

@@ -19,6 +19,8 @@ from fastapi.responses import JSONResponse, Response
 
 from .. import aproc
 from ..config import FFMPEG_BIN_DIR, MODELS
+from ..l23 import proxy_gate
+from ..l23.errors import L23Error
 from ..orchestrator.manager import manager
 from ..orchestrator.state import ModelStatus
 from .routes_proxy import _HOP_BY_HOP, _client
@@ -70,6 +72,10 @@ async def _to_wav(data: bytes) -> bytes:
 
 @router.post("/v1/ui/upload")
 async def upload_audio(request: Request):
+    try:  # WP-03: the uploaded audio needs a source-rights declaration (X-L23-Source-Rights) before it is read
+        await proxy_gate.enforce("yue2", "POST", "v1/ui/upload", request)
+    except L23Error as exc:
+        return JSONResponse(exc.to_dict(), status_code=exc.status)
     rs = manager.state.models["yue2"]
     if rs.status != ModelStatus.RUNNING:
         return JSONResponse({"error": "model 'yue2' is not active"}, status_code=503)
@@ -93,4 +99,9 @@ async def upload_audio(request: Request):
     except httpx.HTTPError as exc:
         return JSONResponse({"error": f"upstream request failed: {exc}"}, status_code=502)
     response_headers = {k: v for k, v in upstream.headers.items() if k.lower() not in _HOP_BY_HOP}
+    if upstream.status_code < 300:
+        try:
+            proxy_gate.remember_upload(request, upstream.json())
+        except ValueError:
+            pass
     return Response(content=upstream.content, status_code=upstream.status_code, headers=response_headers)
