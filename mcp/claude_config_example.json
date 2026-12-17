@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "l23-music-studio": {
+      "command": "<ABSOLUTE_PATH_TO>\\source\\mcp\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "l23_mcp.server"],
+      "env": {
+        "L23_API_URL": "http://127.0.0.1:9000",
+        "L23_API_TOKEN": "<OPTIONAL_PER_LAUNCH_TOKEN_SET_LOCALLY_NOT_IN_GIT>"
+      }
+    }
+  }
+}
