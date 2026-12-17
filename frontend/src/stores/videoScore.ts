@@ -495,6 +495,12 @@ export const useVideoScoreStore = defineStore('videoScore', {
       }
     },
     /** Start arranging. The preflight must have been shown for this revision first (the button is disabled otherwise). */
+    /** Choose (or clear with null) the treatment of one dense-cut cluster for the NEXT arrange run. Never changes a hit class. */
+    setClusterTreatment(clusterId: string, treatment: 'CONTINUOUS_PHRASE' | 'INDIVIDUAL_ACCENTS' | null) {
+      const next = { ...(this.arrangeOpts.cluster_treatments ?? {}) }
+      if (treatment === null) delete next[clusterId]; else next[clusterId] = treatment
+      this.arrangeOpts = { ...this.arrangeOpts, cluster_treatments: next }
+    },
     async startArrange(opts?: ArrangeBody): Promise<boolean> {
       if (opts) this.arrangeOpts = { ...opts }
       return this.gate('generate', async () => {

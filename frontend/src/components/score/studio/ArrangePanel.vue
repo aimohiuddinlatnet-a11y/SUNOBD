@@ -45,6 +45,7 @@ function arrange() {
   emit('arrange', {
     generate: form.generate, accents: canAccents.value && form.accents, ai_accents: canAi.value && form.ai_accents, repaint: canRepaint.value && form.repaint,
     require_feasible: blocking.value.length > 0 ? !ackBlocking.value : false, gpu_budget,
+    ...(props.opts.cluster_treatments && Object.keys(props.opts.cluster_treatments).length ? { cluster_treatments: { ...props.opts.cluster_treatments } } : {}),
   })
 }
 const pct = computed(() => (props.job?.progress == null ? null : Math.round(props.job.progress * 100)))

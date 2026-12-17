@@ -14,6 +14,7 @@ import HitBadge from './HitBadge.vue'
 import HitClassSelect from './HitClassSelect.vue'
 import LadderBadge from './LadderBadge.vue'
 import CodeText from './CodeText.vue'
+import ReasonHelp from './ReasonHelp.vue'
 import TechDetail from './TechDetail.vue'
 import { useLabels } from './studioLabels'
 import { BTN_PRIMARY, CARD, FIELD, FOCUS, LABEL } from './studioUi'
@@ -132,7 +133,8 @@ const corrAfter = computed(() => (props.correction?.status === 'done' && sel.val
       <div class="max-w-xs"><HitClassSelect :hit-id="sel.hit.id" :cls="sel.cls" :disabled="busy" @change="emit('classify', sel.hit.id, $event)" /></div>
       <p class="text-xs text-text-dim">{{ t('scoreStudio.hits.classHelp') }}</p>
       <div v-if="sel.state === 'unresolved' || sel.state === 'accepted' || sel.state === 'placed'" class="space-y-1 text-sm">
-        <p><span :class="LABEL">{{ sel.state === 'placed' ? t('scoreStudio.mix.whyPlaced') : t('scoreStudio.hits.reasonLabel') }}: </span><CodeText v-if="sel.reason" family="hits.reason" :code="sel.reason" /><template v-else>{{ t('scoreStudio.hits.noReason') }}</template></p>
+        <p><span :class="LABEL">{{ sel.state === 'placed' ? t('scoreStudio.mix.whyPlaced') : t('scoreStudio.hits.reasonLabel') }}: </span><CodeText v-if="sel.reason" family="hits.reason" :code="sel.reason" /><template v-else>{{ t('scoreStudio.hits.noReason') }}</template><ReasonHelp v-if="sel.reason" :code="sel.reason" class="ms-1" /></p>
+        <p v-if="sel.report?.underlying_reason && sel.report.underlying_reason !== sel.reason" class="text-xs text-text-dim"><span :class="LABEL">{{ t('scoreStudio.cluster.why') }}: </span><CodeText family="hits.reason" :code="sel.report.underlying_reason" /></p>
         <p v-if="sel.report?.detail" class="text-xs text-text-dim"><span :class="LABEL">{{ t('scoreStudio.hits.detailLabel') }}: </span><TechDetail :text="typeof sel.report.detail === 'string' ? sel.report.detail : JSON.stringify(sel.report.detail)" /></p>
         <div>
           <span :class="LABEL">{{ t('scoreStudio.hits.altLabel') }}</span>

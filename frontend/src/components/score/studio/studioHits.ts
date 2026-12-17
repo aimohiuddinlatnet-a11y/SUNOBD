@@ -242,7 +242,7 @@ function outcomeToHit(h: HitOutcome): SyncHit {
     status: h.status, reason_code: h.reason_code ?? undefined, detail: h.detail ?? undefined, tolerance_ms: h.tolerance_ms ?? null,
     mix_confirmation: h.mix_confirmation ?? null, nearest_event_ms: h.nearest_event_ms ?? null, wp13_within_tolerance: h.wp13_within_tolerance ?? null,
     method: h.method ?? undefined, within_tolerance: h.within_tolerance ?? null, event_confidence: h.event_confidence ?? null,
-    step: h.step ?? null, attempts: h.attempts ?? [], config_hash: h.config_hash, hit_class: h.hit_class,
+    step: h.step ?? null, attempts: h.attempts ?? [], config_hash: h.config_hash, hit_class: h.hit_class, underlying_reason: h.underlying_reason ?? undefined,
     alternatives: flattenAlternatives(h.alternatives),
   }
 }

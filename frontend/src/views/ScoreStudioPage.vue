@@ -10,6 +10,8 @@ import CueInspector from '../components/score/studio/CueInspector.vue'
 import CueTable from '../components/score/studio/CueTable.vue'
 import CurveEditor from '../components/score/studio/CurveEditor.vue'
 import ArrangePanel from '../components/score/studio/ArrangePanel.vue'
+import ClusterPanel from '../components/score/studio/ClusterPanel.vue'
+import MetricsPanel from '../components/score/studio/MetricsPanel.vue'
 import ExportPanel from '../components/score/studio/ExportPanel.vue'
 import HitPanel from '../components/score/studio/HitPanel.vue'
 import ImportPanel from '../components/score/studio/ImportPanel.vue'
@@ -113,6 +115,8 @@ async function openProject(e: Event) {
           </template>
           <p v-else :class="[CARD, 'text-sm text-text-dim']">{{ t('scoreStudio.inspector.pick') }}</p>
           <ArrangePanel :project-id="store.project!.id" :mode="store.mode" :busy="busy" :planning="store.planning" :preflight="store.preflight" :preflight-current="store.preflightCurrent" :opts="store.arrangeOpts" :job="store.arrangeJob" :rec="store.arrangementRec" :gate="store.arrangementGate" :gpu="store.gpuUse" :accent="store.accentSource" :refused="store.arrangeRefused" :available="store.arrangement" :hit-times="hitTimes" @plan="store.planArrangement()" @arrange="store.startArrange($event)" @dismiss="store.dismissArrangeJob()" />
+          <MetricsPanel v-if="store.arrangementRec" :aggregates="store.arrangementRec.report.aggregates ?? null" :hit-times="hitTimes" />
+          <ClusterPanel v-if="store.arrangementRec" :clusters="store.arrangementRec.report.clusters" :freeze="store.arrangementRec.report.class_freeze" :policy="store.arrangementRec.report.cluster_policy" :pending="store.arrangeOpts.cluster_treatments ?? {}" :busy="busy" @select="(id, tr) => store.setClusterTreatment(id, tr)" />
           <ExportPanel :capabilities="store.capabilities" :export-state="store.exportState" :busy="busy" :ready="ready" :has-takes="hasTakes" :conflict="store.exportConflict" :fallback-ids="fallbackIds" :hit-times="hitTimes" :gate="store.arrangementGate" @export="store.exportAll($event)" @accept="(ids, author) => store.exportAcceptingUnresolved(ids, author)" @cancel-gate="store.dismissExportConflict()" />
         </div>
       </div>

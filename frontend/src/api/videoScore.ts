@@ -243,6 +243,7 @@ export interface Capabilities {
  *  MEASURED offset from the target to the nearest onset of the rendered buffer; null = nothing measurable. */
 export interface SyncHit {
   hit_id: string
+  underlying_reason?: string
   kind?: string
   target_us: number
   target_ms?: number
@@ -502,6 +503,9 @@ export interface HitOutcome {
   reason_code?: string | null; nearest_event_ms?: number | null
   step?: { status?: string; method?: string | null; measured_us?: number | null } | null
   attempts?: ArrangeAttempt[]; alternatives?: ReportAlternative[]; config_hash?: string
+  /** WP-26: the ladder's typed reason when reason_code is CLUSTER_TREATMENT_REQUIRED; the frozen class source. */
+  underlying_reason?: string | null; class_source?: string | null
+  cluster?: { cluster_id?: string; treatment?: string; rule?: string; source?: string; role?: string; chosen_before_generation?: boolean } | null
 }
 export interface ArrangeAggregates {
   mandatory_total?: number; mandatory_honoured?: number; mandatory_coverage_pct?: number | null; mandatory_unresolved?: string[]
@@ -511,7 +515,35 @@ export interface ArrangeAggregates {
   methods?: Record<string, number>; hit_numbers_informational_only?: boolean
   /** Hit ids placed but not confirmed in the mix: NOT honoured, never part of any coverage. */
   placed_not_verified?: string[]; honoured_rule?: string
+  /** WP-26 separate metrics. Never combined into one score. A null disagreement count means "not measured", never 0. */
+  mandatory_coverage?: Frac; eligible_coverage?: Frac
+  median_abs_error_verified_ms?: number | null; max_mandatory_abs_error_verified_ms?: number | null
+  missing_event_count?: number; missing_event_ids?: string[]; missing_mandatory_count?: number
+  backend_verifier_disagreements?: number | null; backend_verifier_disagreement_ids?: string[] | null
+  verifier_finds_event_backend_not_honoured?: string[] | null
+  acceptance?: Record<string, boolean | null>
 }
+export interface Frac { honoured: number; total: number; fraction: number | null }
+/** One owner option of a dense-cut cluster (report.clusters[].options[]). */
+export interface ClusterOption {
+  id: 'A' | 'B' | 'C' | 'D' | 'DEFAULT' | 'MEASURED'; kind?: string; params?: { cluster_treatments?: Record<string, string> } | null
+  expected_mandatory_accent_points?: number; gpu_calls?: number | string; owner_decision?: boolean; owner_only?: boolean
+  mandatory?: number; mandatory_honoured?: number; members?: number; members_honoured?: number; honoured_ids?: string[]
+  description?: string; musical_cost?: string; coverage_effect?: string
+}
+export interface ClusterMember { hit_id: string; hit_class?: string; role?: string; status?: string; method?: string | null; reason_code?: string | null; underlying_reason?: string | null; error_ms?: number | null; target_us?: number }
+export interface ClusterReport {
+  cluster_id: string; treatment: 'CONTINUOUS_PHRASE' | 'INDIVIDUAL_ACCENTS' | string; rule?: string; source?: string
+  owner_decision_required?: boolean; owner_request?: string | null; chosen_before_generation?: boolean
+  anchor?: string | null; resolution?: string | null; gesture?: Record<string, unknown> | null
+  cluster: { cue_id?: string; hit_ids: string[]; targets_us: number[]; gaps_ms: number[]; span_ms: number; min_gap_ms: number; bpm?: number; sixteenth_ms: number; min_spacing_ms?: number; capacity: number; n_mandatory: number; n_preferred: number; sub_metric?: boolean }
+  members: ClusterMember[]; mandatory_unresolved: string[]; options: ClusterOption[]
+}
+export interface ClassFreeze {
+  taken?: string; sha256: string; counts?: Record<string, number>
+  post_check?: { ok?: boolean; mismatches?: unknown[]; sha256_pre?: string; sha256_post?: string; rows?: number; frozen?: number; frozen_hits_without_report_row?: string[] }
+}
+export interface ClusterPolicy { owner_treatments?: Record<string, string>; ignored_owner_treatments?: unknown[]; treatment_plan_sha256?: string }
 /** Chance level of the render: fraction of random positions with a confident WP-13 event (and, in confirm, the WP-24 criterion) within the tolerance. */
 export interface ChanceLevel {
   positions?: number; tolerance_ms?: number; min_confidence?: number; p_event_within_tolerance?: number
@@ -547,6 +579,7 @@ export interface ArrangementReport {
   correction?: { hit_id: string; strategy: string } | null
   hits: HitOutcome[]
   aggregates?: ArrangeAggregates
+  clusters?: ClusterReport[]; cluster_policy?: ClusterPolicy; class_freeze?: ClassFreeze
   chance_level?: ChanceLevel | null
   conflicts?: Conflict[]
   preflight?: Preflight | null
@@ -575,6 +608,8 @@ export interface ArrangeBody {
   seed?: number
   /** May only TIGHTEN the per-duration caps of the backend. */
   gpu_budget?: { max_calls?: number; max_wall_s?: number }
+  /** WP-26: {cluster_id: treatment}. Only a treatment is chosen here; hit classes are frozen before generation and never changed by it. */
+  cluster_treatments?: Record<string, 'CONTINUOUS_PHRASE' | 'INDIVIDUAL_ACCENTS'>
 }
 export interface CorrectBody { strategy: CorrectStrategy }
 
