@@ -48,6 +48,10 @@ function backendEnv({ L, manifest, platform }) {
     // uv's own 30 s is too short for a slow line (issue #80); the Models page runs uv through the backend.
     UV_HTTP_TIMEOUT: process.env.UV_HTTP_TIMEOUT || '300',
     PYTHONUTF8: '1',
+    // The packaged app serves its own window from this origin, so the strict Origin check (only the app's own origin
+    // and the dev-server ports) is on by default here. A developer who needs the old check sets REMIQORA_STRICT_ORIGIN=0.
+    // Dev runs of the backend (run.bat, dev.sh, uvicorn by hand) do not go through this and keep the lenient default.
+    REMIQORA_STRICT_ORIGIN: process.env.REMIQORA_STRICT_ORIGIN || '1',
     ACE_STEP_DIR: L.aceStep,
     YUE2_DIR: L.yue2,
     DEMUCS_DIR: L.demucs,
