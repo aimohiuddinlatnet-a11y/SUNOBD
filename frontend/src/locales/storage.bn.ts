@@ -28,6 +28,8 @@ export default {
     free: 'খালি জায়গা: {size}',
     unknownFree: 'খালি জায়গা মাপা যায়নি',
     writable: 'লেখা যায়',
+    willBeCreated: 'তৈরি করা হবে',
+    useDefaultButton: 'ডিফল্ট ব্যবহার করুন',
     notWritable: 'লেখা যায় না',
     creatable: 'ফোল্ডারটি তৈরি হবে',
     activeAt: 'এখন ব্যবহৃত হচ্ছে: {path}',

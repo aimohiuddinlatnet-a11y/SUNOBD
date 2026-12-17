@@ -46,8 +46,8 @@ const asText = computed(() => markersToText(tools.markers.value))
 
 <template>
   <div class="flex w-full flex-col gap-2 rounded-lg border border-border/60 bg-panel/70 p-3 shadow-sm backdrop-blur-md" data-testid="studio-dock">
-    <div class="flex items-center gap-2">
-      <div class="flex items-center gap-2" role="tablist" aria-label="Record, markers, automation and arrangement" @keydown="onTabKey">
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="flex min-w-0 flex-wrap items-center gap-2" role="tablist" aria-label="Record, markers, automation and arrangement" @keydown="onTabKey">
         <button
           v-for="t in TABS" :key="t.id" type="button" role="tab" :aria-selected="tab === t.id" :tabindex="tab === t.id ? 0 : -1"
           class="rounded border px-3 py-1 text-xs font-medium" :class="tab === t.id ? 'border-accent1 bg-accent1/10 text-accent1' : 'border-border text-text-dim hover:bg-panel'"

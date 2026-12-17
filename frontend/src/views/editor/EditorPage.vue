@@ -2476,6 +2476,7 @@ onBeforeRouteLeave((_to, _from, next) => {
       <div class="flex items-center gap-1.5">
         <input
           :value="store.projectName"
+          :aria-label="t('editor.projectNameLabel')"
           class="rounded-lg border border-border bg-panel-2 px-2 py-1 text-sm text-text"
           @input="store.setProjectName(($event.target as HTMLInputElement).value)"
         />
@@ -2544,7 +2545,7 @@ onBeforeRouteLeave((_to, _from, next) => {
 
       <!-- Export controls -->
       <div class="ml-auto flex min-w-0 flex-wrap items-center gap-2 border-l border-border/60 pl-3">
-        <select v-model="exportFormat" class="min-w-0 max-w-[7rem] rounded-lg border border-border bg-panel-2 px-2 py-1 text-xs text-text xl:max-w-[14rem]">
+        <select v-model="exportFormat" :aria-label="t('editor.exportFormatLabel')" class="min-w-0 max-w-[7rem] rounded-lg border border-border bg-panel-2 px-2 py-1 text-xs text-text xl:max-w-[14rem]">
           <option value="wav">WAV</option>
           <option value="wav24">WAV 24-bit</option>
           <option value="mp3">MP3</option>

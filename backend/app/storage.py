@@ -661,6 +661,9 @@ def apply_environment(ctx: Optional[Context] = None) -> dict[str, str]:
     if "temp" in chosen:
         t = str(chosen["temp"])
         out.update({"TMP": t, "TEMP": t, "TMPDIR": t})
+        # ACE-Step's api server puts its api_audio folder under ACESTEP_TMPDIR (default <engine>/.cache/acestep/tmp; read in
+        # acestep/api/lifespan_runtime.py, upstream untouched). Its own subfolder keeps the engine away from other temp files.
+        out["ACESTEP_TMPDIR"] = str(chosen["temp"] / "acestep")
     if "ai_models" in chosen:
         out["L23_MODELS_DIR"] = str(chosen["ai_models"])
         # the video-scoring VLM follows it unless its own switch is already set
@@ -680,4 +683,4 @@ def apply_environment(ctx: Optional[Context] = None) -> dict[str, str]:
 
 def engine_env() -> dict[str, str]:
     """The same variables as a dict (for tests and for child-process specs)."""
-    return {k: os.environ[k] for k in ("HF_HOME", "HF_HUB_CACHE", "TORCH_HOME", "UV_CACHE_DIR", "TMP", "TEMP", "TMPDIR", "L23_MODELS_DIR", "VS_VLM_MODEL_DIR") if k in os.environ}
+    return {k: os.environ[k] for k in ("HF_HOME", "HF_HUB_CACHE", "TORCH_HOME", "UV_CACHE_DIR", "TMP", "TEMP", "TMPDIR", "ACESTEP_TMPDIR", "L23_MODELS_DIR", "VS_VLM_MODEL_DIR") if k in os.environ}

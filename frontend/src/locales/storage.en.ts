@@ -30,6 +30,8 @@ export default {
     writable: 'Writable',
     notWritable: 'Not writable',
     creatable: 'The folder will be created',
+    willBeCreated: 'Will be created',
+    useDefaultButton: 'Use default',
     activeAt: 'In use now: {path}',
     managedItems: 'Items moved by this location: {items}',
     warningsTitle: 'Warnings',

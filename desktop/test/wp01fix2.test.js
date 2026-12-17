@@ -124,6 +124,15 @@ test('F11 an unfinished optional part does not hold the offline gate: core compl
   assert.deepEqual(await unfinishedOptional(ctx), ['demucs']);
 });
 
+test('F17 an optional venv that exists but has no finished record does not count for the core launch gate', async () => {
+  const ctx = fakeCtx({ coreDone: true, optionalDone: true }); // demucs verify() true = the .venv directory is there
+  fs.writeFileSync(ctx.L.state, JSON.stringify({ schema: 1, components: { uv: { version: 1 }, 'ace-step': { version: 1 } } })); // no demucs record
+  ctx.installed = { yue2Precisions: [], sa3Models: [], aceMusicLms: [], demucs: true };
+  ctx.selection = resolveSelection({ demucs: true }, ctx.installed);
+  assert.equal(await isSetupComplete(coreContext(ctx), { ignoreSkipped: true }), true, 'the app still starts');
+  assert.deepEqual(await unfinishedOptional(ctx), ['demucs'], 'listed as unfinished');
+});
+
 test('F11 core incomplete stays online; complete core with everything done lists nothing', async () => {
   assert.equal(await isSetupComplete(coreContext(fakeCtx({ coreDone: false })), { ignoreSkipped: true }), false);
   assert.deepEqual(await unfinishedOptional(fakeCtx({ coreDone: true, optionalDone: true })), []);

@@ -389,6 +389,9 @@ export function audibleLength(channels: Float32Array[], threshold: number): numb
   return end
 }
 
+// By design (B049): an export is never shorter than the last audible sample plus TAIL_PAD_SEC (50 ms) of silence, so a clip that
+// ends exactly at 6.00 s exports as 6.05 s (6.00 s of audio + the 50 ms pad). It is neither a limiter latency nor a reverb tail:
+// the graph's measured latency is cut off at the start (see renderTimeline), and a dry clip's tail is below TAIL_SILENCE.
 function trimTail(buf: AudioBuffer, contentFrames: number): AudioBuffer {
   if (buf.length <= contentFrames) return buf
   const channels = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c))

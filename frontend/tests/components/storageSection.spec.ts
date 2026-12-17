@@ -65,6 +65,32 @@ describe('StorageSection', () => {
     expect(calls.some((c) => c.method === 'PUT')).toBe(false)
   })
 
+  it('a default folder that does not exist yet but can be created says "Will be created", not "Not writable"', async () => {
+    handler = (url) => (url === '/api/settings/storage'
+      ? json(stateOf({ temp: { exists: false, writable: false, creatable: true }, app_backups: { exists: false, writable: false, creatable: false } }))
+      : json({ entries: [] }))
+    const w = mountWith(StorageSection)
+    await flushPromises()
+    const texts = w.findAll('dd').map((d) => d.text())
+    expect(texts.filter((x) => x === 'Will be created')).toHaveLength(1)
+    expect(texts.filter((x) => x === 'Not writable')).toHaveLength(1) // the uncreatable one stays a real warning
+  })
+
+  it('"Use default" sends null, checks it at once and Save is then enabled', async () => {
+    handler = (url, method) => {
+      if (url === '/api/settings/storage' && method === 'GET') return json(stateOf({ temp: { source: 'settings' } }))
+      if (url === '/api/settings/storage/validate') return json({ changes: [{ role: 'temp', warnings: [] }] })
+      return json({ entries: [] })
+    }
+    const w = mountWith(StorageSection)
+    await flushPromises()
+    await w.find('button[aria-label="Change: Temporary files"]').trigger('click')
+    await button(w, 'Use default').trigger('click')
+    await flushPromises()
+    expect(calls.find((c) => c.url.endsWith('/validate'))!.body.locations.temp).toBeNull()
+    expect(button(w, 'Save location').attributes('disabled')).toBeUndefined()
+  })
+
   it('the restart banner shows while a changed location waits for a restart', async () => {
     handler = (url) => {
       if (url === '/api/settings/storage') return json(stateOf({ temp: { restart_required: true, active_path: 'C:\\old' } }, { restart_required: true }))

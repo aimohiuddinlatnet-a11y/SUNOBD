@@ -242,7 +242,7 @@ def test_resetting_to_default_clears_the_override(ctx, tmp_path):
 
 
 def test_apply_environment_sets_engine_variables(ctx, tmp_path, monkeypatch):
-    for k in ("HF_HOME", "HF_HUB_CACHE", "TORCH_HOME", "UV_CACHE_DIR", "TMP", "TEMP", "TMPDIR", "L23_MODELS_DIR"):
+    for k in ("HF_HOME", "HF_HUB_CACHE", "TORCH_HOME", "UV_CACHE_DIR", "TMP", "TEMP", "TMPDIR", "ACESTEP_TMPDIR", "L23_MODELS_DIR"):
         monkeypatch.setenv(k, "untouched")
     monkeypatch.setenv("VS_VLM_MODEL_DIR", "")  # empty: unset for the app, restored by the fixture
     storage.apply_change({"model_cache": str(tmp_path / "cache"), "ai_models": str(tmp_path / "models"),
@@ -253,6 +253,8 @@ def test_apply_environment_sets_engine_variables(ctx, tmp_path, monkeypatch):
     assert Path(os.environ["HF_HUB_CACHE"]) == cache / "huggingface" / "hub"
     assert Path(os.environ["L23_MODELS_DIR"]) == (tmp_path / "models").resolve()
     assert Path(os.environ["TEMP"]) == (tmp_path / "scratch").resolve()
+    # F19: the ACE-Step engine's own temp (api_audio) follows the temp role through its ACESTEP_TMPDIR
+    assert Path(os.environ["ACESTEP_TMPDIR"]) == (tmp_path / "scratch").resolve() / "acestep"
     assert Path(os.environ["VS_VLM_MODEL_DIR"]) == (tmp_path / "models").resolve() / "video-score" / "Qwen3-VL-4B-Instruct"
 
 

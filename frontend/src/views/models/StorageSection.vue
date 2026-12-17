@@ -127,6 +127,14 @@ function closeChange() {
   formError.value = null
 }
 
+/** "Use default": an empty path means the role's default (the body carries null); checked at once so Save is one click away. */
+function useDefault() {
+  draft.value = ''
+  checked.value = null
+  formError.value = null
+  void check()
+}
+
 async function browse() {
   if (!bridge) return
   const picked = await bridge.choose()
@@ -293,8 +301,9 @@ onBeforeUnmount(() => {
             <dd class="text-text">{{ formatSize(r.free_bytes, locale) ? t('storageLocations.free', { size: formatSize(r.free_bytes, locale) }) : t('storageLocations.unknownFree') }}</dd>
             <dt class="text-text-dim">{{ t('storageLocations.statusLabel') }}</dt>
             <dd class="text-text">
-              {{ r.writable ? t('storageLocations.writable') : t('storageLocations.notWritable') }}
-              <span v-if="!r.exists && r.creatable" class="block text-text-dim">{{ t('storageLocations.creatable') }}</span>
+              <template v-if="r.writable">{{ t('storageLocations.writable') }}</template>
+              <span v-else-if="!r.exists && r.creatable" class="text-text-dim">{{ t('storageLocations.willBeCreated') }}</span>
+              <template v-else>{{ t('storageLocations.notWritable') }}</template>
             </dd>
           </dl>
 
@@ -391,6 +400,7 @@ onBeforeUnmount(() => {
                   <p :id="`storage-hint-${r.role}`" class="text-xs text-text-dim">{{ t('storageLocations.pathHint') }}</p>
                 </div>
                 <button v-if="bridge" type="button" class="rounded-lg border border-border px-3 py-1.5 text-xs text-text hover:bg-panel" @click="browse">{{ t('storageLocations.browse') }}</button>
+                <button v-if="r.source !== 'default'" type="button" class="rounded-lg border border-border px-3 py-1.5 text-xs text-text hover:bg-panel" :disabled="checking || saving" @click="useDefault">{{ t('storageLocations.useDefaultButton') }}</button>
               </div>
 
               <div class="flex flex-wrap items-center gap-2">

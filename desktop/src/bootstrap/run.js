@@ -73,7 +73,10 @@ async function isSetupComplete(ctx, { ignoreSkipped = false } = {}) {
  */
 function coreContext(ctx) {
   const none = { yue2: false, yue2Precisions: [], demucs: false, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [], videoScore: false, videoScoreConsent: false };
-  return { ...ctx, selection: resolveSelection(none, ctx.installed) };
+  // F17: nothing is widened by what happens to be on disk. An optional part whose folder (e.g. Demucs' .venv) exists but that has no
+  // finished record in state.json (an install interrupted half way) must not become part of the launch gate.
+  const noneInstalled = { yue2: false, yue2Precisions: [], demucs: false, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [], videoScore: false };
+  return { ...ctx, selection: resolveSelection(none, noneInstalled) };
 }
 
 /** Ids of components the user picked that are not finished yet while the core stack is complete (an "add" left half way). */
