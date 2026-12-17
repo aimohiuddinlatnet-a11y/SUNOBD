@@ -35,7 +35,8 @@ function submit() {
       <button type="button" class="shrink-0 text-text-dim hover:text-text" :aria-label="t('common.close')" @click="dismissNotice()">x</button>
     </div>
     <div v-if="rightsDialog.open" class="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-[var(--scrim)] p-4 sm:items-center" data-testid="source-rights-dialog" @mousedown.self="cancelRights()">
-      <form ref="dialogEl" role="dialog" aria-modal="true" aria-labelledby="source-rights-title" class="my-8 w-full max-w-md space-y-4 rounded-xl border border-border bg-panel p-5 shadow-2xl" @keydown="onKeydown" @submit.prevent="submit">
+      <div ref="dialogEl" role="dialog" aria-modal="true" aria-labelledby="source-rights-title" class="my-8 w-full max-w-md rounded-xl border border-border bg-panel p-5 shadow-2xl" @keydown="onKeydown">
+      <form class="space-y-4" @submit.prevent="submit">
         <h3 id="source-rights-title" class="text-lg font-semibold text-text">{{ t('sourceRights.title') }}</h3>
         <p class="text-sm leading-relaxed text-text-dim">
           {{ t(useKey) }}
@@ -68,6 +69,7 @@ function submit() {
           <button type="submit" :disabled="!canSend" class="accent-gradient rounded-lg px-4 py-2 text-sm font-medium text-white disabled:cursor-default disabled:opacity-50">{{ t('sourceRights.send') }}</button>
         </div>
       </form>
+      </div>
     </div>
   </Teleport>
 </template>

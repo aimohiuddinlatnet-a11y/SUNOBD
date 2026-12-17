@@ -9,6 +9,7 @@ import storageBn from '../src/locales/storage.bn.ts'
 const REFUSAL_CODES = [
   'empty', 'invalid', 'too_long', 'traversal', 'not_absolute', 'network', 'drive_root', 'system_dir', 'install_dir',
   'duplicate', 'not_directory', 'not_writable', 'not_creatable', 'no_space', 'unknown_role', 'env_locked',
+  'unsupported_role', 'no_verified_migration', 'db_not_active', 'location_changed', 'destination_missing', 'backup_failed', 'relink_failed',
 ]
 
 test('every backend refusal code has a plain message in English', () => {

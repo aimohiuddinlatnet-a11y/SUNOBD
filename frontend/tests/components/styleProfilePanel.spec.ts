@@ -10,6 +10,7 @@ function stub(items = [row('a'.repeat(32), 'one', 120), row('b'.repeat(32), 'two
   calls.length = 0
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, init })
+    if (url === '/api/l23/ui-session') return new Response(JSON.stringify({ header: 'X-L23-UI-Session', secret: 's3cret' }), { status: 200 })
     const body = url.endsWith('/conditioning') ? { conditioning: { caption: 'warm pads', bpm: 105, keyscale: 'C Major', frozen_profiles: [], warnings: [], reference_audio: { allowed: false, source_sha256: null } } } : { items }
     return new Response(JSON.stringify(body), { status: 200 })
   }))
@@ -49,6 +50,7 @@ describe('StyleProfilePanel', () => {
     const fd = post.init!.body as FormData
     expect(JSON.parse(fd.get('attestation') as string)).toMatchObject({ rights_holder: 'Me', basis: 'own_recording', confirmed: true })
     expect(fd.get('name')).toBe('profile 1')
+    expect((post.init!.headers as Record<string, string>)['X-L23-UI-Session']).toBe('s3cret') // the attestation is made by the trusted UI session (WP09)
   })
 
   it('applies chosen profiles to the prompt', async () => {

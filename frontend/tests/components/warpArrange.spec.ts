@@ -5,6 +5,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { i18n } from './helpers'
 import WarpEditorPanel from '../../src/components/editor/WarpEditorPanel.vue'
+import StudioDock from '../../src/components/editor/StudioDock.vue'
 import ArrangementPanel from '../../src/components/editor/ArrangementPanel.vue'
 import { useEditorStore } from '../../src/stores/editor'
 import { defaultChannelSettings } from '../../src/audio/mixerEngine'
@@ -77,6 +78,35 @@ describe('WarpEditorPanel', () => {
     expect(w.text()).toContain('No pins yet')
   })
 
+  it('is a labelled dialog and every detected hit can be pinned from the keyboard (Enter)', async () => {
+    const w = mountPanel()
+    await settle()
+    const dlg = w.get('[data-testid="warp-editor"]')
+    expect(dlg.attributes('role')).toBe('dialog')
+    expect(dlg.element.tagName).toBe('DIV') // an <aside> may not carry role=dialog
+    const hit = w.findAll('[data-testid="warp-hit"]')[1]
+    expect(hit.attributes('tabindex')).toBe('0')
+    expect(hit.attributes('aria-label')).toMatch(/Detected hit at 1\.2\d* s/)
+    await hit.trigger('keydown', { key: 'Enter' })
+    expect(ctx.store.project.lanes[0].clips[0].warpMarkers?.length).toBe(1)
+    w.unmount()
+  })
+
+  it('Delete in the panel does not bubble to the page (the editor would also delete the selected clip)', async () => {
+    const w = mountPanel()
+    await settle()
+    let reached = false
+    const spy = () => { reached = true }
+    document.addEventListener('keydown', spy)
+    for (const key of ['Delete', 'Backspace']) {
+      await w.findAll('[data-testid="warp-hit"]')[1].trigger('dblclick')
+      await w.find('[data-testid="warp-pin"]').trigger('keydown', { key, bubbles: true })
+    }
+    document.removeEventListener('keydown', spy)
+    expect(reached).toBe(false)
+    w.unmount()
+  })
+
   it('Follow the project tempo turns the stretch on with the clip\'s own tempo and keeps markers matched', async () => {
     ctx = seed([mk()])
     const beats = Array.from({ length: 8 }, (_, k) => 0.05 + k * 0.5)
@@ -94,6 +124,13 @@ describe('WarpEditorPanel', () => {
   })
 })
 
+describe('store.setBpm clamps odd tempos', () => {
+  it('negative, zero, blank (0) and huge tempos stay within 20..999', () => {
+    const { store } = seed([mk()])
+    for (const [given, kept] of [[-5, 20], [0, 20], [1, 20], [999999, 999], [90.7, 90.7]] as const) { store.setBpm(given); expect(store.project.bpm).toBe(kept) }
+  })
+})
+
 describe('store.setBpm keeps warp markers on their hits', () => {
   it('marker dst scales with the tempo stretch when warp is on', () => {
     const { store } = seed([mk({ warpEnabled: true, originalBpm: 100, warpMarkers: [{ src: 1, dst: 0.9 }] })])
@@ -101,6 +138,26 @@ describe('store.setBpm keeps warp markers on their hits', () => {
     expect(store.project.lanes[0].clips[0].warpMarkers![0].dst).toBeCloseTo(0.9 * 1 / (100 / 120), 6)
     store.undo()
     expect(store.project.lanes[0].clips[0].warpMarkers![0].dst).toBeCloseTo(0.9, 6)
+  })
+})
+
+describe('StudioDock tab list', () => {
+  const mountDock = () => {
+    const r = seed([mk()])
+    return mount(StudioDock, { props: { transport: {} as never, save: (async () => ({ url: '', title: '' })) as never, register: () => {}, countInBars: 1 as never }, global: { plugins: [i18n('en'), r.pinia] }, attachTo: document.body })
+  }
+  it('the tablist holds only tabs (Close sits outside), the open tab alone is tabbable, arrows move between tabs', async () => {
+    const w = mountDock()
+    const list = w.get('[role="tablist"]')
+    expect(list.findAll('button').every((b) => b.attributes('role') === 'tab')).toBe(true)
+    expect(list.findAll('[role="tab"]').map((b) => b.attributes('tabindex'))).toEqual(['0', '-1', '-1', '-1'])
+    await list.get('[data-testid="tab-record"]').trigger('keydown', { key: 'ArrowRight' })
+    expect(w.get('[data-testid="tab-markers"]').attributes('aria-selected')).toBe('true')
+    await list.get('[data-testid="tab-markers"]').trigger('keydown', { key: 'End' })
+    expect(w.get('[data-testid="tab-arrange"]').attributes('aria-selected')).toBe('true')
+    await list.get('[data-testid="tab-arrange"]').trigger('keydown', { key: 'ArrowRight' })
+    expect(w.get('[data-testid="tab-record"]').attributes('aria-selected')).toBe('true') // wraps round
+    w.unmount()
   })
 })
 
@@ -114,6 +171,14 @@ describe('ArrangementPanel', () => {
   }
   const mountP = (r: ReturnType<typeof seed>) => mount(ArrangementPanel, { global: { plugins: [i18n('en'), r.pinia] }, attachTo: document.body })
   const starts = (r: ReturnType<typeof seed>): number[] => r.store.project.lanes[0].clips.map((c) => c.timelineStart).sort((a, b) => a - b)
+
+  it('counts clips with the right plural ("1 clip", "2 clips")', async () => {
+    const r = arranged()
+    const w = mountP(r)
+    const text = w.findAll('[data-testid="arrange-row"]').map((x) => x.text())
+    expect(text.every((x) => x.includes('· 1 clipMove') && !x.includes('1 clips'))).toBe(true)
+    w.unmount()
+  })
 
   it('lists the sections; Duplicate inserts a copy, ripples, and is one undo step', async () => {
     const r = arranged()
@@ -142,5 +207,16 @@ describe('ArrangementPanel', () => {
   it('says so when there are no sections', () => {
     const r = seed([mk()])
     expect(mountP(r).find('[data-testid="arrange-empty"]').exists()).toBe(true)
+  })
+})
+
+describe('WarpEditorPanel focus', () => {
+  it('gives the focus back to the clip when it closes and the opener is gone', async () => {
+    const r = seed([mk()])
+    const clipEl = document.createElement('div'); clipEl.setAttribute('data-clip-id', 'c1'); clipEl.tabIndex = 0; document.body.appendChild(clipEl)
+    const w = mount(WarpEditorPanel, { props: { clip: r.store.project.lanes[0].clips[0], bpm: 120, source: clickBuffer([0.5], 4) }, global: { plugins: [i18n('en'), r.pinia] }, attachTo: document.body })
+    w.unmount()
+    expect(document.activeElement).toBe(clipEl)
+    clipEl.remove()
   })
 })

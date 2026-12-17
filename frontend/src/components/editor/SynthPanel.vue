@@ -22,6 +22,21 @@ const WAVES: OscWave[] = ['saw', 'square', 'tri', 'sine', 'wt']
 function onPreset(): void { synth.setPreset(presetName.value) }
 function changed(): void { synth.pushPatch() }
 function press(note: number): void { down.value.add(note); synth.noteOn(note, 100) }
+/** "C3" for MIDI 48: the keys carry a note name for screen readers (the number alone says nothing). */
+const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+const noteName = (n: number): string => `${NAMES[n % 12]}${Math.floor(n / 12) - 1}`
+/** Enter / Space play the focused key and release plays it off, so the keyboard works without a pointer; they stop here
+ *  because the editor page would otherwise also start or stop playback on Space. */
+function keyDown(ev: KeyboardEvent, note: number): void {
+  if (ev.key !== 'Enter' && ev.key !== ' ') return
+  ev.preventDefault(); ev.stopPropagation()
+  if (!ev.repeat && !down.value.has(note)) press(note)
+}
+function keyUp(ev: KeyboardEvent, note: number): void {
+  if (ev.key !== 'Enter' && ev.key !== ' ') return
+  ev.preventDefault(); ev.stopPropagation()
+  lift(note)
+}
 function lift(note: number): void { if (down.value.delete(note)) synth.noteOff(note) }
 function addSlot(): void {
   if (patch.value.mod.length >= MAX_MOD_SLOTS) return
@@ -47,7 +62,7 @@ void synth.start()
 <template>
   <section
     class="fixed bottom-4 right-4 z-40 flex max-h-[80vh] w-[min(46rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-xl border border-border bg-bg shadow-xl"
-    data-testid="synth-panel" :aria-label="t('synth.title')"
+    data-testid="synth-panel" :aria-label="t('synth.title')" @keydown.esc.stop="emit('close')"
   >
     <header class="flex items-center gap-2 border-b border-border/60 px-3 py-2">
       <h2 class="text-sm font-semibold">{{ t('synth.title') }}</h2>
@@ -179,7 +194,8 @@ void synth.start()
           v-for="k in keys" :key="k.note" type="button" :data-note="k.note"
           class="h-full flex-1 border border-border/60"
           :class="[k.black ? 'bg-text/80' : 'bg-panel', down.has(k.note) ? 'ring-2 ring-accent1' : '']"
-          :aria-label="String(k.note)" @pointerdown.prevent="press(k.note)" @pointerup="lift(k.note)" @pointerleave="lift(k.note)"
+          :aria-label="noteName(k.note)" :aria-pressed="down.has(k.note)" :title="noteName(k.note)"
+          @pointerdown.prevent="press(k.note)" @pointerup="lift(k.note)" @pointerleave="lift(k.note)" @keydown="keyDown($event, k.note)" @keyup="keyUp($event, k.note)" @blur="lift(k.note)"
         />
       </div>
       <div class="flex flex-wrap items-center gap-2">

@@ -408,12 +408,14 @@ export function readCapabilities(raw: any): Capabilities {
 }
 export const getStatus = async (): Promise<Capabilities> => readCapabilities(await request('/status'))
 
-export function uploadAsset(file: File, attestation: Attestation, idempotencyKey?: string): Promise<{ asset_id: string; job_id?: number | string }> {
+export async function uploadAsset(file: File, attestation: Attestation, idempotencyKey?: string): Promise<{ asset_id: string; job_id?: number | string }> {
   const form = new FormData()
   // The backend checks the rights attestation BEFORE it stores any bytes: the attestation field must come first.
   form.append('attestation', JSON.stringify(attestation))
   form.append('file', file)
-  return request('/assets', { method: 'POST', body: form, headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined })
+  // an attestation is made by the person at the trusted UI session (WP09)
+  const { trustHeaders } = await import('./l23Trust') // lazy: the node unit tests load this module without a bundler
+  return request('/assets', { method: 'POST', body: form, headers: { ...(await trustHeaders()), ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) } })
 }
 export const getAsset = async (id: string): Promise<VideoAsset> => (await request<{ asset: VideoAsset }>(`/assets/${enc(id)}`)).asset
 export const deleteAsset = (id: string): Promise<{ deleted: boolean }> => request(`/assets/${enc(id)}`, { method: 'DELETE' })

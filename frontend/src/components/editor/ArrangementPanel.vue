@@ -43,7 +43,7 @@ function remove(id: string, name: string, ripple: boolean): void { apply(deleteS
     <ul v-else class="flex flex-col gap-1" data-testid="arrange-list">
       <li v-for="s in sections" :key="s.id" class="flex flex-wrap items-center gap-2 rounded border border-border/60 px-2 py-1" data-testid="arrange-row">
         <b class="min-w-[6rem]">{{ s.name }}</b>
-        <span class="tabular-nums text-text-dim">{{ t('arrange.range', { start: mm(s.start), end: mm(s.end) }) }} · {{ t('arrange.clips', { n: clipsIn(s) }) }}</span>
+        <span class="tabular-nums text-text-dim">{{ t('arrange.range', { start: mm(s.start), end: mm(s.end) }) }} · {{ t('arrange.clips', { n: clipsIn(s) }, clipsIn(s)) }}</span>
         <span class="ml-auto flex flex-wrap gap-1">
           <button type="button" class="rounded border border-border px-2 py-0.5 hover:bg-panel-2 disabled:opacity-40" :disabled="s.index === 0" data-testid="arrange-earlier" @click="move(s.id, s.name, s.index - 1)">{{ t('arrange.earlier') }}</button>
           <button type="button" class="rounded border border-border px-2 py-0.5 hover:bg-panel-2 disabled:opacity-40" :disabled="s.index === sections.length - 1" data-testid="arrange-later" @click="move(s.id, s.name, s.index + 1)">{{ t('arrange.later') }}</button>

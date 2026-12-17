@@ -153,14 +153,24 @@ function onKey(i: number, ev: KeyboardEvent): void {
   else if (ev.key === 'ArrowRight') { nudge(i, step); ev.preventDefault() }
   else if (ev.key === 'Delete' || ev.key === 'Backspace') { selected.value = i; removeSelected(); ev.preventDefault() }
 }
+/** Delete / Backspace inside the panel belong to the panel: the editor page would otherwise also delete the selected clip. */
+function onPanelKey(ev: KeyboardEvent): void {
+  if (ev.key === 'Delete' || ev.key === 'Backspace') ev.stopPropagation()
+}
 function onEsc(ev: KeyboardEvent): void { if (ev.key === 'Escape') emit('close') }
-onMounted(() => document.addEventListener('keydown', onEsc))
-onBeforeUnmount(() => document.removeEventListener('keydown', onEsc))
+// the key that opened the panel gets the focus back when it closes (the clip menu item that started it is gone by then)
+let opener: HTMLElement | null = null
+onMounted(() => { opener = document.activeElement as HTMLElement | null; document.addEventListener('keydown', onEsc) })
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onEsc)
+  const back = opener && opener.isConnected && opener !== document.body ? opener : document.querySelector<HTMLElement>(`[data-clip-id="${props.clip.id}"]`)
+  back?.focus?.()
+})
 </script>
 
 <template>
-  <aside
-    role="dialog" :aria-label="t('warpEditor.title')" data-testid="warp-editor"
+  <div
+    role="dialog" :aria-label="t('warpEditor.title')" data-testid="warp-editor" @keydown="onPanelKey"
     class="fixed bottom-4 left-1/2 z-40 w-[min(50rem,calc(100vw-2rem))] -translate-x-1/2 rounded-xl border border-border bg-panel p-3 text-xs text-text shadow-xl"
   >
     <div class="mb-2 flex items-center justify-between gap-2">
@@ -170,13 +180,16 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onEsc))
 
     <p v-if="!source" class="text-text-dim" data-testid="warp-needs-audio">{{ t('warpEditor.needsAudio') }}</p>
     <template v-else>
-      <div class="overflow-x-auto">
+      <div class="overflow-x-auto" tabindex="0" role="region" :aria-label="t('warpEditor.title')">
         <p class="mb-0.5 text-text-dim">{{ t('warpEditor.source') }}</p>
         <svg :viewBox="`0 0 ${W} ${ROW}`" :width="W" :height="ROW" class="block rounded bg-panel-2" data-testid="warp-source-row">
           <path :d="wavePath" class="fill-accent1/40" />
           <g v-for="s in onsets" :key="s">
             <line :x1="xSrc(s)" :x2="xSrc(s)" y1="0" :y2="ROW" class="stroke-text-dim/70" stroke-width="1" />
-            <rect :x="xSrc(s) - 4" y="0" width="8" :height="ROW" fill="transparent" class="cursor-pointer" data-testid="warp-hit" @dblclick="pinOnset(s)" />
+            <rect
+              :x="xSrc(s) - 4" y="0" width="8" :height="ROW" fill="transparent" class="cursor-pointer" data-testid="warp-hit" tabindex="0" role="button"
+              :aria-label="t('warpEditor.hitAria', { src: s.toFixed(3) })" @dblclick="pinOnset(s)" @keydown.enter.prevent.stop="pinOnset(s)" @keydown.space.prevent.stop="pinOnset(s)"
+            />
           </g>
           <line v-for="(m, i) in markers" :key="'p' + i" :x1="xSrc(m.src)" :x2="xSrc(m.src)" y1="0" :y2="ROW" class="stroke-accent1" stroke-width="2" />
         </svg>
@@ -220,5 +233,5 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onEsc))
         <span v-if="note" class="text-text"> · {{ note }}</span>
       </p>
     </template>
-  </aside>
+  </div>
 </template>

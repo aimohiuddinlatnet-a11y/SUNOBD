@@ -150,6 +150,71 @@ describe('StorageSection', () => {
     expect(button(w, 'Start the copy').attributes('disabled')).toBeDefined()
   })
 
+  it('relink is offered only after a finished verified copy: dry run first, then confirmed; a refusal is shown', async () => {
+    let pending: unknown = { from: 'C:\\old\\files', to: 'D:\\L23\\files' }
+    let refuse = false
+    handler = (url, method, body) => {
+      if (url === '/api/settings/storage' && method === 'GET') return json(stateOf({ generated_music: { pending_migration: pending } }))
+      if (url === '/api/settings/storage/audit?limit=50') return json({ entries: [] })
+      if (url === '/api/settings/storage/migrate' && body.dry_run) return json({ files_total: 2, bytes_total: 10, free_bytes_at_destination: 50e9, destination: 'D:\\L23\\files' })
+      if (url === '/api/settings/storage/migrate' && !body.dry_run) return json({ job_id: 'j2', state: 'running' })
+      if (url === '/api/settings/storage/migrate/j2') {
+        pending = null
+        return json({ job_id: 'j2', role: 'generated_music', state: 'done', files_done: 2, files_total: 2, bytes_done: 10, bytes_total: 10,
+          result: { copied: 2, skipped_identical: 0, verified: 2, conflicts: [], failed: [], complete: true, source_retained: true, audit_id: 'x', source: 'a', destination: 'b' } })
+      }
+      if (url === '/api/settings/storage/relink') {
+        if (refuse) return json({ detail: { code: 'db_not_active', message: 'x' } }, 409)
+        return json(body.dry_run
+          ? { role: 'generated_music', dry_run: true, paths_to_update: 9, tracks: 3, skipped_count: 1, rows: [], skipped: [], old_copy_retained: true }
+          : { role: 'generated_music', dry_run: false, paths_updated: 9, tracks: 3, skipped_count: 1, rows: [], skipped: [], backup: 'D:\\b\\pre.db', old_copy_retained: true })
+      }
+      return json({})
+    }
+    const w = mountWith(StorageSection)
+    await flushPromises()
+    expect(w.text()).not.toContain('Relink library to the new copy')  // not before a copy
+    await w.find('button[aria-label="Copy data to new location: Generated music"]').trigger('click')
+    await flushPromises()
+    await button(w, 'Start the copy').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('Copy finished')
+    await button(w, 'Relink library to the new copy').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('9 paths in 3 tracks')
+    expect(calls.some((c) => c.url.endsWith('/relink') && c.body.dry_run === true)).toBe(true)
+    expect(calls.some((c) => c.url.endsWith('/relink') && c.body.dry_run === false)).toBe(false)  // dry run first, nothing written
+    await button(w, 'Relink now').trigger('click')
+    await flushPromises()
+    expect(calls.some((c) => c.url.endsWith('/relink') && c.body.dry_run === false)).toBe(true)
+    expect(w.text()).toContain('Relinked 9 paths in 3 tracks')
+    expect(w.text()).toContain('pre.db')
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+  })
+
+  it('a relink refusal is shown in words and nothing else happens', async () => {
+    handler = (url, method, body) => {
+      if (url === '/api/settings/storage' && method === 'GET') return json(stateOf({ generated_music: { pending_migration: { from: 'C:\\o', to: 'D:\\n' } } }))
+      if (url === '/api/settings/storage/audit?limit=50') return json({ entries: [] })
+      if (url === '/api/settings/storage/migrate' && body.dry_run) return json({ files_total: 1, bytes_total: 1, free_bytes_at_destination: 50e9, destination: 'D:\\n' })
+      if (url === '/api/settings/storage/migrate' && !body.dry_run) return json({ job_id: 'j3', state: 'running' })
+      if (url === '/api/settings/storage/migrate/j3') return json({ job_id: 'j3', role: 'generated_music', state: 'done', files_done: 1, files_total: 1, bytes_done: 1, bytes_total: 1,
+        result: { copied: 1, skipped_identical: 0, verified: 1, conflicts: [], failed: [], complete: true, source_retained: true, audit_id: 'x', source: 'a', destination: 'b' } })
+      if (url === '/api/settings/storage/relink') return json({ detail: { code: 'db_not_active', message: 'x' } }, 409)
+      return json({})
+    }
+    const w = mountWith(StorageSection)
+    await flushPromises()
+    await w.find('button[aria-label="Copy data to new location: Generated music"]').trigger('click')
+    await flushPromises()
+    await button(w, 'Start the copy').trigger('click')
+    await flushPromises()
+    await button(w, 'Relink library to the new copy').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('Restart the app')
+    expect(calls.filter((c) => c.url.endsWith('/relink')).length).toBe(1)
+  })
+
   it('the change history lists the events with their role', async () => {
     handler = (url) => (url === '/api/settings/storage' ? json(stateOf())
       : json({ entries: [{ id: 'a1', ts: '2026-12-01T10:00:00Z', event: 'set_location', role: 'music_projects' }] }))

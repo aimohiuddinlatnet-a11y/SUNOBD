@@ -8,10 +8,10 @@ import { useI18n } from 'vue-i18n'
 import {
   STORAGE_ROLES, copyNeedsSpace, desktopStorage, formatSize, getMigrateJob, getStorageAudit, getStorageState, isJobRunning,
   isLockedByEnv, jobPercent, locationsBody, planMigrate, refusalCodeOf, refusalKey, restartPending, saveStorage, sourceKey,
-  startMigrate, validateStorage,
+  startMigrate, validateStorage, relinkStorage,
 } from '../../api/storage'
 import type {
-  AuditEntry, ExistingAtOld, MigrateDryRun, MigrateJob, StorageLocationsBody, StorageRole, StorageRoleState, StorageState,
+  AuditEntry, ExistingAtOld, MigrateDryRun, MigrateJob, RelinkResult, StorageLocationsBody, StorageRole, StorageRoleState, StorageState,
 } from '../../api/storage'
 import SaveIcon from '../../components/shared/icons/SaveIcon.vue'
 
@@ -47,6 +47,34 @@ const draftChecked = computed(() => {
 type CopyPhase = 'planning' | 'confirm' | 'running' | 'finished' | 'failed'
 interface CopyState { role: StorageRole; phase: CopyPhase; plan: MigrateDryRun | null; job: MigrateJob | null; message: string | null }
 const copy = ref<CopyState | null>(null)
+// ---- the library relink, offered after a finished, verified copy of generated music / the library ----
+type RelinkPhase = 'planning' | 'confirm' | 'running' | 'done' | 'failed'
+interface RelinkState { role: StorageRole; phase: RelinkPhase; plan: RelinkResult | null; message: string | null }
+const relink = ref<RelinkState | null>(null)
+const RELINK_ROLES: readonly StorageRole[] = ['generated_music', 'music_projects']
+const canRelink = (r: StorageRoleState) => copy.value?.role === r.role && copy.value.phase === 'finished' && copy.value.job?.state === 'done'
+  && copy.value.job.result?.complete === true && RELINK_ROLES.includes(r.role) && relink.value?.role !== r.role
+async function beginRelink(role: StorageRole) {
+  relink.value = { role, phase: 'planning', plan: null, message: null }
+  try {
+    const plan = await relinkStorage(role, true)
+    relink.value = { role, phase: 'confirm', plan, message: null }
+  } catch (e) {
+    relink.value = { role, phase: 'failed', plan: null, message: refusalText(e) }
+  }
+}
+async function startRelink() {
+  const c = relink.value
+  if (!c || c.phase !== 'confirm' || !c.plan || !(c.plan.paths_to_update ?? 0)) return
+  relink.value = { ...c, phase: 'running' }
+  try {
+    const res = await relinkStorage(c.role, false)
+    relink.value = { ...c, phase: 'done', plan: res, message: t('storageLocations.relinkDone', { paths: res.paths_updated ?? 0, tracks: res.tracks, backup: res.backup ?? '' }) }
+  } catch (e) {
+    relink.value = { ...c, phase: 'failed', message: refusalText(e) }
+  }
+}
+
 let pollTimer: ReturnType<typeof setTimeout> | null = null
 let alive = true
 
@@ -318,6 +346,19 @@ onBeforeUnmount(() => {
               <progress class="mt-2 h-2 w-full" :value="copyPercent" max="100" :aria-label="t('storageLocations.copy')">{{ copyPercent }}%</progress>
             </template>
             <p v-if="(copy.phase === 'finished' || copy.phase === 'failed') && copy.message" :role="copy.phase === 'failed' || copy.job?.state !== 'done' ? 'alert' : 'status'" class="text-text">{{ copy.message }}</p>
+          </div>
+
+          <!-- relink: only after a finished, verified copy; dry run first, then confirmed -->
+          <div v-if="canRelink(r) || relink?.role === r.role" class="mt-3 rounded-lg border border-border bg-panel-2/40 p-3 text-xs" role="region" :aria-label="t('storageLocations.relinkAction')">
+            <button v-if="canRelink(r)" type="button" class="rounded-lg border border-border px-3 py-1.5 text-text hover:bg-panel" @click="beginRelink(r.role)">{{ t('storageLocations.relinkAction') }}</button>
+            <p v-if="relink?.phase === 'planning'" role="status" class="text-text-dim">{{ t('storageLocations.relinkChecking') }}</p>
+            <template v-if="relink?.phase === 'confirm' && relink.plan">
+              <p role="status" class="text-text">
+                {{ (relink.plan.paths_to_update ?? 0) > 0 ? t('storageLocations.relinkPlan', { paths: relink.plan.paths_to_update ?? 0, tracks: relink.plan.tracks, skipped: relink.plan.skipped_count }) : t('storageLocations.relinkNothing') }}
+              </p>
+              <button type="button" class="accent-gradient mt-2 rounded-lg px-3 py-1.5 font-semibold text-white disabled:opacity-40" :disabled="!(relink.plan.paths_to_update ?? 0)" @click="startRelink">{{ t('storageLocations.relinkStart') }}</button>
+            </template>
+            <p v-if="(relink?.phase === 'done' || relink?.phase === 'failed') && relink.message" :role="relink.phase === 'failed' ? 'alert' : 'status'" class="text-text">{{ relink.message }}</p>
           </div>
 
           <!-- the Change control -->

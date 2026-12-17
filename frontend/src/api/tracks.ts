@@ -1,4 +1,5 @@
 import { apiFetch, apiJson } from './http'
+import { trustHeaders } from './l23Trust'
 import type { TrackOrigin } from '../types'
 import type { CoverCaption } from '../covers/caption/types'
 
@@ -58,7 +59,8 @@ export async function saveTrack(meta: SaveTrackMeta, audio: Blob, audioExt: stri
   form.append('params', JSON.stringify(meta.params || {}))
   if (abcText) form.append('abc', abcText)
   form.append('audio', audio, `track.${audioExt}`)
-  return apiFetch<SavedTrack>('/api/tracks', { method: 'POST', body: form })
+  // a saved track counts as generated: the backend only files it for the trusted UI session (WP09)
+  return apiFetch<SavedTrack>('/api/tracks', { method: 'POST', body: form, headers: await trustHeaders() })
 }
 
 export async function uploadTrack(file: File, title?: string): Promise<SavedTrack> {

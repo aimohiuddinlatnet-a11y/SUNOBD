@@ -54,25 +54,92 @@ function setParams(node: AudioWorkletNode, values: Record<string, number>): void
 
 const appliedOrder = new WeakMap<BuiltChannel, string>()
 
-/**
- * Rewires a lane strip's seven fixed stages into `order` (filter, bitcrush, dist, chorus, delay, eq, comp in any
- * sequence). The chain runs head -> stages -> tail; every stage keeps its own nodes and settings. Master has no
- * reorderable chain.
- */
-export function applyInsertOrder(ch: BuiltChannel, order: readonly InsertStage[]): boolean {
-  if (!ch.chain) return false
-  const key = order.join(',')
-  if ((appliedOrder.get(ch) ?? INSERT_STAGES.join(',')) === key) return false
-  const { head, tail, fxOutput } = ch.chain
+/** Mute-ramp length around an insert-order rewire: long enough to stay below an audible click, short enough not to be heard as a dip. */
+export const REORDER_RAMP_SEC = 0.008
+
+export interface InsertOrderOptions {
+  /** Rewire at once, no fade (teardown, an idle graph). */
+  immediate?: boolean
+  /** Runs `fn` after `delaySec` seconds of the context's own time (an offline render: `ctx.suspend`). Default: a timer on a running live context. */
+  defer?: (delaySec: number, fn: () => void) => void
+  rampSec?: number
+}
+
+/** A half-cosine fade, slope 0 at both ends (a linear ramp has kinks at its corners, which are small clicks of their own). */
+function fadeCurve(from: number, to: number, points = 64): Float32Array {
+  const c = new Float32Array(points)
+  for (let i = 0; i < points; i++) c[i] = to + (from - to) * 0.5 * (1 + Math.cos((Math.PI * i) / (points - 1)))
+  return c
+}
+
+/** The fade gate of a strip that was reordered while audio ran: it sits between the last stage and the strip's tail. */
+const reorderGates = new WeakMap<BuiltChannel, GainNode>()
+/** The newest order asked for while a fade is under way (one rewire at the bottom of the fade, to the latest request). */
+const pendingOrder = new WeakMap<BuiltChannel, readonly InsertStage[]>()
+
+function rewire(ch: BuiltChannel, order: readonly InsertStage[]): void {
+  const { head, tail, fxOutput } = ch.chain!
+  const end: AudioNode = reorderGates.get(ch) ?? tail
   head.disconnect()
   fxOutput.disconnect()
   for (const s of INSERT_STAGES) for (const o of ch.stageIO[s].outputs) o.disconnect()
   head.connect(ch.stageIO[order[0]].input)
   for (let i = 0; i < order.length; i++) {
-    const next = i + 1 < order.length ? ch.stageIO[order[i + 1]].input : tail
+    const next = i + 1 < order.length ? ch.stageIO[order[i + 1]].input : end
     for (const o of ch.stageIO[order[i]].outputs) o.connect(next)
   }
-  appliedOrder.set(ch, key)
+  appliedOrder.set(ch, order.join(','))
+}
+
+/** Puts a unity gain between the strip's last stage and its tail; transparent (a GainNode of 1 adds no delay), made only when first needed. */
+function ensureGate(ch: BuiltChannel): GainNode {
+  let gate = reorderGates.get(ch)
+  if (gate) return gate
+  const { tail } = ch.chain!
+  const current = (appliedOrder.get(ch) ?? INSERT_STAGES.join(',')).split(',') as InsertStage[]
+  gate = ch.output.context.createGain()
+  gate.connect(tail)
+  for (const o of ch.stageIO[current[current.length - 1]].outputs) {
+    try { o.disconnect(tail) } catch { /* not connected to it */ }
+    o.connect(gate)
+  }
+  reorderGates.set(ch, gate)
+  return gate
+}
+
+/**
+ * Rewires a lane strip's seven fixed stages into `order` (filter, bitcrush, dist, chorus, delay, eq, comp in any
+ * sequence). The chain runs head -> stages -> tail; every stage keeps its own nodes and settings. Master has no
+ * reorderable chain.
+ *
+ * While audio runs, the rewire is not made under the signal: the strip fades to silence over `rampSec`, is rewired
+ * at the bottom of the fade and fades back in (a hard cut between two different effect orders is a click). A context
+ * that is not running (an export render, a paused graph) is rewired at once, so a render is bit-exact as before.
+ */
+export function applyInsertOrder(ch: BuiltChannel, order: readonly InsertStage[], opts: InsertOrderOptions = {}): boolean {
+  if (!ch.chain) return false
+  const key = order.join(',')
+  if (pendingOrder.has(ch)) { pendingOrder.set(ch, order); return true }
+  if ((appliedOrder.get(ch) ?? INSERT_STAGES.join(',')) === key) return false
+  const ctx = ch.output.context
+  const live = typeof AudioContext !== 'undefined' && ctx instanceof AudioContext && ctx.state === 'running'
+  const defer = opts.immediate ? null : opts.defer ?? (live ? (sec: number, fn: () => void) => { setTimeout(fn, sec * 1000 + 3) } : null)
+  if (!defer) { rewire(ch, order); return true }
+  const ramp = opts.rampSec ?? REORDER_RAMP_SEC
+  const gain = ensureGate(ch).gain
+  const t = ctx.currentTime
+  pendingOrder.set(ch, order)
+  gain.cancelScheduledValues(t)
+  gain.setValueCurveAtTime(fadeCurve(gain.value, 0), t, ramp)
+  defer(ramp, () => {
+    const latest = pendingOrder.get(ch) ?? order
+    pendingOrder.delete(ch)
+    if (latest.join(',') !== (appliedOrder.get(ch) ?? INSERT_STAGES.join(','))) rewire(ch, latest)
+    const t2 = ctx.currentTime
+    gain.cancelScheduledValues(t2)
+    gain.setValueCurveAtTime(fadeCurve(0, 1), t2, ramp)
+    gain.setValueAtTime(1, t2 + ramp)
+  })
   return true
 }
 
@@ -291,7 +358,7 @@ export function attachProMix(graph: TimelineGraph, opts: { meter: boolean } = { 
     for (const [ch, r] of routes) {
       teardownLane(ch, r)
       ch.output.connect(graph.master.input)
-      applyInsertOrder(ch, INSERT_STAGES)
+      applyInsertOrder(ch, INSERT_STAGES, { immediate: true })
     }
     routes.clear()
     for (const ch of buses.values()) { try { ch.output.disconnect() } catch { /* gone */ } disconnectChannel(ch) }

@@ -194,6 +194,28 @@ export const planMigrate = (role: StorageRole) =>
 export const startMigrate = (role: StorageRole) =>
   request<MigrateStart>(`${BASE}/migrate`, json({ role, source: null, dry_run: false }, 'POST'))
 
+export interface RelinkRow { track_id: number; column: string; old: string; new: string }
+export interface RelinkResult {
+  role: StorageRole
+  old_root: string
+  new_root: string
+  dry_run: boolean
+  old_copy_retained: true
+  /** dry run: paths that would be rewritten */
+  paths_to_update?: number
+  /** real run: paths rewritten */
+  paths_updated?: number
+  tracks: number
+  skipped_count: number
+  rows: RelinkRow[]
+  skipped: { track_id: number; column: string; old: string; reason: string }[]
+  backup?: string
+}
+
+/** The library relink after a verified copy (dry run lists the rows; a real run backs the database up first). */
+export const relinkStorage = (role: StorageRole, dryRun: boolean) =>
+  request<RelinkResult>(`${BASE}/relink`, json({ role, dry_run: dryRun }, 'POST'))
+
 export const getMigrateJob = (jobId: string) => request<MigrateJob>(`${BASE}/migrate/${encodeURIComponent(jobId)}`)
 
 export const getStorageAudit = (limit = 100) => request<{ entries: AuditEntry[] }>(`${BASE}/audit?limit=${limit}`)
@@ -203,7 +225,8 @@ export const getStorageAudit = (limit = 100) => request<{ entries: AuditEntry[] 
 const REFUSAL_CODES = new Set([
   'empty', 'invalid', 'too_long', 'traversal', 'not_absolute', 'network', 'drive_root', 'system_dir', 'install_dir',
   'duplicate', 'not_directory', 'not_writable', 'not_creatable', 'no_space', 'unknown_role', 'env_locked', 'busy',
-  'source_not_allowed', 'no_source', 'http_error',
+  'source_not_allowed', 'no_source', 'http_error', 'unsupported_role', 'no_verified_migration', 'db_not_active',
+  'location_changed', 'destination_missing', 'backup_failed', 'relink_failed',
 ])
 
 /** The message key (under storageLocations.refusal) for a refusal code; an unknown code reads as "unknown". */

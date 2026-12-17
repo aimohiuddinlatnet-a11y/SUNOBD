@@ -4,6 +4,7 @@
 // POST /api/style/recordings and hands the recording id to "from-recording" (the section "Hum or record a reference").
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { apiFetch, apiJson } from '../../api/http'
+import { trustHeaders } from '../../api/l23Trust'
 import { VoiceRecorder, micSupported } from '../../utils/voiceRecorder'
 
 export interface StyleTraits { bpm: number | null; key: string | null; descriptors: string[]; density: string | null; brightness: string | null; structure: string | null }
@@ -80,7 +81,7 @@ async function removeRecording(id: string) {
 async function createFromRecording() {
   if (!chosenRecording.value || !(form.name.trim() && form.holder.trim() && form.confirmed && (!needsDoc() || form.doc.trim()))) return
   const att = { rights_holder: form.holder.trim(), basis: form.basis, document_ref: form.doc.trim() || null, confirmed: form.confirmed }
-  const r = await run(() => apiJson('/api/style/profiles/from-recording', { recording_id: chosenRecording.value, name: form.name.trim(), attestation: att }))
+  const r = await run(async () => apiFetch('/api/style/profiles/from-recording', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await trustHeaders()) }, body: JSON.stringify({ recording_id: chosenRecording.value, name: form.name.trim(), attestation: att }) }))
   if (r) { form.name = ''; form.confirmed = false; await refreshProfiles() }
 }
 const form = reactive({ name: '', holder: '', basis: 'own_recording', doc: '', confirmed: false })
@@ -107,7 +108,7 @@ async function create() {
   fd.append('audio', file.value)
   fd.append('name', form.name.trim())
   fd.append('attestation', JSON.stringify({ rights_holder: form.holder.trim(), basis: form.basis, document_ref: form.doc.trim() || null, confirmed: form.confirmed }))
-  const r = await run(() => apiFetch('/api/style/profiles/from-reference', { method: 'POST', body: fd }))
+  const r = await run(async () => apiFetch('/api/style/profiles/from-reference', { method: 'POST', body: fd, headers: await trustHeaders() }))
   if (r) { file.value = null; form.name = ''; form.confirmed = false; await refreshProfiles() }
 }
 async function remove(id: string) {

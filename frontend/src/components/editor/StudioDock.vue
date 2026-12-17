@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // One panel for recording, markers and automation (kept out of EditorPage's own template). Tabs: Record, Markers,
 // Automation. Mounted by EditorPage; everything else comes from the editor store and the transport it passes in.
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useEditorStore } from '../../stores/editor'
 import { useStudioTools } from '../../composables/useStudioTools'
 import RecordPanel from './RecordPanel.vue'
@@ -25,6 +25,15 @@ type Tab = 'record' | 'markers' | 'automation' | 'arrange'
 const tab = ref<Tab>('record')
 const TABS: { id: Tab; label: string }[] = [{ id: 'record', label: 'Record' }, { id: 'markers', label: 'Markers' }, { id: 'automation', label: 'Automation' }, { id: 'arrange', label: 'Arrange' }]
 
+/** Tablist keyboard model: Left/Right/Home/End move to (and open) the neighbouring tab; only the open tab is in the Tab order. */
+function onTabKey(ev: KeyboardEvent): void {
+  const i = TABS.findIndex((x) => x.id === tab.value)
+  const to = ev.key === 'ArrowRight' ? (i + 1) % TABS.length : ev.key === 'ArrowLeft' ? (i - 1 + TABS.length) % TABS.length : ev.key === 'Home' ? 0 : ev.key === 'End' ? TABS.length - 1 : -1
+  if (to < 0) return
+  ev.preventDefault(); ev.stopPropagation()
+  tab.value = TABS[to].id
+  void nextTick(() => (ev.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>(`[data-tab-id="${TABS[to].id}"]`)?.focus())
+}
 const here = computed(() => markerAt(tools.markers.value, store.playheadSec))
 function addHere(section = false): void { tools.addMarkerAt(store.playheadSec, undefined, section) }
 function rename(id: string, name: string): void { tools.renameMarkerTo(id, name) }
@@ -37,12 +46,14 @@ const asText = computed(() => markersToText(tools.markers.value))
 
 <template>
   <div class="flex w-full flex-col gap-2 rounded-lg border border-border/60 bg-panel/70 p-3 shadow-sm backdrop-blur-md" data-testid="studio-dock">
-    <div class="flex items-center gap-2" role="tablist" aria-label="Record, markers, automation and arrangement">
-      <button
-        v-for="t in TABS" :key="t.id" type="button" role="tab" :aria-selected="tab === t.id"
-        class="rounded border px-3 py-1 text-xs font-medium" :class="tab === t.id ? 'border-accent1 bg-accent1/10 text-accent1' : 'border-border text-text-dim hover:bg-panel'"
-        :data-testid="'tab-' + t.id" @click="tab = t.id"
-      >{{ t.label }}</button>
+    <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2" role="tablist" aria-label="Record, markers, automation and arrangement" @keydown="onTabKey">
+        <button
+          v-for="t in TABS" :key="t.id" type="button" role="tab" :aria-selected="tab === t.id" :tabindex="tab === t.id ? 0 : -1"
+          class="rounded border px-3 py-1 text-xs font-medium" :class="tab === t.id ? 'border-accent1 bg-accent1/10 text-accent1' : 'border-border text-text-dim hover:bg-panel'"
+          :data-testid="'tab-' + t.id" :data-tab-id="t.id" @click="tab = t.id"
+        >{{ t.label }}</button>
+      </div>
       <button type="button" class="ml-auto rounded border border-border px-2 py-1 text-xs text-text-dim hover:text-text" aria-label="Close" @click="emit('close')">Close</button>
     </div>
 

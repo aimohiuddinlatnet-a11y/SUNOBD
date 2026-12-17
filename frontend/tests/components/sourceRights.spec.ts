@@ -91,6 +91,17 @@ describe('SourceRightsDialog', () => {
     expect(rightsDialog.open).toBe(false)
     w.unmount()
   })
+  it('the dialog role sits on a div that contains the form (a form may not carry role=dialog)', async () => {
+    const w = mountWith(SourceRightsDialog)
+    const p = askSourceRights({ subject: 'x', use: 'stems' })
+    await flushPromises()
+    const dlg = document.body.querySelector('[role=dialog]')!
+    expect(dlg.tagName).toBe('DIV')
+    expect(dlg.getAttribute('aria-modal')).toBe('true')
+    expect(dlg.querySelector('form')).not.toBeNull()
+    cancelRights(); await p
+    w.unmount()
+  })
   it('cancel resolves null', async () => {
     const w = mountWith(SourceRightsDialog)
     const p = askSourceRights({ subject: 'x', use: 'stems' })

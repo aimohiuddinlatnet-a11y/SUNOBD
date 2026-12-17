@@ -1666,6 +1666,7 @@ export default {
     limits: 'A part can be stretched from 0.25x to 4x',
     none: 'No pins yet. Double-click a detected hit above, or use "Warp hits to grid".',
     needsAudio: 'The clip\'s audio has not loaded yet',
+    hitAria: 'Detected hit at {src} s of the source. Enter pins it',
     pinAria: 'Warp pin at {src} s of the source, plays at {dst} s. Arrow keys move it, Delete removes it',
     done: 'Pinned {n} hits to the grid',
     nothing: 'No hits found inside this clip',
@@ -1685,7 +1686,7 @@ export default {
     done: { duplicate: 'Duplicated {name}', move: 'Moved {name}', remove: 'Deleted {name}' },
     frozen: 'Unfreeze frozen tracks first: their notes are kept apart and would not move with the section',
     range: '{start} - {end}',
-    clips: '{n} clips',
+    clips: '{n} clip | {n} clips',
   },
   clipTools: {
     group: 'Clip tools',

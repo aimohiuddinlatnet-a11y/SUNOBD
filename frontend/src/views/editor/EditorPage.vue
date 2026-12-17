@@ -117,7 +117,7 @@ const { t, locale } = useI18n()
 const buffers = ref<Map<string, AudioBuffer>>(new Map())
 const loadingAudio = ref(true)
 const pickerOpenForNewLane = ref(false)
-const exportFormat = ref<'wav' | 'mp3' | 'stems' | 'dawproject'>('wav')
+const exportFormat = ref<'wav' | 'wav24' | 'mp3' | 'stems' | 'dawproject'>('wav')
 /** Stem export progress ("3/7"), shown on the export button. */
 const exportProgress = ref('')
 /** Which success note to show after an export: a mix downloaded and added to the library, or only downloaded. */
@@ -1454,16 +1454,18 @@ async function doExport(): Promise<void> {
     // up to the end of what is heard: muted clips and silenced lanes past it add no silence to the file
     const rendered = await engine.render(store.project, buffers.value, audibleDuration(store.project))
     exportProgress.value = t('editor.exportPacking')
-    const blob = fmt === 'wav' ? encodeWav(rendered) : encodeMp3(rendered)
+    // WAV is 16-bit with TPDF dither (not truncation); "WAV 24-bit" is true 24-bit PCM, undithered
+    const blob = fmt === 'wav' ? encodeWav(rendered) : fmt === 'wav24' ? encodeWav(rendered, { bitDepth: 24 }) : encodeMp3(rendered)
+    const ext = fmt === 'mp3' ? 'mp3' : 'wav'
     const title = `${name} · ${hhmm}`
-    const downloaded = downloadBlob(blob, `${safeFileBase(title.replace(':', '-'), 'mix')}.${fmt}`)
+    const downloaded = downloadBlob(blob, `${safeFileBase(title.replace(':', '-'), 'mix')}.${ext}`)
 
     // with downloads switched off (automated checks) the mix always goes to the library
     if (exportToLibrary.value || !downloaded) {
       await tracksApi.saveTrack(
         { model: 'editor', title, lyrics: '', params: { project_export: true, project_id: store.projectId } },
         blob,
-        fmt,
+        ext,
       )
     }
     exportedKind.value = !downloaded ? 'noDownload' : exportToLibrary.value ? 'library' : 'file'
@@ -2225,6 +2227,12 @@ function splitAtPlayhead(): void {
   if (splitOccurred) store.commitSnapshot()
 }
 
+/** The tempo field: the store clamps to 20..999 (and a blank or non-number becomes the minimum); show what it kept, so the box never reads -5 or blank while the song runs at 20. */
+function onBpmChange(input: HTMLInputElement): void {
+  store.setBpm(Number(input.value))
+  input.value = String(store.project.bpm || 120)
+}
+
 function onKeydown(e: KeyboardEvent) {
   // A modal dialog (help, library picker) owns the keyboard while it is open.
   if (document.querySelector('[aria-modal="true"]')) return
@@ -2538,11 +2546,12 @@ onBeforeRouteLeave((_to, _from, next) => {
       <div class="ml-auto flex min-w-0 flex-wrap items-center gap-2 border-l border-border/60 pl-3">
         <select v-model="exportFormat" class="min-w-0 max-w-[7rem] rounded-lg border border-border bg-panel-2 px-2 py-1 text-xs text-text xl:max-w-[14rem]">
           <option value="wav">WAV</option>
+          <option value="wav24">WAV 24-bit</option>
           <option value="mp3">MP3</option>
           <option value="stems">{{ t('editor.exportStems') }}</option>
           <option value="dawproject">{{ t('editor.exportDawproject') }}</option>
         </select>
-        <label v-if="exportFormat === 'wav' || exportFormat === 'mp3'" class="flex items-center gap-1.5 text-xs text-text-dim" :title="t('editor.exportToLibraryTitle')">
+        <label v-if="exportFormat === 'wav' || exportFormat === 'wav24' || exportFormat === 'mp3'" class="flex items-center gap-1.5 text-xs text-text-dim" :title="t('editor.exportToLibraryTitle')">
           <input v-model="exportToLibrary" type="checkbox" class="accent-accent1" :aria-label="t('editor.exportToLibrary')" :aria-description="t('editor.exportToLibraryTitle')" />
           {{ t('editor.exportToLibrary') }}
         </label>
@@ -2610,7 +2619,7 @@ onBeforeRouteLeave((_to, _from, next) => {
             max="999"
             class="w-14 rounded border border-border bg-panel-2 px-1 py-0.5"
             :value="store.project.bpm || 120"
-            @change="store.setBpm(Number(($event.target as HTMLInputElement).value))"
+            @change="onBpmChange($event.target as HTMLInputElement)"
           />
         </label>
         

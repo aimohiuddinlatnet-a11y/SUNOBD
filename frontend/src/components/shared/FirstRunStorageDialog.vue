@@ -1,4 +1,8 @@
 <script setup lang="ts">
+// NOT MOUNTED in the app any more (F10): in the packaged app the Electron setup screen (desktop/renderer/app.js) owns the
+// first-run storage step and runs BEFORE the backend starts, because the bridge reports editable=false once the backend
+// is up, so this dialog could never appear there. Kept (with its spec) as a tested fallback for a future web-only host;
+// after setup, locations are changed in Settings > Storage locations.
 // The desktop's first-run storage step: where the app keeps its eight kinds of data. Shown only when the Electron bridge
 // says the choice is still editable (before the backend runs). In the browser or in dev there is no bridge: nothing is
 // shown and nothing is called. "Use the default folders" and "Continue" both save through the bridge (set), which

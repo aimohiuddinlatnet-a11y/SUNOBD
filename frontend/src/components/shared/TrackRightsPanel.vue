@@ -42,7 +42,8 @@ const text = computed(() => {
   if (s.state === 'revoked') return t('sourceRights.panel.revoked')
   return t('sourceRights.panel.none')
 })
-const tone = computed(() => (state.value?.state === 'valid' ? 'text-text-dim' : state.value?.state === 'none' ? 'text-text-dim' : 'text-status-failed'))
+// expired / revoked are stated in words and in the weight of the text; the red status colour on this panel fell below the contrast minimum
+const tone = computed(() => (state.value?.state === 'valid' || state.value?.state === 'none' ? 'text-text-dim' : 'font-semibold text-text'))
 
 async function attest(): Promise<void> {
   const a = await askSourceRights({ subject: props.title || `#${props.trackId}`, use: 'generic', trackId: props.trackId })
@@ -80,7 +81,7 @@ const BTN = 'rounded-lg border border-border px-3 py-1.5 text-xs text-text hover
 
 <template>
   <section class="space-y-2 rounded-lg border border-border bg-panel-2 p-3" data-testid="track-rights" :aria-label="t('sourceRights.panel.title')">
-    <h4 class="text-sm font-semibold text-text">{{ t('sourceRights.panel.title') }}</h4>
+    <h3 class="text-sm font-semibold text-text">{{ t('sourceRights.panel.title') }}</h3>
     <p class="text-xs" :class="tone" data-testid="track-rights-state" :data-state="state?.state ?? 'unknown'">{{ text }}</p>
     <div v-if="!confirming" class="flex flex-wrap gap-2">
       <button type="button" :class="BTN" :disabled="busy || !state" data-testid="track-rights-attest" @click="attest">
