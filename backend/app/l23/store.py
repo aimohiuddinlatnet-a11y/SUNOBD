@@ -175,7 +175,7 @@ def conn() -> sqlite3.Connection:
     """The shared connection with the L23 schema applied. Call only while holding db._lock (re-entrant)."""
     global _ready_for
     c = db.get_db()
-    if _ready_for != id(c):
+    if _ready_for != id(c) or c.execute("SELECT 1 FROM sqlite_master WHERE name='audit_event'").fetchone() is None:
         with db._lock:
             c.execute("CREATE TABLE IF NOT EXISTS l23_schema (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
             have = c.execute("SELECT COALESCE(MAX(version), 0) FROM l23_schema").fetchone()[0]

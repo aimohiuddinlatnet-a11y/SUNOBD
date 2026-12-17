@@ -46,6 +46,24 @@ ACE_MUSIC = MODELS["ace_music"].proxy_target
 WAV = b"RIFF fake wav bytes"
 
 
+def _real_audio(fmt):
+    """Reference uploads are decode-checked (D-001): real, tiny synthetic audio, not fake bytes."""
+    import io as _io
+    import numpy as _np
+    import soundfile as _sf
+    buf = _io.BytesIO()
+    _sf.write(buf, (0.2 * _np.sin(2 * _np.pi * 440 * _np.arange(1600) / 16000)).astype("float32"), 16000, format=fmt,
+              subtype="PCM_16")
+    return buf.getvalue()
+
+
+REF_WAV, REF_FLAC = _real_audio("WAV"), _real_audio("FLAC")
+# jobs with source audio carry a rights attestation (D-002) made from the trusted UI
+SR = {"basis": "attested", "attested": True, "holder": "fake test holder"}
+from app.l23 import trust as _trust  # noqa: E402
+UI = {_trust.UI_SESSION_HEADER: _trust.session_secret()}
+
+
 # ---------------------------------------------------------------- fakes
 
 class FakeEngines:
@@ -394,8 +412,8 @@ async def run_all() -> None:
         ace_req = {"prompt": "rock", "lyrics": "[chorus] yeah", "batch_size": 2, "audio_format": "mp3", "task_type": "cover",
                    "audio_cover_strength": 0.5, "use_random_seed": True, "track_classes": ["drums", "bass"], "thinking": False, "inference_steps": 8}
         ace_save = {"title": "Rock", "lyrics": "[chorus] yeah", "style": "rock", "params": dict(ace_req), "lora": {"path": "E:/loras/gigi", "name": "gigi", "scale": 0.8}}
-        r = await client.post("/api/jobs", data={"spec": json.dumps({"engine": "ace_step", "batch": [{"request": ace_req, "takes": 2, "save": ace_save}]})},
-                              files={"audio": ("my song.flac", b"fLaC ref", "audio/flac")})
+        r = await client.post("/api/jobs", data={"spec": json.dumps({"engine": "ace_step", "batch": [{"request": {**ace_req, "source_rights": SR}, "takes": 2, "save": ace_save}]})},
+                              files={"audio": ("my song.flac", REF_FLAC, "audio/flac")}, headers=UI)
         assert r.status_code == 200, r.text
         ace_job = r.json()["jobs"][0]
         ref = db.get_job(ace_job["id"])["ref_path"]
@@ -414,7 +432,7 @@ async def run_all() -> None:
         assert fd["prompt"] == "rock" and fd["batch_size"] == "2" and fd["use_random_seed"] == "true" and fd["thinking"] == "false"
         # one field per class: ACE-Step collects repeated fields into a list (one JSON string would be one class)
         assert [v for n, v, _ in fields if n == "track_classes"] == ["drums", "bass"] and fd["audio_cover_strength"] == "0.5"
-        assert [(n, f) for n, _, f in fields if f] == [("ctx_audio", "ref.flac")] and fd["ctx_audio"] == b"fLaC ref"
+        assert [(n, f) for n, _, f in fields if f] == [("ctx_audio", "ref.flac")] and fd["ctx_audio"] == REF_FLAC
         assert json.loads(engines.find("POST", "/query_result")[0][1]) == {"task_id_list": ["ace-1"]}
         assert len(aj["tracks"]) == 2 and all(t["model"] == "ace_step" and t["duration_ms"] == 12500.0 for t in aj["tracks"])
         assert [t["seed"] for t in aj["tracks"]] == [11, 22], "each take keeps its own seed from seed_value"
@@ -457,8 +475,8 @@ async def run_all() -> None:
                   "batch_size": 2, "mask_start": [2.5], "mask_end": [4], "chunked_decode": True}
         sa_save = {"title": "", "lyrics": "", "style": "", "titles": ["Drums", ""], "prompts": ["drum loop", "bass loop"],
                    "params": {"task": "inpaint", "kind": "music", "model": "medium", "prompt": "loops", "batch_size": 2}}
-        r = await client.post("/api/jobs", data={"spec": json.dumps({"engine": "stable_audio", "batch": [{"request": sa_req, "takes": 2, "save": sa_save}]})},
-                              files={"audio": ("ref.wav", b"RIFF ref", "audio/wav")})
+        r = await client.post("/api/jobs", data={"spec": json.dumps({"engine": "stable_audio", "batch": [{"request": {**sa_req, "source_rights": SR}, "takes": 2, "save": sa_save}]})},
+                              files={"audio": ("ref.wav", REF_WAV, "audio/wav")}, headers=UI)
         sa_job = r.json()["jobs"][0]
         await wait_for(lambda: status_of(sa_job["id"]) in db.JOB_FINISHED, what="sa3 job")
         sj = (await client.get(f"/api/jobs/{sa_job['id']}")).json()
@@ -500,8 +518,8 @@ async def run_all() -> None:
 
         # -- cancel a queued job (worker stopped so it stays queued); its reference audio goes
         await q.stop()
-        r = await client.post("/api/jobs", data={"spec": json.dumps({"engine": "stable_audio", "batch": [{"request": {"prompt": "x"}, "takes": 1, "save": {"title": "x"}}]})},
-                              files={"audio": ("a.wav", b"RIFF", "audio/wav")})
+        r = await client.post("/api/jobs", data={"spec": json.dumps({"engine": "stable_audio", "batch": [{"request": {"prompt": "x", "source_rights": SR}, "takes": 1, "save": {"title": "x"}}]})},
+                              files={"audio": ("a.wav", REF_WAV, "audio/wav")}, headers=UI)
         qj = r.json()["jobs"][0]
         assert gen_queue.job_dir(qj["id"]).exists()
         r = await client.post(f"/api/jobs/{qj['id']}/cancel")
@@ -562,8 +580,8 @@ async def run_all() -> None:
 
         # -- a backend shutdown mid-job leaves it running; the next start requeues it once, then it fails "interrupted"
         engines.yue_block = asyncio.Event()
-        r = await client.post("/api/jobs", data={"spec": json.dumps({"engine": "yue2", "batch": [{"request": {"lyrics": "x", "seed": 2, "options": {}}, "takes": 1, "save": {"title": "r", "params": {}}}]})},
-                              files={"audio": ("k.wav", b"RIFF", "audio/wav")})
+        r = await client.post("/api/jobs", data={"spec": json.dumps({"engine": "yue2", "batch": [{"request": {"lyrics": "x", "seed": 2, "options": {}, "source_rights": SR}, "takes": 1, "save": {"title": "r", "params": {}}}]})},
+                              files={"audio": ("k.wav", REF_WAV, "audio/wav")}, headers=UI)
         rj = r.json()["jobs"][0]
         await wait_for(lambda: db.get_job(rj["id"])["stage"] == "generating", what="yue2 generating 2")
         await q.stop()

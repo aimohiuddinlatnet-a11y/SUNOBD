@@ -3,14 +3,14 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, Header, Query
+from fastapi import APIRouter, Header, Query, Request
 from pydantic import BaseModel
 
-from . import rights, store, wiring
+from . import rights, source_rights, store, trust, wiring
 from .errors import SCHEMA_VERSION, ErrorCode, L23Error
 
 router = APIRouter(prefix="/api/l23", tags=["l23"])
-TRUSTED_UI_HEADER = "X-L23-Trusted-UI"
+TRUSTED_UI_HEADER = trust.UI_SESSION_HEADER
 
 
 def _wrap(**data: Any) -> dict:
@@ -33,10 +33,36 @@ class ReviewIn(BaseModel):
     document_ref: Optional[str] = None
 
 
+@router.post("/ui-session")
+def ui_session(request: Request):
+    """Bootstrap for the served UI / desktop shell only: loopback peer + loopback Origin. MCP never calls this."""
+    client = request.client.host if request.client else None
+    if not trust.bootstrap_allowed(client, request.headers.get("origin"), request.headers.get("host")):
+        raise L23Error(ErrorCode.RIGHTS_REQUIRED, "the UI session secret is only issued to the served UI",
+                       hint="Call from the app window (loopback origin).", status=403)
+    return _wrap(header=trust.UI_SESSION_HEADER, secret=trust.session_secret())
+
+
 @router.get("/audit")
 def audit(limit: int = Query(50, ge=1, le=500), after_id: int = Query(0, ge=0)):
     page = store.list_audit(limit, after_id)
     return _wrap(**page, chain=store.verify_audit_chain())
+
+
+class SourceRightsIn(BaseModel):
+    track_id: int
+    holder: str
+    attested: bool
+
+
+@router.post("/source-rights")
+def attest_source_rights(body: SourceRightsIn,
+                         x_l23_trusted_ui: Optional[str] = Header(None, alias=TRUSTED_UI_HEADER)):
+    """Record that the person at the UI holds the rights to an uploaded track (needed before stems / export of it)."""
+    trust.require_trusted(x_l23_trusted_ui, "source-rights attestation")
+    if body.attested is not True:
+        raise L23Error(ErrorCode.INVALID_INPUT, "attested must be true")
+    return _wrap(source_rights=source_rights.attest_track(body.track_id, body.holder))
 
 
 @router.post("/consents", status_code=201)
@@ -49,11 +75,7 @@ def create_consent(body: ConsentIn):
 @router.post("/consents/{consent_id}/review")
 def review_consent(consent_id: str, body: ReviewIn,
                    x_l23_trusted_ui: Optional[str] = Header(None, alias=TRUSTED_UI_HEADER)):
-    # TRUSTED-UI-ONLY: the header only proves the caller meant to act as the review UI. It is not authentication.
-    # Real enforcement comes with the API token work (docs/audit/p3_followup.md, LocalOnlyMiddleware token mode).
-    if not x_l23_trusted_ui:
-        raise L23Error(ErrorCode.RIGHTS_REQUIRED, "consent review is only available from the trusted review UI",
-                       hint=f"Send the {TRUSTED_UI_HEADER} header from the review screen.", status=403)
+    trust.require_trusted(x_l23_trusted_ui, "consent review")
     return _wrap(consent=store.review_consent(consent_id, body.decision, body.reviewer, body.document_ref))
 
 

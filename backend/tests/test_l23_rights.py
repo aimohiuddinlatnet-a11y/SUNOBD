@@ -14,7 +14,7 @@ from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app import db  # noqa: E402
-from app.l23 import ErrorCode, L23Error, register_l23, rights, store  # noqa: E402
+from app.l23 import ErrorCode, L23Error, register_l23, rights, store, trust  # noqa: E402
 from app.l23.errors import RedactingFilter, redact, redact_text  # noqa: E402
 
 NOW = datetime(2030, 1, 1, tzinfo=timezone.utc)
@@ -198,7 +198,7 @@ def test_api_flow(fresh):
     rv = {"decision": "approve", "reviewer": "fake-reviewer"}
     assert cl.post(f"/api/l23/consents/{cid}/review", json=rv).status_code == 403  # no trusted-UI header
     assert cl.post(f"/api/l23/consents/{cid}/review", json=rv,
-                   headers={"X-L23-Trusted-UI": "1"}).json()["consent"]["status"] == "approved"
+                   headers={trust.UI_SESSION_HEADER: trust.session_secret()}).json()["consent"]["status"] == "approved"
     assert cl.post("/api/l23/jobs/check", json={**chk, "idempotency_key": "a"}).json()["idempotency"]["status"] == "new"
     vp = cl.get("/api/l23/voice-profiles").json()["items"]
     assert vp and not any("path" in k for k in vp[0])

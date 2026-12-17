@@ -9,10 +9,12 @@ column like stems_json/mix_settings_json do on `tracks`.
 from __future__ import annotations
 
 import json
+from typing import Optional
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, Header, HTTPException
 
 from .. import db
+from ..l23 import wiring as l23_wiring
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -55,7 +57,8 @@ async def update_project(project_id: int, name: str | None = Body(None, embed=Tr
 
 
 @router.delete("/{project_id}")
-async def delete_project(project_id: int):
+async def delete_project(project_id: int, x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor")):
     if not db.delete_project(project_id):
         raise HTTPException(status_code=404, detail="project not found")
+    l23_wiring.library_audit(x_l23_actor, "library.project_delete", f"project:{project_id}", {"project_id": project_id})
     return {"deleted": True}

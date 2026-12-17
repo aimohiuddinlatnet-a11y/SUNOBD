@@ -24,9 +24,9 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import db  # noqa: E402
 from app.api.routes_tracks import router as tracks_router  # noqa: E402
-from app.l23 import ErrorCode, L23Error, register_l23, rights, store, voice, voice_runtime  # noqa: E402
+from app.l23 import ErrorCode, L23Error, register_l23, rights, store, trust, voice, voice_runtime  # noqa: E402
 
-TRUSTED = {"X-L23-Trusted-UI": "1"}
+TRUSTED = {trust.UI_SESSION_HEADER: trust.session_secret()}  # per-session secret (D-C3); the static header is gone
 
 
 # ---------------------------------------------------------------- synthetic, non-voice fixtures
@@ -458,6 +458,9 @@ def test_vox012_ordinary_tracks_unaffected(env):
     wav.write_bytes(synth_wav(2, seed=104))
     tid = db.insert_track(model="upload", title="p", lyrics="", seed=None, duration_ms=2000, wall_ms=None, params={},
                           audio_path=wav, abc_path=None)
+    assert client.get(f"/api/tracks/{tid}/download").status_code == 403  # E-06: uploaded file, no attestation yet
+    assert client.post("/api/l23/source-rights", json={"track_id": tid, "holder": "fake", "attested": True},
+                       headers=TRUSTED).status_code == 200
     r = client.get(f"/api/tracks/{tid}/download")
     assert r.status_code == 200 and "X-L23-Provenance" not in r.headers
     assert client.get(f"/api/l23/voice/export-check?track_id={tid}").json()["voice"] is False

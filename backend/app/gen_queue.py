@@ -712,7 +712,7 @@ class GenQueue:
     async def _execute(self, cur: _Current, row) -> Optional[str]:
         request = json.loads(row["request_json"] or "{}")
         from .l23 import wiring as _l23  # voice rights re-checked at use time; raises JobError("CONSENT_REVOKED: ...")
-        request = _l23.start_gate(cur.id, request)
+        request = _l23.start_gate(cur.id, request, has_audio=bool(row["ref_path"]))
         save = json.loads(row["save_json"] or "{}")
         # ACE Music's runner starts its engine itself once the song's score is ready: a cover of a track without notes
         # first borrows the GPU for SheetSage2, which would stop an ACE Music started here only to start it again.

@@ -48,6 +48,15 @@ class FakeBackend:
                 "demucs": {"ready": True}, "yue2": {"status": "stopped", "ready": False}}, "downloading": []})
         if key == "GET /api/tracks":
             return httpx.Response(200, json={"data": self.tracks})
+        if key == "GET /api/library/search":  # mirrors backend/app/api/routes_music_tools.py (tested there)
+            terms = (req.url.params.get("q") or "").lower().split()
+            limit, offset = int(req.url.params.get("limit", "40")), int(req.url.params.get("offset", "0"))
+            found = [t for t in self.tracks if all(term in " ".join(
+                [str(t.get("title") or ""), str(t.get("model") or ""), str(t.get("lyrics") or "")]
+                + list(t.get("tags") or [])).lower() for term in terms)]
+            nxt = offset + limit if offset + limit < len(found) else None
+            return httpx.Response(200, json={"data": found[offset:offset + limit], "total": len(found), "offset": offset,
+                                             "limit": limit, "next_offset": nxt})
         if key == "GET /api/projects":
             return httpx.Response(200, json={"data": [{"id": 1, "name": "Demo", "created_at": "t", "updated_at": "t"}]})
         if p.startswith("/api/projects/"):
