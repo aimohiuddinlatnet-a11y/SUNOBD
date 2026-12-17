@@ -181,10 +181,14 @@ export interface BuiltChannel {
   /** After the limiter: takes its automatic makeup gain off, so the master is unity gain below its threshold. */
   limiterTrim: GainNode | null
   limiterShaper: WaveShaperNode | null
+  /** Pro mixer (mixPro/proMixGraph.ts): each reorderable stage's entry node and the nodes that leave it, so the insert order can be rewired. */
+  stageIO: Record<'filter' | 'bitcrush' | 'dist' | 'chorus' | 'delay' | 'eq' | 'comp', { input: AudioNode; outputs: AudioNode[] }>
+  /** Lane strips only: what feeds the first stage, where the last one goes, and the merge node after the delay (unused when reordered). */
+  chain: { head: AudioNode; tail: AudioNode; fxOutput: AudioNode } | null
 }
 
 /** The master limiter's setting (hard knee: its makeup gain is exactly known, see dynamicsCurve). */
-const LIMITER = { threshold: -2.0, knee: 0, ratio: 20, attack: 0.001, release: 0.1 }
+export const LIMITER = { threshold: -2.0, knee: 0, ratio: 20, attack: 0.001, release: 0.1 }
 
 /**
  * Generates an asymmetrical soft clipping curve using tanh.
@@ -474,7 +478,17 @@ export function buildChannel(ctx: BaseAudioContext, isMaster: boolean, impulse: 
     reverbSend,
     dryGain,
     wetGain,
-    convolver: null, reverbImpulse: impulse, analyser, analyserL, analyserR, splitter, limiterComp, limiterTrim, limiterShaper
+    convolver: null, reverbImpulse: impulse, analyser, analyserL, analyserR, splitter, limiterComp, limiterTrim, limiterShaper,
+    stageIO: {
+      filter: { input: filterNode, outputs: [filterNode] },
+      bitcrush: { input: bitcrushInput, outputs: [bitcrushDry, bitcrushWet] },
+      dist: { input: distInput, outputs: [distDry, distWet] },
+      chorus: { input: chorusInput, outputs: [chorusDry, chorusWet] },
+      delay: { input: delayInput, outputs: [delayDry, delayWet] },
+      eq: { input: eqLow, outputs: [eqHigh] },
+      comp: { input: comp, outputs: [compTrim] },
+    },
+    chain: isMaster ? null : { head: volumeGain, tail: panner!.input, fxOutput },
   }
 }
 

@@ -32,6 +32,10 @@ import { clickTimes, findJoins } from '../audio/timelineMath'
 import { automationSets, hasAutomation, paramInfo, scheduleGraphAutomation, settingValue } from '../audio/automation'
 import type { AutoParamId } from '../audio/automation'
 import { projectDuration } from '../audio/timelineTypes'
+import { attachProMix, effectiveLaneSettings, loadProWorklet, makeRenderHook, proWorkletLoaded } from '../audio/mixPro/proMixGraph'
+import type { LaneGr, MasterMeter, ProMixHandle } from '../audio/mixPro/proMixGraph'
+import { isProActive } from '../audio/mixPro/proMix'
+import { impulseBufferFor } from '../audio/mixPro/userImpulse'
 
 /** Options of a schedule or a render. */
 export interface ScheduleOptions {
@@ -72,6 +76,12 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
   /** Where each scheduled pass starts (for re-putting the parameter curves after a setting was moved by hand). */
   let autoOrigins: { ctxStart: number; fromSec: number; untilSec: number }[] = []
   let lastProject: TimelineProject | null = null
+  // ---- pro mixer (audio/mixPro): built only when the project uses it or its meter is open ----
+  let pro: ProMixHandle | null = null
+  const proOpts = { meter: false }
+  let proImpulseSha = ''
+  let proMeterCb: ((m: MasterMeter) => void) | null = null
+  let proGrCb: ((laneId: string, gr: LaneGr) => void) | null = null
 
   /** Clicks at the given context times, straight to the speakers (not through the master: no compressor pumping). */
   function scheduleClicks(ctx: BaseAudioContext, at: { when: number; accent: boolean }[]): OscillatorNode[] {
@@ -212,11 +222,54 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
     })
   }
 
+  /** The pro mixer's routing, dynamics, buses, master chain and impulse response, brought in line with the project. */
+  function syncPro(project: TimelineProject): void {
+    if (!graph) return
+    lastProject = project
+    const wanted = isProActive(project.proMix) || proOpts.meter
+    if (!wanted && !pro) return
+    if (wanted && !proWorkletLoaded(graph.ctx)) {
+      const g = graph
+      loadProWorklet(g.ctx).then(() => { if (graph === g && lastProject) syncPro(lastProject) }).catch((e) => console.warn('pro mixer: worklet not loaded', e))
+      return
+    }
+    if (!pro) {
+      pro = attachProMix(graph, proOpts)
+      pro.onMeter = (m) => proMeterCb?.(m)
+      pro.onLaneGr = (id, gr) => proGrCb?.(id, gr)
+      proImpulseSha = ''
+    }
+    const sha = project.proMix?.ir?.sha256 ?? ''
+    if (sha !== proImpulseSha) {
+      proImpulseSha = sha
+      const h = pro, g = graph
+      void impulseBufferFor(project.proMix?.ir, g.ctx.sampleRate).then((buf) => { if (pro === h && graph === g) h.setImpulse(buf) })
+    }
+    pro.update(project.proMix, project.lanes.map((l) => l.id))
+  }
+
+  /** Loads what the pro mixer needs before a pass starts (the worklet and the impulse response). */
+  async function prepareFor(project: TimelineProject, g: TimelineGraph): Promise<void> {
+    if (!isProActive(project.proMix) && !proOpts.meter) return
+    await loadProWorklet(g.ctx)
+    await impulseBufferFor(project.proMix?.ir, g.ctx.sampleRate)
+  }
+
+  /** The loudness / true-peak meter on or off, and where its readings go (about ten times a second). */
+  function setProMeter(on: boolean, onMeter?: (m: MasterMeter) => void, onGr?: (laneId: string, gr: LaneGr) => void): void {
+    proOpts.meter = on
+    proMeterCb = on ? onMeter ?? null : null
+    proGrCb = onGr ?? proGrCb
+    if (lastProject) syncPro(lastProject)
+    else if (graph && on) loadProWorklet(graph.ctx).catch(() => {})
+  }
+
   function applySettings(project: TimelineProject): void {
     if (!graph) return
     const anySolo = project.lanes.some((l) => l.settings.solo)
-    project.lanes.forEach((lane, i) => applyLaneSettings(graph!, i, lane.settings, effectiveLaneGain(lane.settings, anySolo)))
+    project.lanes.forEach((lane, i) => applyLaneSettings(graph!, i, effectiveLaneSettings(project.proMix, lane.id, lane.settings), effectiveLaneGain(lane.settings, anySolo)))
     applyMasterSettings(graph, project.master)
+    syncPro(project)
     if (passes.length) {
       // a mute or solo changes whether a volume curve sounds
       graph.automation = automationSets(project.lanes, effectiveLaneGain)
@@ -351,7 +404,7 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
     const g = ensureGraph(project.lanes.map((l) => l.id))
     const token = ++seekToken
     // a lane's sample must be decoded before its notes are scheduled, or they would play the stand-in piano
-    await Promise.all([(g.ctx as AudioContext).resume(), loadLaneSounds(project)])
+    await Promise.all([(g.ctx as AudioContext).resume(), loadLaneSounds(project), prepareFor(project, g)])
     if (token !== seekToken || !graph) return null // superseded by a newer play/seek, or torn down meanwhile
     stopPasses()
     loadAutomation(project)
@@ -392,6 +445,8 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
 
   function teardown(): void {
     stop()
+    pro?.dispose()
+    pro = null
     if (graph) disconnectTimelineGraph(graph)
     graph = null
     try { clickBus?.disconnect() } catch { /* gone */ }
@@ -403,10 +458,11 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
     const sampleRate = getSharedAudioCtx().sampleRate
     await loadLaneSounds(project)
     const clips = toScheduledClips(project, buffers, opts)
-    const laneSettings = project.lanes.map((l) => l.settings)
+    const laneSettings = project.lanes.map((l) => effectiveLaneSettings(project.proMix, l.id, l.settings))
     const anySolo = project.lanes.some((l) => l.settings.solo)
     const curves = project.lanes.some((l) => l.automation?.length) ? automationSets(project.lanes, (s) => effectiveLaneGain(s, anySolo), true) : undefined
-    return renderTimeline(clips, laneSettings, project.master, totalDurationSec, sampleRate, curves)
+    const hook = makeRenderHook(project.proMix, project.lanes.map((l) => l.id), await impulseBufferFor(project.proMix?.ir, sampleRate), sampleRate)
+    return renderTimeline(clips, laneSettings, project.master, totalDurationSec, sampleRate, curves, hook)
   }
 
   /** A lane's channel input (for an audition through the lane's own strip), building the graph if needed. */
@@ -427,5 +483,5 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
     return getChannelLevel(graph.master)
   }
 
-  return { ensureGraph, applySettings, decodeAll, toScheduledClips, loadLaneSounds, laneInput, play, queuePass, stop, teardown, render, getLaneLevel, getMasterLevel, setMetronome, countIn }
+  return { setProMeter, resetProMeter: () => pro?.resetMeter(), ensureGraph, applySettings, decodeAll, toScheduledClips, loadLaneSounds, laneInput, play, queuePass, stop, teardown, render, getLaneLevel, getMasterLevel, setMetronome, countIn }
 }

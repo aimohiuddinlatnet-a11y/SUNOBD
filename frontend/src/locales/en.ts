@@ -2,6 +2,7 @@ import promptHelp from './promptHelp/en'
 import sampler from './sampler.en'
 import voiceLab from './voiceLab.en'
 import sourceRights from './sourceRights.en'
+import mixPro from './mixPro.en'
 
 export default {
   // how to write the style and the words, engine by engine (the "?" beside those fields)
@@ -11,6 +12,8 @@ export default {
   voiceLab,
   // the source-rights attestation window (audio that was not made in this app)
   sourceRights,
+  // the pro mixer and the in-app assistant (mixPro, assistantChat)
+  ...mixPro,
   common: {
     help: 'Help',
     helpPickExample: 'Click an example to put it into the field.',

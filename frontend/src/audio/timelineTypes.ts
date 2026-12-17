@@ -5,6 +5,7 @@ import type { AutomationLane } from './automation'
 import type { Marker } from './markers'
 import type { MidiMapping } from './midiLearn'
 import type { TakeSet } from './takes'
+import type { ProMixState } from './mixPro/proMix'
 
 export type ClipType = 'audio' | 'midi'
 
@@ -105,6 +106,8 @@ export interface TimelineProject {
   markers?: Marker[]
   /** MIDI controllers tied to mixer parameters (audio/midiLearn.ts). */
   midiMap?: MidiMapping[]
+  /** The pro mixer: lane gate / sidechain, insert order and bypass, buses and sends, master limiter, user impulse (audio/mixPro). */
+  proMix?: ProMixState
 }
 
 /** The magnet's grid: from the zoom, or a fixed note value of the project tempo (4/4). */

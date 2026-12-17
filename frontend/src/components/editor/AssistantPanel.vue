@@ -1,0 +1,158 @@
+<script setup lang="ts">
+// The in-app assistant (STU-034 / STU-035): a chat over the bounded timeline / effect operations of
+// audio/mixPro/assistantOps.ts. A request becomes a plan (a dry run on a copy of the project, shown line by line with
+// its fingerprint); nothing changes until Confirm; Confirm needs the plan's exact hash and the project to be the one
+// the plan was made on; the change is ONE undo step and has its own Undo.
+import { nextTick, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useEditorStore } from '../../stores/editor'
+import { assistantDeps } from '../../audio/mixPro/assistantDeps'
+import { PlanError, PlanStore, buildPlan, canUndoPlan, cancelPlan, confirmPlan, projectRevision } from '../../audio/mixPro/assistantOps'
+import type { Plan } from '../../audio/mixPro/assistantOps'
+import { parseChat } from '../../audio/mixPro/chatParse'
+
+interface Msg {
+  id: number
+  role: 'user' | 'assistant'
+  kind: 'text' | 'plan' | 'problem' | 'applied' | 'noChange' | 'undone' | 'refused' | 'cannotUndo' | 'undoMismatch' | 'cancelled'
+  text?: string
+  params?: Record<string, string | number>
+  plan?: Plan
+}
+
+const emit = defineEmits<{ close: [] }>()
+const { t, te } = useI18n()
+const store = useEditorStore()
+const plans = new PlanStore()
+const msgs = ref<Msg[]>([])
+const draft = ref('')
+const busy = ref(false)
+const list = ref<HTMLElement | null>(null)
+let nextId = 1
+
+function push(m: Omit<Msg, 'id'>): Msg {
+  const full = { ...m, id: nextId++ }
+  msgs.value.push(full)
+  void nextTick(() => { if (list.value) list.value.scrollTop = list.value.scrollHeight })
+  return full
+}
+
+async function send(): Promise<void> {
+  const text = draft.value.trim()
+  if (!text || busy.value) return
+  busy.value = true
+  draft.value = ''
+  push({ role: 'user', kind: 'text', text })
+  try {
+    const r = parseChat(text, {
+      project: store.project, selectedLaneId: store.selectedLaneId, selectedClipId: store.selectedClipId, newId: () => crypto.randomUUID().replace(/-/g, '').slice(0, 12),
+    })
+    for (const p of r.problems) push({ role: 'assistant', kind: 'problem', text: p.key, params: p.params })
+    if (r.ops.length) {
+      try {
+        const plan = await buildPlan(store.project, r.ops, assistantDeps)
+        plans.add(plan)
+        push({ role: 'assistant', kind: 'plan', plan })
+      } catch (e) {
+        push({ role: 'assistant', kind: 'refused', text: e instanceof PlanError ? e.message : String(e) })
+      }
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+/** Confirms `planId` with `hash` (the card passes the plan's own hash; a wrong one is refused and nothing changes). */
+async function confirm(planId: string, hash: string): Promise<boolean> {
+  busy.value = true
+  try {
+    const { project, plan } = await confirmPlan(plans, planId, hash, store.project, assistantDeps)
+    store.project = project
+    store.commitSnapshot()
+    if (plan.afterRevision === plan.revision) push({ role: 'assistant', kind: 'noChange' })
+    else push({ role: 'assistant', kind: 'applied', plan })
+    return true
+  } catch (e) {
+    push({ role: 'assistant', kind: 'refused', text: e instanceof PlanError ? e.code : 'ERROR', params: { detail: e instanceof Error ? e.message : String(e) } })
+    return false
+  } finally {
+    busy.value = false
+  }
+}
+
+function cancel(plan: Plan): void {
+  cancelPlan(plans, plan.id)
+  push({ role: 'assistant', kind: 'cancelled' })
+}
+
+async function undo(plan: Plan): Promise<void> {
+  if (!(await canUndoPlan(plan, store.project))) {
+    push({ role: 'assistant', kind: 'cannotUndo' })
+    return
+  }
+  store.undo()
+  if ((await projectRevision(store.project)) === plan.revision) {
+    plan.state = 'undone'
+    push({ role: 'assistant', kind: 'undone' })
+  } else push({ role: 'assistant', kind: 'undoMismatch' })
+}
+
+function lineText(op: string, params: Record<string, string | number | boolean>): string {
+  // an operation with an on/off switch has one sentence for each state
+  const flag = ['muted', 'enabled', 'bypassed'].find((k) => typeof params[k] === 'boolean')
+  const key = `assistantChat.op.${op}${flag ? (params[flag] ? '.on' : '.off') : ''}`
+  return te(key) ? t(key, params) : `${op} ${Object.entries(params).map(([k, v]) => `${k}=${v}`).join(' ')}`
+}
+const examples = ['assistantChat.examples.mute', 'assistantChat.examples.duck', 'assistantChat.examples.tempo', 'assistantChat.examples.limiter']
+function onKey(e: KeyboardEvent): void {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
+}
+defineExpose({ confirm, send, undo })
+</script>
+
+<template>
+  <section class="flex max-h-[70svh] w-[22rem] max-w-[92vw] flex-col rounded-xl border border-border/60 bg-panel/95 shadow-xl backdrop-blur-md" role="dialog" :aria-label="t('assistantChat.title')" data-testid="assistant-panel">
+    <header class="flex items-center justify-between border-b border-border/50 px-3 py-2">
+      <h3 class="text-xs font-semibold text-text">{{ t('assistantChat.title') }}</h3>
+      <button type="button" class="rounded px-1.5 text-text-dim hover:bg-panel-2" :aria-label="t('assistantChat.close')" @click="emit('close')">&times;</button>
+    </header>
+    <div ref="list" class="flex min-h-[8rem] flex-1 flex-col gap-2 overflow-y-auto px-3 py-2 text-xs" aria-live="polite" data-testid="assistant-log">
+      <p v-if="!msgs.length" class="text-text-dim">{{ t('assistantChat.intro') }}</p>
+      <div v-for="m in msgs" :key="m.id" class="flex flex-col" :class="m.role === 'user' ? 'items-end' : 'items-start'">
+        <p v-if="m.role === 'user'" class="max-w-[90%] rounded-lg bg-accent1/15 px-2 py-1 text-text">{{ m.text }}</p>
+        <template v-else>
+          <p v-if="m.kind === 'problem'" class="max-w-[95%] rounded-lg bg-panel-2 px-2 py-1 text-text-dim" data-testid="assistant-problem">{{ t(`assistantChat.problem.${m.text}`, m.params ?? {}) }}</p>
+          <p v-else-if="m.kind === 'refused'" class="max-w-[95%] rounded-lg border border-status-failed/50 px-2 py-1 text-status-failed" role="alert" data-testid="assistant-refused">{{ te(`assistantChat.refused.${m.text}`) ? t(`assistantChat.refused.${m.text}`) : m.text }}</p>
+          <p v-else-if="m.kind === 'applied'" class="max-w-[95%] rounded-lg bg-status-done/10 px-2 py-1 text-status-done" data-testid="assistant-applied">{{ t('assistantChat.msg.applied') }}</p>
+          <p v-else-if="m.kind !== 'plan'" class="max-w-[95%] rounded-lg bg-panel-2 px-2 py-1 text-text-dim">{{ t(`assistantChat.msg.${m.kind}`) }}</p>
+          <div v-if="m.kind === 'plan' && m.plan" class="w-full rounded-lg border border-border/60 bg-panel-2/70 p-2" data-testid="assistant-plan">
+            <p class="mb-1 font-medium text-text">{{ t('assistantChat.plan.title', { n: m.plan.lines.length }) }}</p>
+            <ol class="list-decimal space-y-0.5 pl-4 text-text">
+              <li v-for="(l, i) in m.plan.lines" :key="i" data-testid="assistant-plan-line">{{ lineText(l.op, l.params) }}</li>
+            </ol>
+            <p class="mt-1 font-mono text-[11px] text-text-dim" :title="m.plan.hash">{{ t('assistantChat.plan.fingerprint') }} {{ m.plan.hash.slice(0, 12) }}</p>
+            <div class="mt-2 flex items-center gap-2">
+              <template v-if="m.plan.state === 'pending'">
+                <button type="button" class="accent-gradient rounded px-2 py-1 text-[11px] font-medium text-white disabled:opacity-50" :disabled="busy" data-testid="assistant-confirm" @click="confirm(m.plan.id, m.plan.hash)">{{ t('assistantChat.plan.confirm') }}</button>
+                <button type="button" class="rounded border border-border px-2 py-1 text-[11px] text-text-dim hover:bg-panel" data-testid="assistant-cancel" @click="cancel(m.plan)">{{ t('assistantChat.plan.cancel') }}</button>
+              </template>
+              <template v-else-if="m.plan.state === 'applied'">
+                <span class="text-status-done">{{ t('assistantChat.plan.appliedTag') }}</span>
+                <button type="button" class="rounded border border-border px-2 py-1 text-[11px] text-text hover:bg-panel" data-testid="assistant-undo" @click="undo(m.plan)">{{ t('assistantChat.plan.undo') }}</button>
+              </template>
+              <span v-else class="text-text-dim">{{ t(`assistantChat.plan.state.${m.plan.state}`) }}</span>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+    <div class="flex flex-wrap gap-1 px-3 pb-1">
+      <button v-for="k in examples" :key="k" type="button" class="rounded-full border border-border/60 px-2 py-0.5 text-[11px] text-text-dim hover:bg-panel-2" @click="draft = t(k)">{{ t(k) }}</button>
+    </div>
+    <form class="flex items-end gap-2 border-t border-border/50 p-2" @submit.prevent="send">
+      <textarea v-model="draft" rows="2" maxlength="2000" class="min-w-0 flex-1 resize-none rounded border border-border bg-panel-2 px-2 py-1 text-xs text-text" :placeholder="t('assistantChat.placeholder')" :aria-label="t('assistantChat.placeholder')" data-testid="assistant-input" @keydown="onKey"></textarea>
+      <button type="submit" class="accent-gradient rounded px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50" :disabled="busy || !draft.trim()" data-testid="assistant-send">{{ t('assistantChat.send') }}</button>
+    </form>
+    <p class="px-3 pb-2 text-[11px] text-text-dim">{{ t('assistantChat.note') }}</p>
+  </section>
+</template>

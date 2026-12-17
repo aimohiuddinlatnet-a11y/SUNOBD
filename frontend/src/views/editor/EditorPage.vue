@@ -41,6 +41,8 @@ import AiArrangerGuide from '../../components/editor/AiArrangerGuide.vue'
 import EditorHotkeysModal from '../../components/editor/EditorHotkeysModal.vue'
 import KeyboardIcon from '../../components/shared/icons/KeyboardIcon.vue'
 import DockHandle from '../../components/editor/DockHandle.vue'
+import ProMixerPanel from '../../components/editor/ProMixerPanel.vue'
+import AssistantPanel from '../../components/editor/AssistantPanel.vue'
 import { dockAt, loadDocks, RIGHT_ZONE_START, saveDocks } from '../../utils/dock'
 import type { DockPanel, DockSide } from '../../utils/dock'
 import PlayIcon from '../../components/shared/icons/PlayIcon.vue'
@@ -158,6 +160,8 @@ function readMixerOpen(): boolean {
   }
 }
 const mixerOpen = ref(readMixerOpen())
+/** The in-app assistant (plan, confirm, undo) over the timeline and mixer operations. */
+const assistantOpen = ref(false)
 watch(mixerOpen, (open) => {
   try {
     localStorage.setItem(MIXER_KEY, open ? 'open' : 'closed')
@@ -2751,6 +2755,17 @@ onBeforeRouteLeave((_to, _from, next) => {
           </button>
           <button
             type="button"
+            class="flex items-center gap-1.5 rounded border px-2 py-1 text-xs font-medium"
+            :class="assistantOpen ? 'border-accent1 text-accent1 bg-accent1/10' : 'border-border text-text-dim hover:bg-panel'"
+            :aria-pressed="assistantOpen"
+            :title="t('assistantChat.buttonTitle')"
+            data-testid="assistant-toggle"
+            @click="assistantOpen = !assistantOpen"
+          >
+            {{ t('assistantChat.button') }}
+          </button>
+          <button
+            type="button"
             class="flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium transition-all duration-200 active:scale-95"
             :class="showAiPanel ? 'border-accent1 bg-accent1/10 text-accent1' : 'border-accent1/50 text-text hover:bg-panel'"
             :aria-pressed="showAiPanel"
@@ -3079,8 +3094,14 @@ onBeforeRouteLeave((_to, _from, next) => {
           </div>
         </div>
       </Teleport>
+      <Teleport defer :to="`#editor-dock-${placeOf('mixer')}`">
+        <ProMixerPanel v-show="mixerOpen" :engine="engine" />
+      </Teleport>
     </template>
 
+    <div v-if="assistantOpen" class="fixed bottom-4 right-4 z-40">
+      <AssistantPanel @close="assistantOpen = false" />
+    </div>
     <ClipInfoPanel v-if="infoClip" :clip="infoClip" :bpm="store.project.bpm || 120" :source-seconds="infoClip.sourceUrl ? buffers.get(infoClip.sourceUrl)?.duration ?? null : null" @close="clipTools.info.open = false" />
     <FileImportDialog v-if="fileImport.state.asking" :file="fileImport.state.asking" @pick="fileImport.start" @close="fileImport.state.asking = null" />
     <LibraryPicker v-if="pickerOpenForNewLane" @pick="onPickForNewLane" @close="pickerOpenForNewLane = false" />

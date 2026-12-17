@@ -9,6 +9,7 @@ import { applyChannelSettings, buildChannel, defaultChannelSettings, defaultMast
 import type { BuiltChannel, ChannelSettings, MasterSettings } from './mixerEngine'
 import { scheduleGraphAutomation } from './automation'
 import type { LaneAutomationSet } from './automation'
+import type { ProRenderHook } from './mixPro/proMixGraph'
 
 export interface TimelineGraph {
   ctx: BaseAudioContext
@@ -430,17 +431,21 @@ export async function renderTimeline(
   totalDurationSec: number,
   sampleRate: number,
   automation?: LaneAutomationSet[],
+  /** The pro mixer (mixPro/proMixGraph.makeRenderHook): the same attachment the live graph has, its tail and its added delay. */
+  pro?: ProRenderHook | null,
 ): Promise<AudioBuffer> {
-  const latency = await graphLatencyFrames(sampleRate)
+  const latency = (await graphLatencyFrames(sampleRate)) + (pro?.latencyFrames ?? 0)
   const pre = Math.round(PREROLL_SEC * sampleRate)
   const contentFrames = Math.max(1, Math.ceil(totalDurationSec * sampleRate))
-  const tailFrames = Math.ceil(exportTailSeconds(laneSettings, masterSettings, noteTailSeconds(clips)) * sampleRate)
+  const tailFrames = Math.ceil((exportTailSeconds(laneSettings, masterSettings, noteTailSeconds(clips)) + (pro?.tailSec ?? 0)) * sampleRate)
   const ctx = new OfflineAudioContext(2, pre + latency + contentFrames + tailFrames, sampleRate)
+  if (pro) await pro.prepare(ctx)
   const graph = buildTimelineGraph(ctx, laneSettings.length, getReverbImpulse(sampleRate))
   const anySolo = laneSettings.some((s) => s.solo)
   laneSettings.forEach((s, i) => applyLaneSettings(graph, i, s, effectiveLaneGain(s, anySolo)))
   applyMasterSettings(graph, masterSettings)
   graph.automation = automation
+  pro?.attach(graph)
   // the same scheduling as live playback, the start of the song after the pre-roll
   const pass = scheduleTimeline(graph, clips, 0, pre / sampleRate, () => {})
   if (typeof ctx.suspend === 'function') {
