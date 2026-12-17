@@ -18,7 +18,7 @@ from typing import Any, Optional
 import httpx
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 
-from .. import audiocheck, db, gen_queue
+from .. import ace_checks, audiocheck, db, engine_settings, gen_queue
 from ..gen_queue import queue
 from ..l23 import trust as l23_trust
 from ..l23 import wiring as l23_wiring  # rights + idempotency hooks (app/l23/wiring.py)
@@ -128,6 +128,10 @@ def _parse_spec(raw: Optional[str]) -> tuple[str, list[dict[str, Any]]]:
             raise _bad(f"batch[{i}].save.lora must be null or an object with a path")
         if engine == "ace_step" and request.get("audio_format") not in (None, *ACE_AUDIO_FORMATS):
             raise _bad(f"batch[{i}].request.audio_format must be one of {list(ACE_AUDIO_FORMATS)}")
+        if engine == "ace_step":
+            # D-003: a DiT that cannot run the task is refused (typed), not run as a cover-like take
+            ace_checks.require_task(request.get("task_type"),
+                                    request.get("model") or engine_settings.get("ace_step")["dit_model"])
         if engine == "yue2" and request.get("precision") not in (None, *gen_queue.YUE2_PRECISIONS):
             raise _bad(f"batch[{i}].request.precision must be one of {list(gen_queue.YUE2_PRECISIONS)}")
         if engine == "yue2" and request.get("continue_from") is not None:

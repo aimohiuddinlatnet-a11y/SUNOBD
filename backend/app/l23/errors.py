@@ -37,6 +37,11 @@ class ErrorCode(str, Enum):
     GPU_BUDGET_EXCEEDED = "GPU_BUDGET_EXCEEDED"
     # Voice module (docs/VOICE_STATUS.md): the voice runtime, its pinned checkout or its approved weights are absent
     NOT_AVAILABLE = "NOT_AVAILABLE"
+    # Generation audit D (typed refusals instead of silent fallbacks)
+    MODEL_TASK_UNSUPPORTED = "MODEL_TASK_UNSUPPORTED"
+    LORA_UNAVAILABLE = "LORA_UNAVAILABLE"
+    GPU_DEVICE_INVALID = "GPU_DEVICE_INVALID"
+    FFMPEG_MISSING = "FFMPEG_MISSING"
 
 
 HTTP_STATUS = {
@@ -61,6 +66,10 @@ HTTP_STATUS = {
     ErrorCode.ARRANGEMENT_CONFLICT: 409,
     ErrorCode.GPU_BUDGET_EXCEEDED: 409,
     ErrorCode.NOT_AVAILABLE: 409,
+    ErrorCode.MODEL_TASK_UNSUPPORTED: 422,
+    ErrorCode.LORA_UNAVAILABLE: 503,
+    ErrorCode.GPU_DEVICE_INVALID: 409,
+    ErrorCode.FFMPEG_MISSING: 503,
 }
 
 DEFAULT_HINTS = {
@@ -85,6 +94,10 @@ DEFAULT_HINTS = {
     ErrorCode.ARRANGEMENT_CONFLICT: "Unresolved mandatory hits or blocking preflight conflicts: correct the hits, apply an alternative, or export with accept_unresolved (audited).",
     ErrorCode.GPU_BUDGET_EXCEEDED: "The arrangement's GPU budget (calls / wall time) is used up; tighten the request, correct fewer hits, or re-run later.",
     ErrorCode.NOT_AVAILABLE: "The voice runtime or its approved model weights are not installed; see docs/VOICE_MODEL_APPROVAL_REQUEST.md. No audio was produced.",
+    ErrorCode.MODEL_TASK_UNSUPPORTED: "Pick a model that supports this task (the message lists them), or a task the selected model supports. Nothing was generated.",
+    ErrorCode.LORA_UNAVAILABLE: "The LoRA could not be loaded or unloaded on ACE-Step; restart the engine from the Models page and retry. Nothing was generated with the LoRA.",
+    ErrorCode.GPU_DEVICE_INVALID: "Set the engine's device to a GPU index or GPU-<uuid> that nvidia-smi lists (or clear the setting), then restart the engine.",
+    ErrorCode.FFMPEG_MISSING: "Install ffmpeg, put its bin folder on PATH or set FFMPEG_BIN_DIR, then retry. WAV needs no ffmpeg.",
 }
 
 # --- redaction -------------------------------------------------------------------------------------------------

@@ -21,6 +21,9 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from .. import audiocheck, covers, db, tagging
 from ..config import MODELS
 from ..track_store import ALLOWED_AUDIO_EXT, _create_unique, _sanitize, store_track
+
+# uploads: what the library stores, plus M4A (decoded by the fixed-argument ffmpeg check in audiocheck, audit REF-001)
+UPLOAD_AUDIO_EXT = frozenset({*ALLOWED_AUDIO_EXT, "m4a"})
 from ..l23 import source_rights, store, voice
 from ..l23 import wiring as l23_wiring
 from ..l23.errors import L23Error
@@ -161,10 +164,10 @@ async def upload_track(
     title: Optional[str] = Form(None),
 ):
     ext = (audio.filename or "").rsplit(".", 1)[-1].lower()
-    if ext not in ALLOWED_AUDIO_EXT:
+    if ext not in UPLOAD_AUDIO_EXT:
         raise HTTPException(
             status_code=400,
-            detail=f"Unsupported file format '{ext}'. Allowed: {', '.join(ALLOWED_AUDIO_EXT)}",
+            detail=f"Unsupported file format '{ext}'. Allowed: {', '.join(sorted(UPLOAD_AUDIO_EXT))}",
         )
 
     check_upload_size(audio)

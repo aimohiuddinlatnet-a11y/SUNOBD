@@ -24,7 +24,8 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from . import db
+from . import config as _config
+from . import db, gpu_select
 from .config import (ACE_MUSIC_MLX, ACE_STEP_DIR, ACE_STEP_DIT_MODEL, ACE_STEP_LM_MODEL, MODELS,
                      STABLE_AUDIO_PRELOAD, ProcessSpec)
 
@@ -175,6 +176,10 @@ def is_ace_xl(name: str) -> bool:
 def processes_for(model_id: str, overrides: dict[str, str] | None = None) -> list[ProcessSpec]:
     """The engine's processes with the saved settings applied, and `overrides` on top of them for this start only."""
     specs = list(MODELS[model_id].processes)
+    device_setting = {"ace_step": "ACE_STEP_DEVICE", "yue2": "YUE2_DEVICE", "stable_audio": "STABLE_AUDIO_DEVICE",
+                      "ace_music": "ACE_MUSIC_DEVICE"}.get(model_id)
+    if device_setting:  # D-007: an env-set GPU that nvidia-smi does not list is refused, not started
+        gpu_select.require_device(model_id, getattr(_config, device_setting, ""))
     if model_id == "ace_step":
         s = {**get("ace_step"), **(overrides or {})}
         specs = [dataclasses.replace(p, cmd=_replace_arg(p.cmd, "--lm-model-path", s["lm_model"]),

@@ -436,7 +436,8 @@ async def run_all() -> None:
         assert json.loads(engines.find("POST", "/query_result")[0][1]) == {"task_id_list": ["ace-1"]}
         assert len(aj["tracks"]) == 2 and all(t["model"] == "ace_step" and t["duration_ms"] == 12500.0 for t in aj["tracks"])
         assert [t["seed"] for t in aj["tracks"]] == [11, 22], "each take keeps its own seed from seed_value"
-        assert aj["tracks"][0]["filename"].endswith(".mp3") and aj["tracks"][0]["params"] == ace_req and aj["tracks"][0]["title"] == "Rock"
+        # D-008: the take records the DiT it was made with (the job named none: the engine's default)
+        assert aj["tracks"][0]["filename"].endswith(".mp3") and aj["tracks"][0]["params"] == {**ace_req, "model": "acestep-v15-turbo", "model_source": "default"} and aj["tracks"][0]["title"] == "Rock"
         assert not Path(ref).exists() and not gen_queue.job_dir(ace_job["id"]).exists(), "reference audio left behind"
         assert engines.lora_loaded == {"gigi": "E:/loras/gigi/adapter"}
 

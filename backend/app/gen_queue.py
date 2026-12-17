@@ -33,7 +33,7 @@ from typing import Any, Optional
 
 import httpx
 
-from . import aproc, covers, db, engine_settings, features, song_title, track_store
+from . import ace_checks, aproc, audiocheck, covers, db, engine_settings, features, song_title, track_store
 from .config import DATA_DIR, MODELS, YUE2_INSTRUMENTAL_LORA_PATH, yue2_specs
 from .orchestrator.manager import manager
 from .orchestrator.process import StartCancelled, StopFailed
@@ -902,13 +902,19 @@ class GenQueue:
         same = (wanted is not None and status is not None and loaded and self._ace_lora is not None
                 and self._ace_lora == (wanted, self._ace_lora_names(status)))
         if not same:
+            # The engine could not say whether a LoRA is on, no job asked for one and this backend loaded none: there is
+            # nothing to take off, and no unload is sent (it answered 500 before every such job, audit D-006).
+            if status is None and wanted is None and self._ace_lora is None:
+                return
             if loaded:
+                ours = self._ace_lora is not None
                 self._ace_lora = None
                 try:
                     _ace_unwrap((await _call("POST", f"{base}/v1/lora/unload", json={})).json())
                 except Exception as exc:  # noqa: BLE001
-                    if status is not None:  # it is on and stays on: the take would carry the wrong style
-                        raise JobError(f"the LoRA on ACE-Step could not be unloaded: {_text_error(exc)}") from exc
+                    if status is not None or ours:  # it is on and stays on: the take would carry the wrong style
+                        raise JobError(f"LORA_UNAVAILABLE: the LoRA on ACE-Step could not be unloaded: "
+                                       f"{_text_error(exc)}") from exc
             if wanted is None:
                 return
             body_name = {"adapter_name": lora["name"]} if lora.get("name") else {}
@@ -921,7 +927,7 @@ class GenQueue:
                 except Exception as exc:  # noqa: BLE001 - try the next nesting
                     last = exc
             if last is not None:
-                raise JobError(f"the LoRA could not be loaded: {_text_error(last)}")
+                raise JobError(f"LORA_UNAVAILABLE: the LoRA could not be loaded: {_text_error(last)}")
             after = await self._ace_lora_status(base)
             names = self._ace_lora_names(after) if after is not None else frozenset()
             self._ace_lora = (wanted, names) if names else None
@@ -930,7 +936,10 @@ class GenQueue:
                 scale = min(1.0, max(0.0, float(lora["scale"])))  # the engine takes 0..1 only
             except (TypeError, ValueError):
                 scale = 1.0
-            _ace_unwrap((await _call("POST", f"{base}/v1/lora/scale", json={"scale": scale})).json())
+            try:
+                _ace_unwrap((await _call("POST", f"{base}/v1/lora/scale", json={"scale": scale})).json())
+            except Exception as exc:  # noqa: BLE001
+                raise JobError(f"LORA_UNAVAILABLE: the LoRA scale could not be set: {_text_error(exc)}") from exc
 
     @staticmethod
     async def _ace_primary_dit(base: str) -> Optional[str]:
@@ -998,6 +1007,12 @@ class GenQueue:
     async def _run_ace(self, cur: _Current, row, request: dict, save: dict) -> None:
         """api/aceStep.ts releaseTask + the store's poll (query_result) and _persistJob."""
         base = MODELS["ace_step"].proxy_target
+        from .api.routes_yue2_upload import get_ffmpeg_bin
+        if (request.get("audio_format") or "mp3") in ("mp3", "flac") and get_ffmpeg_bin() is None:
+            # D-009: refused before the engine starts, instead of "the engine returned no sound" after it
+            raise JobError(f"FFMPEG_MISSING: ffmpeg was not found, so {request.get('audio_format') or 'mp3'} takes "
+                           "cannot be encoded (install ffmpeg, put its bin folder on PATH or set FFMPEG_BIN_DIR, or "
+                           "choose WAV)")
         await self._ensure_ace_dit(cur, base, request)
         # A job without a LoRA (no key: the Idea page) gets none either, not what an earlier job left on the engine.
         if (save.get("lora") or {}).get("path"):
@@ -1005,6 +1020,10 @@ class GenQueue:
         await self._apply_ace_lora(base, save.get("lora"))
         self._check_cancel(cur)
         cur.phase = "submitting"
+        if request.get("sample_mode"):
+            request = ace_checks.describe_language_hint(request)  # D-004: the vocal language goes into the query
+        # D-008: a take records the DiT it was made with, also when the job named none
+        effective_model = request.get("model") or await self._ace_primary_dit(base) or engine_settings.get("ace_step")["dit_model"]
         ref = Path(row["ref_path"]) if row["ref_path"] else None
         if ref is not None and ref.is_file():
             # track_classes is a list: one field per class (see _form_fields)
@@ -1058,6 +1077,10 @@ class GenQueue:
         files = [p["file"] for p in takes]
         if not files:
             raise JobError("the server returned no audio")
+        # D-005: an extract take is compared with the input it was extracted from
+        extract_src = None
+        if request.get("task_type") == "extract" and ref is not None and ref.is_file():
+            extract_src = ref.read_bytes()
         # Every entry carries the batch's seeds as "s1,s2,...", in the order of the files.
         seeds = [_int_or_none(s) for s in str(takes[0].get("seed_value") or "").split(",")]
         duration = (first.get("metas") or {}).get("duration")
@@ -1071,6 +1094,9 @@ class GenQueue:
             title = (titles[i] if i < len(titles) and titles[i] else save.get("title")) or ""
             lyrics = save.get("lyrics", request.get("lyrics") or "")
             params = dict(save.get("params") or {"model": request.get("model"), "audio_format": ext})
+            if not params.get("model"):
+                params["model"] = effective_model
+                params["model_source"] = "requested" if request.get("model") else "default"
             if request.get("sample_mode"):
                 # "Describe the music": ACE-Step wrote the style (caption) and the lyrics itself. Keep them, so the
                 # take can be reused and its cover is drawn from that English style, and name the take by its
@@ -1087,6 +1113,25 @@ class GenQueue:
                 for key in ("bpm", "keyscale", "timesignature"):
                     if metas.get(key) not in (None, "", "N/A"):
                         params.setdefault(key, metas[key])
+            # D-004: the lyrics' script against the requested vocal language; a mismatch is kept on the take
+            lang_check = ace_checks.language_check(lyrics, request.get("vocal_language"))
+            if lang_check is not None:
+                params["language_check"] = lang_check
+                params["warnings"] = [*params.get("warnings", []), *ace_checks.take_warnings(lang_check)]
+            if extract_src is not None:
+                corr = await asyncio.to_thread(audiocheck.input_correlation, extract_src,
+                                               ref.suffix.lstrip(".") or "wav", audio, ext)
+                if corr is None:
+                    params["extract_check"] = {"status": "unverified", "reason": "the take or the source could not be decoded"}
+                elif corr >= audiocheck.EXTRACT_NOT_ISOLATED_CORR:
+                    # not claimed as an isolated part: the take is marked, and the job still ends as the engine ended it
+                    params["extract_check"] = {"status": "extract_not_isolated", "correlation": round(corr, 3),
+                                               "threshold": audiocheck.EXTRACT_NOT_ISOLATED_CORR}
+                    params["warnings"] = [*params.get("warnings", []), f"extract_not_isolated: the take matches the input "
+                                          f"mix (correlation {corr:.2f}); no separate part was isolated"]
+                else:
+                    params["extract_check"] = {"status": "below_mix_threshold", "correlation": round(corr, 3),
+                                               "threshold": audiocheck.EXTRACT_NOT_ISOLATED_CORR}
             await _store(
                 cur.id,
                 model="ace_step",
