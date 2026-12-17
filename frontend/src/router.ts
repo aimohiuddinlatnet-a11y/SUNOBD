@@ -6,6 +6,7 @@ import ProjectsListPage from './views/editor/ProjectsListPage.vue'
 import EditorPage from './views/editor/EditorPage.vue'
 import ModelsPage from './views/models/ModelsPage.vue'
 import ScoreStudioPage from './views/ScoreStudioPage.vue'
+import VoiceLabPage from './views/voice/VoiceLabPage.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -28,6 +29,8 @@ const router = createRouter({
     { path: '/models', name: 'models', component: ModelsPage },
     // Score Studio: score your own video (scenes, cue sheet, generated takes, export).
     { path: '/score-studio', name: 'score-studio', component: ScoreStudioPage },
+    // Voice Lab: enrol a singer, challenge, recordings, export with provenance, runtimes.
+    { path: '/voice', name: 'voice-lab', component: VoiceLabPage },
     // "From an idea" lives on the home page now; the old address and name lead there.
     { path: '/idea', name: 'idea', redirect: { name: 'home' } },
     // The Sampler was a page of its own; its sounds, notes and drums are lanes of the editor now.

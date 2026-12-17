@@ -7,11 +7,15 @@
  */
 import { applyChannelSettings, buildChannel, defaultChannelSettings, defaultMasterSettings, disconnectChannel, effectTailSeconds, getReverbImpulse } from './mixerEngine'
 import type { BuiltChannel, ChannelSettings, MasterSettings } from './mixerEngine'
+import { scheduleGraphAutomation } from './automation'
+import type { LaneAutomationSet } from './automation'
 
 export interface TimelineGraph {
   ctx: BaseAudioContext
   lanes: BuiltChannel[]
   master: BuiltChannel
+  /** Parameter curves per lane (audio/automation.ts), played with every pass: live and in a render alike. */
+  automation?: LaneAutomationSet[]
 }
 
 export function buildTimelineGraph(ctx: BaseAudioContext, laneCount: number, impulse: AudioBuffer): TimelineGraph {
@@ -198,6 +202,9 @@ export function scheduleTimeline(
       lastSrc = played.src
     }
   }
+
+  // drawn / recorded parameter curves: the same call for the transport and the export, so they cannot disagree
+  scheduleGraphAutomation(graph.lanes, graph.automation, playFromSec, untilSec, ctxStartTime)
 
   let endWired = false
   const advance = (untilCtxTime: number): void => {
@@ -422,6 +429,7 @@ export async function renderTimeline(
   masterSettings: MasterSettings,
   totalDurationSec: number,
   sampleRate: number,
+  automation?: LaneAutomationSet[],
 ): Promise<AudioBuffer> {
   const latency = await graphLatencyFrames(sampleRate)
   const pre = Math.round(PREROLL_SEC * sampleRate)
@@ -432,6 +440,7 @@ export async function renderTimeline(
   const anySolo = laneSettings.some((s) => s.solo)
   laneSettings.forEach((s, i) => applyLaneSettings(graph, i, s, effectiveLaneGain(s, anySolo)))
   applyMasterSettings(graph, masterSettings)
+  graph.automation = automation
   // the same scheduling as live playback, the start of the song after the pre-roll
   const pass = scheduleTimeline(graph, clips, 0, pre / sampleRate, () => {})
   if (typeof ctx.suspend === 'function') {
