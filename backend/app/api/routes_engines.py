@@ -127,7 +127,7 @@ def _restore_engine(model_id: str) -> None:
 
 
 @router.post("/engines/ace_music/transcribe")
-async def ace_music_transcribe(file: UploadFile = File(...)) -> dict:
+async def ace_music_transcribe(request: Request, file: UploadFile = File(...)) -> dict:
     """A song's melody, chords and sections as ABC for the notes editor (SheetSage2; the GPU goes to YuE2's server for
     it). Refused while a take is being generated: the GPU belongs to that take."""
     import shutil
@@ -140,6 +140,8 @@ async def ace_music_transcribe(file: UploadFile = File(...)) -> dict:
     from .routes_tracks import check_upload_size
 
     check_upload_size(file)
+    from ..l23 import source_rights  # WP-03: the uploaded song needs a source-rights declaration (X-L23-Source-Rights)
+    source_rights.require_for_request(request, kind="ace_music_transcribe", sha256=source_rights.file_sha256(file.file))
     if queue.current is not None or gpu_borrow.locked():
         raise HTTPException(409, "a take is being generated: wait for it, then try again")
     # the engine that had the GPU comes back once the score is written (SheetSage2 needs the GPU for a few seconds)
@@ -149,7 +151,8 @@ async def ace_music_transcribe(file: UploadFile = File(...)) -> dict:
         if queue.current is not None:
             # a job that was waiting for the lock started first
             raise HTTPException(409, "a take is being generated: wait for it, then try again")
-        work =Path(tempfile.mkdtemp(prefix="transcribe-", dir=DATA_DIR))
+        from .. import storage
+        work = Path(tempfile.mkdtemp(prefix="transcribe-", dir=storage.active_path("temp", Path(DATA_DIR))))
         try:
             src = work / ("song" + (Path(file.filename or "").suffix or ".audio"))
 
@@ -293,6 +296,12 @@ async def stop_sfx_cpu() -> dict:
 
 @router.api_route("/sa3cpu/{path:path}", methods=["GET", "POST"])
 async def proxy_sfx_cpu(request: Request, path: str = "") -> Response:
+    from ..l23 import proxy_gate  # WP-03: audio into the CPU Stable Audio server needs source rights too
+    from ..l23.errors import L23Error
+    try:
+        await proxy_gate.enforce("sa3cpu", request.method, path, request)
+    except L23Error as exc:
+        return JSONResponse(exc.to_dict(), status_code=exc.status)
     if sampler.status != "running":
         return JSONResponse({"error": "the CPU sample server is not running"}, status_code=503)
     sampler.touch()

@@ -24,6 +24,13 @@ contextBridge.exposeInMainWorld('remiqora', {
   // For the app itself (the same window shows it): what is installed, and adding a part left out at install.
   installed: () => ipcRenderer.invoke('app:features'),
   addFeatures: (ids) => ipcRenderer.invoke('app:add-features', ids),
+  // First-run storage step: the eight storage roles (AI models, projects, voices, generated music, video scores, temp,
+  // model cache, backups). get -> {roles, locations, file, editable}; set({role: path|null}) -> {ok, locations} | {ok:false, errors}
+  storage: {
+    get: () => ipcRenderer.invoke('storage:get'),
+    choose: () => ipcRenderer.invoke('storage:choose'),
+    set: (picked) => ipcRenderer.invoke('storage:set', picked),
+  },
   onEvent: (callback) => {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on('setup:event', handler);

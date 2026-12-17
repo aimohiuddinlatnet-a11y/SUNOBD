@@ -731,11 +731,11 @@ Uv-проект `demucs` для разделения на стемы подни�
 Настройки хранятся в файле `backend/.env` (шаблон — `backend/.env.example`,
 `setup_models.bat` создаёт его автоматически с путями на клонированные репозитории):
 ```ini
-ACE_STEP_DIR=E:\AI\ACE\ACE-Step-1.5
-YUE2_DIR=E:\AI\YuE2-3B
-DEMUCS_DIR=E:\AI\Demucs
-STABLE_AUDIO_DIR=E:\AI\StableAudio
-FFMPEG_BIN_DIR=E:\AI\ACE\tools\ffmpeg-shared\ffmpeg-master-latest-win64-gpl-shared\bin
+ACE_STEP_DIR=<path-to>\ACE-Step-1.5
+YUE2_DIR=<path-to>\audio.cpp
+DEMUCS_DIR=<path-to>\Demucs
+STABLE_AUDIO_DIR=<path-to>\sa3-server
+FFMPEG_BIN_DIR=<path-to>\ffmpeg\bin
 CUDA_BIN_DIR=C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4\bin
 ```
 

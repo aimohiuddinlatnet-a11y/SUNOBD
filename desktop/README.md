@@ -130,6 +130,26 @@ closing the window with ACE-Step running ended all 10 processes in 1.8 s, and bo
 `npm test` runs the unit tests (downloader with resume, retry and hash checks, the JS patcher, system checks, the
 setup runner and the choice of parts) with Node's built-in runner.
 
+## Folders, repair and offline use
+
+- **App settings folder** (`userData`, normally `%APPDATA%\L23 Music Studio`): set `REMIQORA_USER_DATA` to a writable folder to
+  use another one (tests, redirected profiles). If the default is not writable the app tries
+  `%LOCALAPPDATA%\L23 Music Studio`, then `~/.l23-music-studio`; if none works it shows an error dialog naming the folders
+  tried instead of crashing. The data root (models, projects) comes from the saved choice, `L23_HOME` (or the older
+  `REMIQORA_HOME`), or `%LOCALAPPDATA%\L23`; it must be writable or the app says so and stops.
+  Note: an `APPCRASH 0x80000003` seen when only `USERPROFILE` was redirected happens inside Electron/Chromium start-up
+  (before this app's code runs); a normal profile (including roaming/redirected ones with a valid `APPDATA`) does not
+  hit it. It was not reproduced with a real profile.
+- **Repair**: the installer is one-click and has no Settings > Apps "Repair" entry (electron-builder's NSIS target
+  does not offer one). To repair, run `L23-Music-Studio-Setup.exe` again over the existing install (files are
+  replaced, user data kept), and start the app: First-run setup re-checks every component and re-installs what is
+  missing or fails verification.
+- **Offline**: once every setup component is installed, the backend is started with `UV_OFFLINE=1` and `UV_FROZEN=1`, so
+  `uv run acestep-api`, `acestep-download` and `demucs` use the environments as installed and never touch the
+  network. During setup these are not set. `REMIQORA_ALLOW_ONLINE_UV=1` turns the offline flags off.
+- **Uninstall** removes the install folder, shortcuts, registry keys and the installer's updater cache
+  (`%LOCALAPPDATA%\l23-music-studio-desktop-updater`); user data and projects are kept.
+
 ## Known gaps
 
 - The install folder can only be chosen on the first-run screen. Moving it later is not supported: the database stores

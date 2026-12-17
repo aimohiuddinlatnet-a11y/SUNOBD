@@ -60,7 +60,7 @@ const aceMusicEnvBytes = (manifest, platform) => (manifest.aceMusic.env[platform
 /** ACE Music's paths, as the backend reads them (config.ACE_MUSIC_BIN, ACE_MUSIC_PYTHON, ACE_MUSIC_MODELS_DIR). */
 const aceMusicBin = (L) => path.join(L.aceMusic, 'bin', IS_WINDOWS ? 'acemusic.exe' : 'acemusic');
 const aceMusicPython = (L) => path.join(L.aceMusic, 'src', '.venv', IS_WINDOWS ? 'Scripts' : 'bin', IS_WINDOWS ? 'python.exe' : 'python');
-const aceMusicModels = (L) => path.join(L.aceMusic, 'models');
+const aceMusicModels = (L) => L.aceMusicModels || path.join(L.aceMusic, 'models');
 /** vLLM in ACE Music's environment (config.ACE_MUSIC_VLLM_MARKER): without it only the BF16 model can run. */
 function aceMusicHasVllm(L) {
   const venv = path.join(L.aceMusic, 'src', '.venv');

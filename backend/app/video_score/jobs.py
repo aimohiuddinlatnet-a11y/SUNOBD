@@ -71,7 +71,8 @@ config = Config()
 
 def data_root() -> Path:
     env = os.environ.get("VS_DATA_DIR")
-    base = Path(env) if env else Path(db.DATA_DIR) / "video_score"
+    from .. import storage
+    base = Path(env) if env else storage.active_path("video_score_projects", Path(db.DATA_DIR) / "video_score")
     base.mkdir(parents=True, exist_ok=True)
     return base.resolve()
 

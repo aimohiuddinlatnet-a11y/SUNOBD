@@ -8,6 +8,7 @@ from fastapi import FastAPI
 
 from .api.routes_lora_dataset import router as lora_dataset_router
 from .api.routes_assistant import router as assistant_router
+from .api.routes_assistant_inbox import router as assistant_inbox_router
 from .api.routes_collections import router as collections_router
 from .api.routes_covers import router as covers_router
 from .api.routes_engines import router as engines_router
@@ -18,8 +19,10 @@ from .api.routes_orchestrator import router as orchestrator_router
 from .api.routes_projects import router as projects_router
 from .api.routes_sa3_weights import router as sa3_weights_router
 from .api.routes_settings import router as settings_router
+from .api.routes_storage import router as storage_router
 from .api.routes_proxy import router as proxy_router
 from .api.routes_stems import router as stems_router
+from .api.routes_mashup import router as mashup_router
 from .api.routes_system import router as system_router
 from .api.routes_tags import router as tags_router
 from .api.routes_tracks import router as tracks_router
@@ -75,10 +78,12 @@ app.include_router(covers_router)
 app.include_router(collections_router)
 app.include_router(tags_router)
 app.include_router(stems_router)
+app.include_router(mashup_router)  # REM-015 DSP mashup, rights-gated (app/mashup.py)
 app.include_router(midi_router)
 app.include_router(music_tools_router)  # read-only library search / tempo-key / MIDI summary (app/music_tools.py)
 app.include_router(projects_router)
 app.include_router(settings_router)
+app.include_router(storage_router)  # storage locations: GET/PUT /api/settings/storage, /migrate (app/storage.py)
 app.include_router(system_router)
 app.include_router(lora_dataset_router)
 # Registered before proxy_router's catch-all so this exact path wins.
@@ -86,6 +91,7 @@ app.include_router(yue2_upload_router)
 app.include_router(sa3_weights_router)
 app.include_router(engines_router)
 app.include_router(assistant_router)
+app.include_router(assistant_inbox_router)  # plans from the user's own Claude client (MCP); the editor confirms (app/assistant_inbox.py)
 app.include_router(proxy_router)
 from .l23 import register_l23; register_l23(app)  # L23 rights/consent/audit layer (app/l23/)
 from .video_score import register_video_score; register_video_score(app)  # Cinematic Score Studio (app/video_score/)

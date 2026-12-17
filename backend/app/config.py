@@ -19,6 +19,14 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
+from . import storage  # noqa: E402  (configurable storage locations; reads the environment loaded just above)
+
+# Locations the user chose (environment or Settings) are pushed into the environment first, so every engine started
+# from here sees the same model cache / temp folders. Roles left at their default are not touched.
+storage.apply_environment()
+_AI_MODELS = storage.active_override("ai_models")
+_REPO = Path(__file__).resolve().parents[2]
+
 # Privacy: the libraries under the model servers (huggingface_hub and friends) may send anonymous usage pings.
 # Every child process inherits this environment, so setting it here covers ACE-Step, audio.cpp's tools and Demucs.
 # setdefault keeps an explicit choice in the user's own environment or .env.
@@ -68,21 +76,26 @@ class ModelDefinition:
     health_url: str
 
 
-ACE_STEP_DIR = _env_path("ACE_STEP_DIR", r"E:\AI\ACE\ACE-Step-1.5")
-YUE2_DIR = _env_path("YUE2_DIR", r"E:\AI\YuE2-3B")
+# Engine folders default to where setup_models puts them inside the checkout (external/); the desktop app and
+# backend/.env set them explicitly. No machine-specific default: a drive that is not there must never be assumed.
+ACE_STEP_DIR = _env_path("ACE_STEP_DIR", str(_REPO / "external" / "ACE-Step-1.5"))
+YUE2_DIR = _env_path("YUE2_DIR", str(_REPO / "external" / "audio.cpp"))
+# YuE2's weights stay inside its engine folder: its own downloader (tools/model_manager_v2.py) fixes that place, so the
+# AI-models location does not move them (docs/STORAGE_API.md lists what it does move).
+_YUE2_MODELS = YUE2_DIR / "models"
 # Separate uv-managed venv for Demucs (stem separation) - not a "model" in
 # MODELS below since it's a one-shot CLI job, not a persistent HTTP server.
-DEMUCS_DIR = _env_path("DEMUCS_DIR", r"E:\AI\Demucs")
+DEMUCS_DIR = _env_path("DEMUCS_DIR", str(_REPO / "external" / "Demucs"))
 # Stable Audio 3: our own small HTTP server (external/sa3-server, a uv project) around
 # Stability's package. Weights live in the Hugging Face cache, see features.has_stable_audio.
-STABLE_AUDIO_DIR = _env_path("STABLE_AUDIO_DIR", r"E:\AI\StableAudio")
+STABLE_AUDIO_DIR = _env_path("STABLE_AUDIO_DIR", str(_REPO / "external" / "sa3-server"))
 # The prompt assistant: a uv project tracked in the repository, run in place on a source install;
 # the desktop app points this at its own copy.
 PROMPT_ASSISTANT_DIR = _env_path("PROMPT_ASSISTANT_DIR", str(Path(__file__).resolve().parents[2] / "external" / "prompt-assistant"))
 # Album covers: stable-diffusion.cpp's sd-server (a prebuilt release binary) with Z-Image-Turbo. The folder holds
 # bin/ (sd-server plus its DLLs; on Windows also the CUDA 12 runtime from the cudart zip) and models/ (the three
 # weight files below). A source checkout looks in external/sdcpp (git-ignored; on the dev box a junction to
-# E:\ai\sdcpp); the desktop app points SDCPP_DIR at its own copy.
+# a drive of your choice); the desktop app points SDCPP_DIR at its own copy.
 SDCPP_DIR = _env_path("SDCPP_DIR", str(Path(__file__).resolve().parents[2] / "external" / "sdcpp"))
 COVER_DIFFUSION_MODEL = os.getenv("COVER_DIFFUSION_MODEL", "z_image_turbo-Q8_0.gguf").strip() or "z_image_turbo-Q8_0.gguf"
 COVER_LLM_MODEL = os.getenv("COVER_LLM_MODEL", "Qwen3-4B-Instruct-2507-Q4_K_M.gguf").strip() or "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
@@ -93,7 +106,7 @@ COVER_VAE_MODEL = os.getenv("COVER_VAE_MODEL", "ae.safetensors").strip() or "ae.
 # that server needs to resolve the weights.
 MUSCRIPTOR_MODEL_PATH = _env_path(
     "MUSCRIPTOR_MODEL_PATH",
-    str(YUE2_DIR / "models" / "MuScriptor-Small-GGUF" / "muscriptor-small-f32.gguf"),
+    str(_YUE2_MODELS / "MuScriptor-Small-GGUF" / "muscriptor-small-f32.gguf"),
 )
 MUSCRIPTOR_MODEL_ID = "muscriptor"
 MUSCRIPTOR_FAMILY = "muscriptor"
@@ -101,7 +114,7 @@ MUSCRIPTOR_TASK = "midi"
 
 YUE2_MODEL_PATH = _env_path(
     "YUE2_MODEL_PATH",
-    str(YUE2_DIR / "models" / "Yue2-3B-GGUF"),
+    str(_YUE2_MODELS / "Yue2-3B-GGUF"),
 )
 # The instrumental adapter (an AR LoRA, CC BY-NC 4.0 like YuE2's weights): merged into YuE2 at model load, it makes
 # songs without vocals. Optional, fetched from the Models page (engine_parts "yue2-instrumental").
@@ -111,7 +124,7 @@ YUE2_INSTRUMENTAL_LORA_PATH = _env_path(
 )
 SHEETSAGE_MODEL_PATH = _env_path(
     "SHEETSAGE_MODEL_PATH",
-    str(YUE2_DIR / "models" / "SheetSage2-GGUF" / "sheetsage2-orig.gguf"),
+    str(_YUE2_MODELS / "SheetSage2-GGUF" / "sheetsage2-orig.gguf"),
 )
 
 
@@ -143,7 +156,7 @@ def yue2_specs() -> dict[str, dict[str, str]]:
         },
     }
 
-FFMPEG_BIN_DIR = _env_path("FFMPEG_BIN_DIR", r"E:\AI\ACE\tools\ffmpeg-shared\ffmpeg-master-latest-win64-gpl-shared\bin")
+FFMPEG_BIN_DIR = _env_path("FFMPEG_BIN_DIR", str(_REPO / "external" / "ffmpeg" / "bin"))
 CUDA_BIN_DIR = _env_path("CUDA_BIN_DIR", r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4\bin")
 CUDA_BIN64_DIR = CUDA_BIN_DIR / "x64"
 
@@ -191,7 +204,7 @@ COVER_SERVER_PORT = int(os.getenv("COVER_SERVER_PORT", "8005"))
 # executor. The folder holds bin/acemusic(.exe), src/ (the source at the release tag, a uv project whose .venv is the
 # executor's Python), models/ (config.json, lm/, dit/, decoder/ from Hugging Face) and library/ (the service's own
 # song library; Remiqora copies each finished song into its own). A source checkout looks in external/acemusic
-# (git-ignored; on the dev box a junction to E:\AI\ACEMusic); the desktop app points ACE_MUSIC_DIR at its own copy.
+# (git-ignored; a junction to a bigger drive works); the desktop app points ACE_MUSIC_DIR at its own copy.
 ACE_MUSIC_DIR = _env_path("ACE_MUSIC_DIR", str(Path(__file__).resolve().parents[2] / "external" / "acemusic"))
 ACE_MUSIC_PORT = int(os.getenv("ACE_MUSIC_PORT", "8006"))
 ACE_MUSIC_DEVICE = os.getenv("ACE_MUSIC_DEVICE", "").strip()
@@ -247,7 +260,7 @@ else:
 SDCPP_BIN = SDCPP_DIR / "bin" / ("sd-server.exe" if IS_WINDOWS else "sd-server")
 ACE_MUSIC_BIN = ACE_MUSIC_DIR / "bin" / ("acemusic.exe" if IS_WINDOWS else "acemusic")
 ACE_MUSIC_PYTHON = ACE_MUSIC_DIR / "src" / ".venv" / ("Scripts" if IS_WINDOWS else "bin") / ("python.exe" if IS_WINDOWS else "python")
-ACE_MUSIC_MODELS_DIR = ACE_MUSIC_DIR / "models"
+ACE_MUSIC_MODELS_DIR = (_AI_MODELS / "ACEMusic") if _AI_MODELS else ACE_MUSIC_DIR / "models"
 # vLLM lives in the same environment as the audio models (uv sync --extra pytorch --extra vllm, as the engine's
 # pyproject intends: one torch for both); it loads the compressed checkpoints lm-int4 / lm-fp8 beside lm/.
 # A POSIX venv keeps its packages under lib/python3.X/: the environment is made on Python 3.13 (desktop/manifest.json

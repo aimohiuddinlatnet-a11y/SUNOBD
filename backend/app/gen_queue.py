@@ -34,6 +34,7 @@ from typing import Any, Optional
 import httpx
 
 from . import ace_checks, aproc, audiocheck, covers, db, engine_settings, features, song_title, track_store
+from . import storage
 from .config import DATA_DIR, MODELS, YUE2_INSTRUMENTAL_LORA_PATH, yue2_specs
 from .orchestrator.manager import manager
 from .orchestrator.process import StartCancelled, StopFailed
@@ -45,7 +46,9 @@ log = logging.getLogger("gen_queue")
 ENGINES = ("yue2", "ace_step", "stable_audio", "ace_music")
 COVER_ENGINE = "cover"
 YUE2_PRECISIONS = ("q8_0", "q4_0", "bf16")
-JOBS_DIR = DATA_DIR / "jobs"
+# transient reference audio: under the chosen temp location when there is one, else beside the data (as before)
+_TEMP_CHOICE = storage.active_override("temp")
+JOBS_DIR = (_TEMP_CHOICE / "jobs") if _TEMP_CHOICE else DATA_DIR / "jobs"
 
 ACE_POLL_S = 2.0
 # No stage at all this long after the submit: ACE-Step no longer knows the task (its job store does not survive a
@@ -712,8 +715,8 @@ class GenQueue:
     async def _execute(self, cur: _Current, row) -> Optional[str]:
         request = json.loads(row["request_json"] or "{}")
         from .l23 import wiring as _l23  # voice rights re-checked at use time; raises JobError("CONSENT_REVOKED: ...")
-        request = _l23.start_gate(cur.id, request, has_audio=bool(row["ref_path"]))
         save = json.loads(row["save_json"] or "{}")
+        request = _l23.start_gate(cur.id, request, has_audio=bool(row["ref_path"]), save=save)
         # ACE Music's runner starts its engine itself once the song's score is ready: a cover of a track without notes
         # first borrows the GPU for SheetSage2, which would stop an ACE Music started here only to start it again.
         # ACE-Step started for this job starts with the DiT the job asks for, not the saved one and a swap after
@@ -1123,15 +1126,17 @@ class GenQueue:
                                                ref.suffix.lstrip(".") or "wav", audio, ext)
                 if corr is None:
                     params["extract_check"] = {"status": "unverified", "reason": "the take or the source could not be decoded"}
-                elif corr >= audiocheck.EXTRACT_NOT_ISOLATED_CORR:
+                elif corr >= audiocheck.extract_threshold():
                     # not claimed as an isolated part: the take is marked, and the job still ends as the engine ended it
                     params["extract_check"] = {"status": "extract_not_isolated", "correlation": round(corr, 3),
-                                               "threshold": audiocheck.EXTRACT_NOT_ISOLATED_CORR}
+                                               "threshold": audiocheck.extract_threshold(),
+                                               "calibration": audiocheck.extract_calibration()}
                     params["warnings"] = [*params.get("warnings", []), f"extract_not_isolated: the take matches the input "
                                           f"mix (correlation {corr:.2f}); no separate part was isolated"]
                 else:
                     params["extract_check"] = {"status": "below_mix_threshold", "correlation": round(corr, 3),
-                                               "threshold": audiocheck.EXTRACT_NOT_ISOLATED_CORR}
+                                               "threshold": audiocheck.extract_threshold(),
+                                               "calibration": audiocheck.extract_calibration()}
             await _store(
                 cur.id,
                 model="ace_step",

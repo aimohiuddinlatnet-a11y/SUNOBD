@@ -798,8 +798,8 @@ def test_instrumental_parts() -> None:
     """The pure parts of an instrumental YuE2 take: the session options and the lyrics cut down to the structure."""
     assert gen_queue.yue2_session_options("q8_0") == {}
     assert gen_queue.yue2_session_options("q4_0") == {"yue2.model_gguf": "yue2-3b-q4_0.gguf"}
-    assert gen_queue.yue2_session_options("bf16", "E:\\AI\\YuE2\\adapters\\a.safetensors") == {
-        "yue2.model_gguf": "yue2-3b-bf16.gguf", "yue2.ar_lora": "E:/AI/YuE2/adapters/a.safetensors", "yue2.ar_lora_scale": "1.0"}
+    assert gen_queue.yue2_session_options("bf16", "D:\\models\\YuE2\\adapters\\a.safetensors") == {
+        "yue2.model_gguf": "yue2-3b-bf16.gguf", "yue2.ar_lora": "D:/models/YuE2/adapters/a.safetensors", "yue2.ar_lora_scale": "1.0"}
     assert gen_queue.yue2_session_options("q8_0", "/m/a.safetensors") == {"yue2.ar_lora": "/m/a.safetensors", "yue2.ar_lora_scale": "1.0"}
     s = gen_queue.instrumental_structure
     assert s("") == "[instrumental]" and s("   \n") == "[instrumental]"

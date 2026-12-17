@@ -106,23 +106,37 @@ function resolveDataRoot({
   return { root, source: 'new', legacyRoot, legacyFound };
 }
 
-/** Every path the installer and the server use, all under one root the user can pick. */
-function layout(root, platform = PLATFORM, manifest = null) {
+/**
+ * Every path the installer and the server use, all under one root the user can pick. `locations` is the per-role
+ * choice saved by the first-run storage step or Settings (src/storage.js, the same file the backend reads): the model
+ * cache role moves the Hugging Face / torch / uv caches and the download staging folder, the AI-models role moves the
+ * weights that are not part of an engine's own checkout (ACE Music, the video-scoring VLM). Roles left out keep
+ * their place under `root`.
+ */
+function layout(root, platform = PLATFORM, manifest = null, locations = {}) {
   const engineAsset = manifest && manifest.engine.assets[platform];
   const preset = engineAsset ? engineAsset.preset : IS_WINDOWS ? 'windows-cuda-release' : 'macos-metal-release';
   const yue2 = path.join(root, 'engines', 'YuE2');
   const uvDir = path.join(root, 'tools', 'uv');
   const backendVenv = path.join(root, 'backend-venv');
+  const cache = locations.model_cache ? path.resolve(locations.model_cache) : path.join(root, 'cache');
+  const models = locations.ai_models ? path.resolve(locations.ai_models) : path.join(root, 'models');
+  const chosenModels = !!locations.ai_models;
+  const aceMusic = path.join(root, 'engines', 'ACEMusic');
   return {
     root,
     uvDir,
     uvBin: path.join(uvDir, IS_WINDOWS ? 'uv.exe' : 'uv'),
     ffmpegDir: path.join(root, 'tools', 'ffmpeg'),
     pythonDir: path.join(root, 'tools', 'python'),
-    uvCache: path.join(root, 'cache', 'uv'),
-    hfHome: path.join(root, 'cache', 'huggingface'),
-    torchHome: path.join(root, 'cache', 'torch'),
-    downloads: path.join(root, 'cache', 'downloads'),
+    uvCache: path.join(cache, 'uv'),
+    hfHome: path.join(cache, 'huggingface'),
+    torchHome: path.join(cache, 'torch'),
+    downloads: path.join(cache, 'downloads'),
+    models,
+    // ACE Music weights: inside the engine folder as before, or under the chosen AI-models folder (the backend reads
+    // the same name, config.ACE_MUSIC_MODELS_DIR). YuE2's downloader fixes its own place, so those stay in the engine folder.
+    aceMusicModels: chosenModels ? path.join(models, 'ACEMusic') : path.join(aceMusic, 'models'),
     aceStep: path.join(root, 'engines', 'ACE-Step-1.5'),
     yue2,
     yue2Bin: path.join(yue2, 'build', preset, 'bin'),
@@ -133,10 +147,10 @@ function layout(root, platform = PLATFORM, manifest = null) {
     sdcpp: path.join(root, 'engines', 'sdcpp'),
     // ACE Music V1 Flash: bin/ (the acemusic service), src/ (its source and .venv), models/, and the service's own
     // library/ and config/ (backend/app/config.py, ACE_MUSIC_DIR)
-    aceMusic: path.join(root, 'engines', 'ACEMusic'),
+    aceMusic,
     // Cinematic Score Studio (optional): its Python environment and the Qwen3-VL model folder (read by the video_score backend)
     videoScoreEnv: path.join(root, 'engines', 'video_score_env'),
-    videoScoreVlm: path.join(root, 'models', 'video-score', 'Qwen3-VL-4B-Instruct'),
+    videoScoreVlm: path.join(models, 'video-score', 'Qwen3-VL-4B-Instruct'),
     backendVenv,
     backendPython: path.join(backendVenv, IS_WINDOWS ? 'Scripts' : 'bin', IS_WINDOWS ? 'python.exe' : 'python'),
     data: path.join(root, 'data'),

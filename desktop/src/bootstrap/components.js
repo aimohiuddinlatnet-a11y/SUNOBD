@@ -861,4 +861,4 @@ function ffmpegExecutable(L, manifest, platform) {
   return path.join('/usr/local/bin', 'ffmpeg');
 }
 
-module.exports = { buildComponents, ffmpegExecutable, demucsProject, demucsLockFile, dirSize, treeHash, carryOver, quietNote, downloadComplete };
+module.exports = { buildComponents, uvEnv, ffmpegExecutable, demucsProject, demucsLockFile, dirSize, treeHash, carryOver, quietNote, downloadComplete };

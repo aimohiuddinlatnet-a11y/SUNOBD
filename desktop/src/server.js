@@ -7,6 +7,8 @@ const { EventEmitter } = require('node:events');
 const { spawnTree, killTree, cleanEnv } = require('./proc');
 const { IS_WINDOWS } = require('./paths');
 const { ffmpegExecutable } = require('./bootstrap/components');
+const { backendStorageEnv } = require('./storage');
+const { isSetupComplete } = require('./bootstrap/run');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -32,8 +34,20 @@ async function freePort(preferred) {
   return listenOnce(0);
 }
 
+/**
+ * Once setup is complete every engine environment already exists, so the `uv run ...` the backend uses to start the
+ * engines (acestep-api, acestep-download, demucs) must not try to resolve, re-lock or download anything: with no
+ * network that fails (or hangs) at launch. UV_OFFLINE stops network access and UV_FROZEN makes `uv run` use the lock
+ * as it is (the CLI's --frozen). During setup these are NOT set (uvEnv in bootstrap/components.js): setup needs the
+ * network. REMIQORA_ALLOW_ONLINE_UV=1 lets a developer opt out.
+ */
+function offlineUvEnv(setupComplete) {
+  if (!setupComplete || process.env.REMIQORA_ALLOW_ONLINE_UV === '1') return {};
+  return { UV_OFFLINE: '1', UV_FROZEN: '1' };
+}
+
 /** Environment of the backend and, through it, of the model servers it starts. */
-function backendEnv({ L, manifest, platform }) {
+function backendEnv({ L, manifest, platform, storageFile, installDir, setupComplete }) {
   const sep = path.delimiter;
   const ffmpegBin = path.dirname(ffmpegExecutable(L, manifest, platform));
   const pathParts = [L.uvDir, ffmpegBin, L.yue2Bin, process.env.PATH || ''];
@@ -48,6 +62,7 @@ function backendEnv({ L, manifest, platform }) {
     // uv's own 30 s is too short for a slow line (issue #80); the Models page runs uv through the backend.
     UV_HTTP_TIMEOUT: process.env.UV_HTTP_TIMEOUT || '300',
     PYTHONUTF8: '1',
+    ...offlineUvEnv(setupComplete),
     // The packaged app serves its own window from this origin, so the strict Origin check (only the app's own origin
     // and the dev-server ports) is on by default here. A developer who needs the old check sets REMIQORA_STRICT_ORIGIN=0.
     // Dev runs of the backend (run.bat, dev.sh, uvicorn by hand) do not go through this and keep the lenient default.
@@ -64,6 +79,10 @@ function backendEnv({ L, manifest, platform }) {
     CUDA_BIN_DIR: L.yue2Bin,
     REMIQORA_DATA_DIR: L.data,
     REMIQORA_LOG_DIR: L.logs,
+    // the per-role storage choices (first-run step / Settings): the backend reads the same file the app seeded
+    ...(storageFile ? backendStorageEnv({ file: storageFile, installDir }) : {}),
+    // the video-scoring VLM where the installer put it (the AI-models location when one was chosen)
+    VS_VLM_MODEL_DIR: L.videoScoreVlm,
   });
 }
 
@@ -83,12 +102,14 @@ class BackendServer extends EventEmitter {
     await fsp.mkdir(L.data, { recursive: true });
     const port = await freePort(preferredPort);
     this.port = port;
+    let setupComplete = false;
+    try { setupComplete = await isSetupComplete(this.ctx, { ignoreSkipped: true }); } catch { /* unknown: leave uv online */ }
     const logStream = fs.createWriteStream(path.join(L.logs, 'backend-server.log'), { flags: 'a' });
     logStream.write(`\n--- start ${new Date().toISOString()} port ${port}\n`);
 
     const child = spawnTree(L.backendPython, ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(port)], {
       cwd: resources.backend,
-      env: backendEnv(this.ctx),
+      env: backendEnv({ ...this.ctx, setupComplete }),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     this.child = child;
@@ -130,4 +151,4 @@ class BackendServer extends EventEmitter {
   }
 }
 
-module.exports = { BackendServer, backendEnv, freePort };
+module.exports = { BackendServer, backendEnv, offlineUvEnv, freePort };

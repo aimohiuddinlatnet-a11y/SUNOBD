@@ -7,9 +7,11 @@ const manifest = require('../manifest.json');
 const { runChecks } = require('./bootstrap/checks');
 const { describePlan, runSetup, isSetupComplete } = require('./bootstrap/run');
 const { BackendServer } = require('./server');
+const { resolveUserDataDir, unusablePathMessage, isWritableDir } = require('./pathsafety');
 const { loadConfig, updateConfig, ensureWritableDir } = require('./config');
 const { FEATURE_IDS, PRECISIONS, ACE_MUSIC_LMS, ACE_MUSIC_DEFAULT_LMS, detectInstalled, resolveSelection, featureSizes, sa3Offered, sa3Defaults, coverOffered, aceMusicOffered, aceMusicMlx, aceMusicNoVllmMarker, settledAceMusicLms } = require('./bootstrap/features');
 const { signInWithHuggingFace } = require('./hfLogin');
+const storage = require('./storage');
 
 // Only these links can be opened from the first-run screen.
 const EXTERNAL = {
@@ -27,6 +29,18 @@ const ABOUT_PAGE = path.join(__dirname, '..', 'renderer', 'about.html');
 
 // Tests point the app at throwaway folders.
 if (process.env.REMIQORA_USER_DATA) app.setPath('userData', process.env.REMIQORA_USER_DATA);
+// A profile whose AppData is missing or read-only (redirected / roaming / half-made profiles): fall back to another
+// per-user folder, or stop with a clear message, instead of dying in Electron's start-up.
+let userDataProblem = null;
+if (!process.env.REMIQORA_USER_DATA) {
+  try {
+    const resolved = resolveUserDataDir(app.getPath('userData'));
+    if (!resolved.dir) userDataProblem = unusablePathMessage('the app settings', resolved.tried);
+    else if (resolved.usedFallback) { app.setPath('userData', resolved.dir); console.warn(`L23: the default settings folder is not writable, using ${resolved.dir}`); }
+  } catch (err) {
+    userDataProblem = unusablePathMessage('the app settings', [String((err && err.message) || err)]);
+  }
+}
 
 let win = null;
 let ctx = null;
@@ -42,14 +56,21 @@ let sessionHfToken = null;
 let hfSignIn = null; // the browser sign-in waiting for its redirect
 
 /** The context every setup call works with; `selection` is what the user picked, widened by what is installed. */
+const storageFile = () => storage.settingsFile(app.getPath('userData'));
+const storageRefusalOpts = () => ({ installDirs: [process.resourcesPath, path.dirname(app.getPath('exe')), __dirname].filter(Boolean) });
+
 function buildContext(dataRoot) {
-  const L = layout(dataRoot, PLATFORM, manifest);
+  // the per-role storage choices (first-run step / Settings) move the model cache and the AI-models folder
+  const L = layout(dataRoot, PLATFORM, manifest, storage.readLocations(storageFile()));
   const installed = detectInstalled(L);
   return {
     L,
     manifest,
     platform: PLATFORM,
     resources: resourcePaths(app.isPackaged),
+    storageFile: storageFile(),
+    // the app's own folder, which the backend refuses as a data location (only when installed: a source run lives in the repo)
+    installDir: app.isPackaged ? path.dirname(process.resourcesPath) : null,
     installed,
     // An install from before the choice existed has a state.json and got everything: it keeps everything.
     selection: resolveSelection(savedFeatures, installed, { legacyInstall: fs.existsSync(L.state) }),
@@ -354,6 +375,19 @@ function registerIpc() {
     const picked = r.filePaths[0];
     return path.basename(picked).toLowerCase() === DATA_FOLDER.toLowerCase() ? picked : path.join(picked, DATA_FOLDER);
   });
+  // First-run storage step: where each kind of data goes (backend/app/storage.py roles). Only before the app is running;
+  // afterwards the same choices are changed in Settings (/api/settings/storage), which writes the same file.
+  ipcMain.handle('storage:get', () => ({ roles: storage.ROLES, locations: storage.readLocations(storageFile()), file: storageFile(), editable: !(server && server.url) && !setupAbort }));
+  ipcMain.handle('storage:choose', async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
+    return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+  });
+  ipcMain.handle('storage:set', async (_e, picked) => {
+    if ((server && server.url) || setupAbort) return { ok: false, errors: { _: 'busy' } };
+    const res = await storage.saveLocations(storageFile(), picked, storageRefusalOpts());
+    if (res.ok) ctx = buildContext(ctx.L.root);
+    return res.ok ? { ok: true, locations: res.locations, hfHome: ctx.L.hfHome, models: ctx.L.models } : res;
+  });
   ipcMain.handle('setup:set-root', async (_e, dir) => {
     try {
       await ensureWritableDir(dir);
@@ -389,13 +423,16 @@ function registerIpc() {
 }
 
 async function boot() {
+  if (userDataProblem) { dialog.showErrorBox('L23 Music Studio', userDataProblem); app.exit(1); return; }
   const config = await loadConfig(app.getPath('userData'));
   savedPort = config.port || null;
   savedFeatures = config.features || null;
   // No saved folder (first start of the renamed app): an existing Remiqora folder is used in place, never moved.
   const found = config.dataRoot ? null : resolveDataRoot();
   if (found && found.source === 'legacy') console.warn(`L23: using the existing Remiqora data folder ${found.root} (nothing was moved)`);
-  ctx = buildContext(config.dataRoot || found.root);
+  const chosenRoot = config.dataRoot || found.root;
+  if (!isWritableDir(chosenRoot)) { dialog.showErrorBox('L23 Music Studio', unusablePathMessage('the data (models, projects)', [chosenRoot])); app.exit(1); return; }
+  ctx = buildContext(chosenRoot);
   // ACE Music installed: its language models are the ones on disk (see settledAceMusicLms), not the first run's pick
   if (savedFeatures) {
     savedFeatures = { ...savedFeatures, aceMusicLms: settledAceMusicLms(savedFeatures.aceMusicLms, ctx.installed, ctx.L) };

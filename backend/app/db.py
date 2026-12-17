@@ -16,12 +16,16 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
+from . import storage
 from .config import DATA_DIR
 
-DB_PATH = DATA_DIR / "aicollector.db"
-FILES_DIR = DATA_DIR / "files"
+# Storage locations (app/storage.py): the library database and its score files follow "music_projects", the generated
+# audio follows "generated_music". Unchosen roles keep the defaults below DATA_DIR.
+_PROJECTS_DIR = storage.active_path("music_projects", DATA_DIR)
+DB_PATH = _PROJECTS_DIR / "aicollector.db"
+FILES_DIR = storage.active_path("generated_music", DATA_DIR / "files")
 # SheetSage2 transcriptions of tracks without notes, kept for their next ACE Music cover (gen_queue): track_<id>.abc
-SCORES_DIR = DATA_DIR / "scores"
+SCORES_DIR = _PROJECTS_DIR / "scores"
 
 _db: Optional[sqlite3.Connection] = None
 # One connection serves every thread (FastAPI runs sync routes and asyncio.to_thread work in a pool), and a
@@ -44,6 +48,7 @@ def get_db() -> sqlite3.Connection:
     global _db
     if _db is None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
         _db = sqlite3.connect(DB_PATH, check_same_thread=False)
         _db.row_factory = sqlite3.Row
         _db.execute("PRAGMA journal_mode = WAL;")

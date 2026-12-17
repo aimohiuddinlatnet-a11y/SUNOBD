@@ -680,11 +680,11 @@ $ffmpegBinDir = Find-FfmpegBinDir
 if ($ffmpegBinDir) { Info 'FFmpeg:' $ffmpegBinDir } else { Warn (T 'FFmpeg не найден: поставьте его через setup_prereqs.bat.' 'FFmpeg was not found: install it with setup_prereqs.bat.'); $warnings.Add('ffmpeg') }
 if (-not (Test-Path $envFile)) {
     $envLines = (Get-Content $envExample) `
-        -replace [regex]::Escape('E:\AI\ACE\ACE-Step-1.5'), $aceDir `
-        -replace [regex]::Escape('E:\AI\YuE2-3B'), $audioCppDir `
-        -replace [regex]::Escape('E:\AI\Demucs'), $demucsDir `
-        -replace [regex]::Escape('E:\AI\StableAudio'), $stableAudioDir
-    if ($ffmpegBinDir) { $envLines = $envLines -replace [regex]::Escape('E:\AI\ACE\tools\ffmpeg-shared\ffmpeg-master-latest-win64-gpl-shared\bin'), $ffmpegBinDir }
+        -replace [regex]::Escape('<path-to>\ACE-Step-1.5'), $aceDir `
+        -replace [regex]::Escape('<path-to>\audio.cpp'), $audioCppDir `
+        -replace [regex]::Escape('<path-to>\Demucs'), $demucsDir `
+        -replace [regex]::Escape('<path-to>\sa3-server'), $stableAudioDir
+    if ($ffmpegBinDir) { $envLines = $envLines -replace [regex]::Escape('<path-to>\ffmpeg\bin'), $ffmpegBinDir }
     $envLines | Set-Content $envFile
     Ok (T 'Записан backend\.env с путями к движкам' 'Wrote backend\.env with the engine paths')
     Note (T 'Проверьте в нём CUDA_BIN_DIR для этого компьютера.' 'Check CUDA_BIN_DIR in it for this computer.')

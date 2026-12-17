@@ -67,7 +67,7 @@ test('reports a missing target file', async () => {
 
 // external/patches/ace-music.patch against ACE Music's v0.1.1 source. The upstream files are not kept here: point
 // ACE_MUSIC_SRC at a git checkout of github.com/ACE-Music/ACE-Music-V1-Flash (any branch: the files are read from the
-// tag), e.g. ACE_MUSIC_SRC=E:\AI\ACEMusic\src npm test. Without it the test is skipped.
+// tag), e.g. ACE_MUSIC_SRC=<path-to>\ACEMusic\src npm test. Without it the test is skipped.
 test('the ACE Music patch applies to the v0.1.1 source', async (t) => {
   const checkout = process.env.ACE_MUSIC_SRC;
   if (!checkout || !fs.existsSync(path.join(checkout, '.git'))) return t.skip('ACE_MUSIC_SRC is not set to a git checkout of ACE-Music-V1-Flash');

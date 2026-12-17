@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from . import aproc
+from . import storage
 from .config import DATA_DIR, MODELS
 from .api.routes_yue2_upload import get_ffmpeg_bin
 
@@ -214,7 +215,7 @@ COVER_MAX_PX = 1000
 
 # Tagged / converted download copies live here, not in the system temp folder: a copy whose response never ended
 # (the client went away, the backend was killed) is swept at the next start (sweep_download_tmp).
-DOWNLOAD_TMP_DIR = DATA_DIR / "tmp" / "downloads"
+DOWNLOAD_TMP_DIR = storage.active_path("temp", DATA_DIR / "tmp") / "downloads"
 
 FFMPEG_TIMEOUT_S = 300.0
 PROBE_TIMEOUT_S = 30.0

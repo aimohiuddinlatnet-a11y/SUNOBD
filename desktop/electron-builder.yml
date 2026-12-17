@@ -43,6 +43,7 @@ nsis:
   deleteAppDataOnUninstall: false   # models and projects are the user's data, not ours to delete
   artifactName: L23-Music-Studio-Setup.${ext}
   shortcutName: L23 Music Studio
+  include: build/installer.nsh
 
 mac:
   target:
