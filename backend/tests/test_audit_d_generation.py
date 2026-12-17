@@ -115,9 +115,44 @@ def test_d005_extract_correlation_flags_the_mix_and_passes_an_isolated_part():
     mix = _tone(220.0) + _tone(330.0)
     mix_wav = _wav_bytes(mix)
     same = audiocheck.input_correlation(mix_wav, "wav", _wav_bytes(mix), "wav")
-    assert same is not None and same >= audiocheck.EXTRACT_NOT_ISOLATED_CORR, same
+    assert same is not None and same >= audiocheck.extract_threshold(), same
     other = audiocheck.input_correlation(mix_wav, "wav", _wav_bytes(_tone(550.0)), "wav")
-    assert other is not None and other < audiocheck.EXTRACT_NOT_ISOLATED_CORR, other
+    assert other is not None and other < audiocheck.extract_threshold(), other
+
+
+def test_d005_threshold_is_measured_default_and_bounded_env(monkeypatch):
+    monkeypatch.delenv(audiocheck.EXTRACT_CORR_ENV, raising=False)
+    assert audiocheck.extract_threshold() == audiocheck.EXTRACT_CORR_DEFAULT == 0.93
+    assert audiocheck.extract_calibration() == "measured_proxy_demucs"
+    # measured: highest genuine Demucs stem 0.880, lowest copy of the mix 0.9895 (d005_threshold/d005_measurements.json)
+    assert 0.880 < audiocheck.extract_threshold() < 0.9895
+    monkeypatch.setenv(audiocheck.EXTRACT_CORR_ENV, "0.2")
+    assert audiocheck.extract_threshold() == audiocheck.EXTRACT_CORR_MIN
+    monkeypatch.setenv(audiocheck.EXTRACT_CORR_ENV, "5")
+    assert audiocheck.extract_threshold() == audiocheck.EXTRACT_CORR_MAX
+    monkeypatch.setenv(audiocheck.EXTRACT_CORR_ENV, "0.9")
+    assert audiocheck.extract_threshold() == 0.9 and audiocheck.extract_calibration() == "configured"
+    monkeypatch.setenv(audiocheck.EXTRACT_CORR_ENV, "nope")
+    assert audiocheck.extract_threshold() == audiocheck.EXTRACT_CORR_DEFAULT
+
+
+def test_d005_correlation_tolerates_codec_delay_and_a_dominant_part():
+    """A copy of the mix shifted by 23 ms (an mp3 without a delay header) must still read as the mix, and a part that
+    holds most of the mix's energy (a genuine drums stem measured 0.88) must not."""
+    import numpy as np
+    if _ffmpeg() is None:
+        print("  skipped (no ffmpeg)")
+        return
+    rng = np.random.default_rng(3)
+    n = 22050 * 3
+    t = np.arange(n) / 22050.0
+    part = np.sin(2 * np.pi * 180 * t) * (rng.random(n) > 0.5) + 0.3 * rng.standard_normal(n)
+    rest = 0.5 * np.sin(2 * np.pi * 523 * t) + 0.2 * rng.standard_normal(n)
+    mix = part + rest
+    to = lambda x: _wav_bytes(np.clip(x / (abs(x).max() * 1.1), -1, 1), 22050)  # noqa: E731
+    shifted = np.concatenate([np.zeros(508), mix[:-508]])
+    assert audiocheck.input_correlation(to(mix), "wav", to(shifted), "wav") >= audiocheck.extract_threshold()
+    assert audiocheck.input_correlation(to(mix), "wav", to(part), "wav") < audiocheck.extract_threshold()
 
 
 def test_d005_extract_check_without_a_decoder_is_unverified_not_a_pass():

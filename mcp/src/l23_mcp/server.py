@@ -20,6 +20,7 @@ from .config import Config
 from .plans import APPROVAL_TASKS, ENGINES, TASKS, PlanError, PlanStore, build_spec, needs_approval
 from .redact import clean_text, preview, redact
 from .approvals import ApprovalStore
+from .assistant_inbox_tools import register_assistant_inbox_tools
 from .arrange_tools import register_arrange_tools
 from .studio_tools import register_studio_tools
 from .strict_args import install_strict_arguments
@@ -308,6 +309,7 @@ def build_server(api: Api, store: PlanStore | None = None, approvals: ApprovalSt
     approvals = approvals or ApprovalStore()
     register_arrange_tools(mcp, api, approvals)  # WP-25C: 12 arrange/correct tools
     register_studio_tools(mcp, api, approvals)  # MCP-004/006/007/008/009/010: general music tools
+    register_assistant_inbox_tools(mcp, api)  # the user's own Claude client queues editor plans; the user confirms in the editor
     install_strict_arguments(mcp)  # D-C7: unknown parameters and wrong types are typed errors, checked before any call
     return mcp
 

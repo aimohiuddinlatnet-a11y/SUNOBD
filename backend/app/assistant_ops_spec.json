@@ -1,0 +1,403 @@
+{
+ "version": 1,
+ "max_ops": 25,
+ "id_pattern": "^[A-Za-z0-9_.:-]{1,80}$",
+ "insert_stages": [
+  "filter",
+  "bitcrush",
+  "dist",
+  "chorus",
+  "delay",
+  "eq",
+  "comp"
+ ],
+ "ops": {
+  "rename_lane": {
+   "required": [
+    "lane_id",
+    "name"
+   ],
+   "optional": []
+  },
+  "move_clip": {
+   "required": [
+    "lane_id",
+    "clip_id",
+    "timeline_start"
+   ],
+   "optional": []
+  },
+  "trim_clip": {
+   "required": [
+    "lane_id",
+    "clip_id",
+    "trim_start",
+    "trim_end"
+   ],
+   "optional": []
+  },
+  "set_clip_fades": {
+   "required": [
+    "lane_id",
+    "clip_id",
+    "fade_in",
+    "fade_out"
+   ],
+   "optional": []
+  },
+  "set_clip_muted": {
+   "required": [
+    "lane_id",
+    "clip_id",
+    "muted"
+   ],
+   "optional": []
+  },
+  "remove_clip": {
+   "required": [
+    "lane_id",
+    "clip_id"
+   ],
+   "optional": []
+  },
+  "split_clip": {
+   "required": [
+    "lane_id",
+    "clip_id",
+    "at",
+    "new_clip_id"
+   ],
+   "optional": []
+  },
+  "duplicate_clip": {
+   "required": [
+    "lane_id",
+    "clip_id",
+    "timeline_start",
+    "new_clip_id"
+   ],
+   "optional": []
+  },
+  "set_lane_gain": {
+   "required": [
+    "lane_id",
+    "gain"
+   ],
+   "optional": []
+  },
+  "set_lane_pan": {
+   "required": [
+    "lane_id",
+    "pan"
+   ],
+   "optional": []
+  },
+  "set_lane_muted": {
+   "required": [
+    "lane_id",
+    "muted"
+   ],
+   "optional": []
+  },
+  "set_tempo": {
+   "required": [
+    "bpm"
+   ],
+   "optional": []
+  },
+  "set_loop_region": {
+   "required": [
+    "enabled",
+    "start",
+    "end"
+   ],
+   "optional": []
+  },
+  "set_lane_eq": {
+   "required": [
+    "lane_id"
+   ],
+   "optional": [
+    "low",
+    "mid",
+    "high"
+   ]
+  },
+  "set_lane_comp": {
+   "required": [
+    "lane_id",
+    "threshold",
+    "ratio"
+   ],
+   "optional": []
+  },
+  "set_lane_reverb": {
+   "required": [
+    "lane_id",
+    "mix"
+   ],
+   "optional": []
+  },
+  "set_lane_gate": {
+   "required": [
+    "lane_id",
+    "enabled"
+   ],
+   "optional": [
+    "threshold",
+    "ratio",
+    "range",
+    "attack",
+    "hold",
+    "release"
+   ]
+  },
+  "set_lane_sidechain": {
+   "required": [
+    "lane_id",
+    "enabled"
+   ],
+   "optional": [
+    "source_lane_id",
+    "threshold",
+    "ratio",
+    "attack",
+    "release",
+    "makeup"
+   ]
+  },
+  "set_lane_bypass": {
+   "required": [
+    "lane_id",
+    "stage",
+    "bypassed"
+   ],
+   "optional": []
+  },
+  "set_insert_order": {
+   "required": [
+    "lane_id",
+    "order"
+   ],
+   "optional": []
+  },
+  "add_bus": {
+   "required": [
+    "bus_id",
+    "name"
+   ],
+   "optional": []
+  },
+  "set_bus_volume": {
+   "required": [
+    "bus_id",
+    "gain"
+   ],
+   "optional": []
+  },
+  "set_bus_muted": {
+   "required": [
+    "bus_id",
+    "muted"
+   ],
+   "optional": []
+  },
+  "set_lane_send": {
+   "required": [
+    "lane_id",
+    "bus_id",
+    "level"
+   ],
+   "optional": []
+  },
+  "set_lane_route": {
+   "required": [
+    "lane_id",
+    "route"
+   ],
+   "optional": []
+  },
+  "set_master_limiter": {
+   "required": [
+    "enabled"
+   ],
+   "optional": [
+    "ceiling_db",
+    "release_ms"
+   ]
+  }
+ },
+ "fields": {
+  "lane_id": {
+   "kind": "id"
+  },
+  "clip_id": {
+   "kind": "id"
+  },
+  "new_clip_id": {
+   "kind": "id"
+  },
+  "bus_id": {
+   "kind": "id"
+  },
+  "source_lane_id": {
+   "kind": "idOrNull"
+  },
+  "name": {
+   "kind": "name"
+  },
+  "muted": {
+   "kind": "bool"
+  },
+  "enabled": {
+   "kind": "bool"
+  },
+  "bypassed": {
+   "kind": "bool"
+  },
+  "gain": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 2
+  },
+  "pan": {
+   "kind": "num",
+   "lo": -1,
+   "hi": 1
+  },
+  "bpm": {
+   "kind": "num",
+   "lo": 30,
+   "hi": 300
+  },
+  "timeline_start": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 86400
+  },
+  "at": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 86400
+  },
+  "trim_start": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 86400
+  },
+  "trim_end": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 86400
+  },
+  "fade_in": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 86400
+  },
+  "fade_out": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 86400
+  },
+  "start": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 86400
+  },
+  "end": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 86400
+  },
+  "threshold": {
+   "kind": "num",
+   "lo": -90,
+   "hi": 0
+  },
+  "ratio": {
+   "kind": "num",
+   "lo": 1,
+   "hi": 40
+  },
+  "range": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 90
+  },
+  "attack": {
+   "kind": "num",
+   "lo": 0.05,
+   "hi": 300
+  },
+  "hold": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 1000
+  },
+  "release": {
+   "kind": "num",
+   "lo": 1,
+   "hi": 4000
+  },
+  "makeup": {
+   "kind": "num",
+   "lo": -24,
+   "hi": 36
+  },
+  "level": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 2
+  },
+  "mix": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 1
+  },
+  "low": {
+   "kind": "num",
+   "lo": -24,
+   "hi": 24
+  },
+  "mid": {
+   "kind": "num",
+   "lo": -24,
+   "hi": 24
+  },
+  "high": {
+   "kind": "num",
+   "lo": -24,
+   "hi": 24
+  },
+  "ceiling_db": {
+   "kind": "num",
+   "lo": -24,
+   "hi": 0
+  },
+  "release_ms": {
+   "kind": "num",
+   "lo": 5,
+   "hi": 2000
+  },
+  "stage": {
+   "kind": "enum",
+   "values": [
+    "filter",
+    "bitcrush",
+    "dist",
+    "chorus",
+    "delay",
+    "eq",
+    "comp",
+    "reverb"
+   ]
+  },
+  "order": {
+   "kind": "order"
+  },
+  "route": {
+   "kind": "id"
+  }
+ }
+}

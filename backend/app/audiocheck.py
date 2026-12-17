@@ -122,9 +122,37 @@ def validate_file(path: Union[Path, str], ext: str) -> dict:
     return {"sha256": sha256_of(path), "size_bytes": size, **facts}
 
 
-# Extract check (audit D-005): an "extract" take whose samples correlate with the input mix at or above this is the mix
-# itself, not an isolated part. Measured: the full mix came back at 0.981; a real isolated stem sits well below.
-EXTRACT_NOT_ISOLATED_CORR = 0.8
+# Extract check (audit D-005): an "extract" take whose waveform matches the input mix at or above this is the mix
+# itself (or a re-encode of it), not an isolated part. The old guess of 0.8 was wrong: measured on 48 genuine Demucs
+# htdemucs stems of 12 real 5090 takes (qa/evidence/5090/audit/d005_threshold/), isolated stems reach |r| = 0.88 and 3 of
+# 48 are >= 0.8, so 0.8 flagged real stems. Copies of the mix (identical, -6 dB, mp3/flac/ogg re-encodes, the stem sum)
+# measure >= 0.99 and the one recorded failed extract (audit D-005) 0.982. 0.93 sits 0.05 above the highest genuine
+# stem and 0.05 below the lowest copy. Calibrated on Demucs stems as a proxy: no ACE-Step base-model extract output
+# exists yet, so the criterion is reported as "measured_proxy_demucs" and is configurable (env, bounded).
+EXTRACT_CORR_DEFAULT = 0.93
+EXTRACT_CORR_MIN, EXTRACT_CORR_MAX = 0.5, 0.999
+EXTRACT_CORR_ENV = "L23_EXTRACT_NOT_ISOLATED_CORR"
+EXTRACT_CORR_CALIBRATION = "measured_proxy_demucs"
+EXTRACT_NOT_ISOLATED_CORR = EXTRACT_CORR_DEFAULT  # kept for importers; the live value is extract_threshold()
+CORR_MAX_LAG_S = 0.1  # decoders/encoders shift a re-encode by tens of ms (an mp3 without a delay header: ~23 ms)
+
+
+def extract_threshold() -> float:
+    """The correlation at or above which an extract take counts as the mix: the measured default, or the env override
+    clamped to [0.5, 0.999] (an unparsable value falls back to the default)."""
+    raw = os.environ.get(EXTRACT_CORR_ENV)
+    if raw:
+        try:
+            return min(EXTRACT_CORR_MAX, max(EXTRACT_CORR_MIN, float(raw)))
+        except ValueError:
+            pass
+    return EXTRACT_CORR_DEFAULT
+
+
+def extract_calibration() -> str:
+    return "configured" if os.environ.get(EXTRACT_CORR_ENV) else EXTRACT_CORR_CALIBRATION
+
+
 CORR_RATE = 22050
 CORR_SECONDS = 60
 
@@ -157,8 +185,9 @@ def _mono_f32(data: bytes, ext: str):
 
 
 def input_correlation(input_data: bytes, input_ext: str, output_data: bytes, output_ext: str) -> float | None:
-    """|Pearson correlation| of the output with the input over their common start, or None when either cannot be
-    decoded or is under a second (no verdict)."""
+    """Peak |normalised cross-correlation| of the output with the input over their common start, searching lags of
+    +-CORR_MAX_LAG_S (zero lag is plain Pearson on a zero-mean signal), or None when either cannot be decoded or is
+    under a second (no verdict)."""
     import numpy as np
     a = _mono_f32(input_data, input_ext)
     b = _mono_f32(output_data, output_ext)
@@ -170,7 +199,12 @@ def input_correlation(input_data: bytes, input_ext: str, output_data: bytes, out
     a, b = a[:n], b[:n]
     if a.std() == 0 or b.std() == 0:
         return 0.0
-    return float(abs(np.corrcoef(a, b)[0, 1]))
+    a, b = a - a.mean(), b - b.mean()
+    size = 1 << int(2 * n - 1).bit_length()
+    cc = np.fft.irfft(np.fft.rfft(a, size) * np.conj(np.fft.rfft(b, size)), size)
+    lag = int(CORR_MAX_LAG_S * CORR_RATE)
+    peak = max(np.abs(cc[:lag + 1]).max(), np.abs(cc[-lag:]).max() if lag else 0.0)
+    return float(min(1.0, peak / (np.linalg.norm(a) * np.linalg.norm(b))))
 
 
 def validate_bytes(data: bytes, ext: str) -> dict:
