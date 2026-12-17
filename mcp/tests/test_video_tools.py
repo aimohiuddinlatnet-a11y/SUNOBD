@@ -20,6 +20,7 @@ import httpx
 import pytest
 
 from l23_mcp.api import Api
+from l23_mcp.arrange_tools import ARRANGE_TOOL_NAMES
 from l23_mcp.config import Config, check_loopback
 from l23_mcp.plans import PlanStore
 from l23_mcp.server import build_server
@@ -195,9 +196,9 @@ def no_leaks(obj) -> None:
 # ---- tool surface --------------------------------------------------------------------------------------------------
 async def test_tools_list_has_14_vs_tools_with_safe_schemas(vclient):
     tools = {t.name: t for t in (await vclient.list_tools()).tools}
-    vs = {n: t for n, t in tools.items() if n.startswith("vs_")}
+    vs = {n: t for n, t in tools.items() if n.startswith("vs_") and n not in ARRANGE_TOOL_NAMES}  # WP-25C tools: test_arrange_tools.py
     assert set(vs) == set(TOOL_NAMES) and len(vs) == 14
-    assert len(tools) == 24  # 10 existing + 14
+    assert len(tools) == 24 + 12  # 10 existing + 14 (WP-09) + 12 arrange/correct (WP-25C)
     banned = ("path", "file", "dir", "cmd", "command", "shell", "url", "uri", "token", "consent", "attest", "grant",
               "licen", "owns", "approve", "root_index", "relative")
     for n, t in vs.items():
@@ -548,4 +549,50 @@ async def test_real_fastapi_app_end_to_end(real_backend):
         assert after["status"] == "needs_desktop_approval"
         ex = await t("vs_export", project_id=proj["id"], formats=["wav"])
         assert ex["status"] == "needs_desktop_approval"
+    await api.aclose()
+
+
+async def test_real_fastapi_app_arrange_tools_wp25c(real_backend):
+    """REAL router, FIXTURE-STUB generation (not AI): the WP-25C propose -> approve flow against the real revision
+    store. Checks the backend accepts the `meta` actor stamp inside an op, records it in the revision payload and undo
+    restores the previous revision. No arrangement job is run (that needs GPU/stub takes)."""
+    from l23_mcp.arrange_tools import ARRANGE_TOOL_NAMES  # noqa: F401
+    base = real_backend
+    att = json.dumps({"owns_or_licensed": True, "third_party_music_present": False, "allow_reference_audio": False})
+    r = httpx.post(f"{base}{B}/assets", data={"attestation": att}, files={"file": ("movie.mp4", CLIP.read_bytes())},
+                   headers={"Idempotency-Key": "real-upload-25c"}, timeout=60)
+    assert r.status_code == 201, r.text
+    asset_id = r.json()["asset_id"]
+    assert _wait_job(base, r.json()["job_id"])["status"] == "done"
+    api = Api(Config(base_url=base), None)
+    async with Client(build_server(api, PlanStore())) as c:
+        async def t(_tool, **a):
+            return (await c.call_tool(_tool, a)).structured_content
+
+        an = await t("vs_analyze", asset_id=asset_id, idempotency_key="real-an-25c01")
+        for jid in an["job_ids"]:
+            assert _wait_job(base, jid)["status"] == "done"
+        proj = (await t("vs_create_project", asset_id=asset_id, name="WP25C", mode="scene_sync"))["project"]
+        d = await t("vs_draft_cuesheet", project_id=proj["id"])
+        cue_id = d["cuesheet"]["cues"][0]["id"]
+        assert (await t("vs_get_arrangement", project_id=proj["id"]))["arranged"] is False
+        pre = await t("vs_arrange_plan", project_id=proj["id"])
+        assert pre["ok"] and pre["applied"] is False
+        pr = await t("vs_adjust_intensity", project_id=proj["id"], cue_id=cue_id, intensity_end=0.9)
+        assert pr["status"] == "proposed", pr
+        forged = await t("vs_apply_change", project_id=proj["id"], approval_id="apr_" + "A" * 30, expected_hash=pr["change_hash"])
+        assert forged["error"]["details"]["reason"] == "APPROVAL_UNKNOWN"
+        ok = await t("vs_apply_change", project_id=proj["id"], approval_id=pr["approval_id"], expected_hash=pr["change_hash"])
+        assert ok["ok"] and ok["applied"] and ok["previous_revision_id"] == d["revision_id"], ok
+        revs = httpx.get(f"{base}{B}/projects/{proj['id']}/revisions").json()["items"]
+        assert revs[-1]["op"] == "cue.update" and revs[-1]["seq"] == ok["seq"]
+        un = await t("vs_undo", project_id=proj["id"])
+        assert un["ok"] and un["revision_id"] == d["revision_id"]
+        log = await t("vs_change_log", project_id=proj["id"])
+        assert [e["event"] for e in log["entries"]] == ["proposed", "applied"]
+        # a stale proposal after the undo moved the pointer is refused
+        stale = await t("vs_adjust_tempo", project_id=proj["id"], cue_id=cue_id, tempo_bpm=100)
+        await t("vs_redo", project_id=proj["id"])
+        e = await t("vs_apply_change", project_id=proj["id"], approval_id=stale["approval_id"], expected_hash=stale["change_hash"])
+        assert e["error"]["code"] == "ARRANGEMENT_CONFLICT", e
     await api.aclose()

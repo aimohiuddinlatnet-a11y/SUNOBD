@@ -4,12 +4,14 @@
 import { computed, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { downloadUrl } from '../../../api/videoScore'
-import type { Capabilities, ExportFormat, ExportRequest, Interchange } from '../../../api/videoScore'
+import type { Capabilities, ExportFormat, ExportGateInfo, ExportRequest, Interchange } from '../../../api/videoScore'
 import type { ExportState } from '../../../stores/videoScore'
 import { BTN_PRIMARY, CARD, FIELD, FOCUS } from './studioUi'
+import ExportGate from './ExportGate.vue'
+import type { ExportConflict } from '../../../stores/videoScore'
 
-const props = defineProps<{ capabilities: Capabilities | null; exportState: ExportState; busy: boolean; ready: boolean; hasTakes: boolean }>()
-const emit = defineEmits<{ (e: 'export', r: ExportRequest): void }>()
+const props = defineProps<{ capabilities: Capabilities | null; exportState: ExportState; busy: boolean; ready: boolean; hasTakes: boolean; conflict?: ExportConflict | null; fallbackIds?: string[]; hitTimes?: Record<string, number>; gate?: ExportGateInfo | null }>()
+const emit = defineEmits<{ (e: 'export', r: ExportRequest): void; (e: 'accept', ids: string[], author: string): void; (e: 'cancelGate'): void }>()
 const { t } = useI18n()
 const sel = reactive({ wav: true, mp3: false, flac: false, stems: false, video: false, csv: false, json: false, edl: false, fcpxml: false, otio: false })
 const videoMode = reactive({ mode: 'copy_video_replace_audio' as 'copy_video_replace_audio' | 'reencode', mix: 'music_only' as 'music_only' | 'dialogue_plus_music' })
@@ -60,6 +62,9 @@ const box = `h-4 w-4 shrink-0 ${FOCUS}`
       <span v-if="exportState.status === 'running'" role="status" class="text-sm text-text-dim">{{ t('scoreStudio.export.running') }}</span>
       <span v-else-if="exportState.status === 'failed'" role="alert" class="text-sm text-status-failed">{{ t('scoreStudio.export.failed') }}</span>
     </div>
+    <p v-if="gate?.blocked && !conflict" class="text-xs text-status-queued" role="status">{{ t('scoreStudio.export.gateWarn', { n: gate.unresolved_mandatory.length }) }}</p>
+    <p v-else-if="gate && gate.applied === false" class="text-xs text-text-dim">{{ t('scoreStudio.export.gateNotApplied') }}</p>
+    <ExportGate v-if="conflict" :ids="conflict.hitIds ?? fallbackIds ?? []" :named="conflict.hitIds !== null" :times="hitTimes ?? {}" :busy="busy" :items="conflict.items" :arrangement-id="conflict.arrangementId" @accept="(ids, author) => emit('accept', ids, author)" @cancel="emit('cancelGate')" />
     <ul v-if="exportState.status === 'done'" class="space-y-1 text-sm" aria-live="polite">
       <li v-if="!exportState.artifactIds.length" class="text-text-dim">{{ t('scoreStudio.export.noFiles') }}</li>
       <li v-for="(id, i) in exportState.artifactIds" :key="id"><a :href="downloadUrl(id)" download class="text-accent1-text underline-offset-2 hover:underline" :class="FOCUS">{{ t('scoreStudio.export.file', { n: i + 1 }) }}</a></li>

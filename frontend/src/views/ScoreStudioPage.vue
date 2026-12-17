@@ -9,8 +9,15 @@ import CreativeControls from '../components/score/studio/CreativeControls.vue'
 import CueInspector from '../components/score/studio/CueInspector.vue'
 import CueTable from '../components/score/studio/CueTable.vue'
 import CurveEditor from '../components/score/studio/CurveEditor.vue'
+import ArrangePanel from '../components/score/studio/ArrangePanel.vue'
 import ExportPanel from '../components/score/studio/ExportPanel.vue'
+import HitPanel from '../components/score/studio/HitPanel.vue'
 import ImportPanel from '../components/score/studio/ImportPanel.vue'
+import IntensityOverview from '../components/score/studio/IntensityOverview.vue'
+import StretchPolicy from '../components/score/studio/StretchPolicy.vue'
+import SyncCompare from '../components/score/studio/SyncCompare.vue'
+import SyncSummary from '../components/score/studio/SyncSummary.vue'
+import { chanceView, compareReports, policyRows } from '../components/score/studio/studioHits'
 import StatusBanner from '../components/score/studio/StatusBanner.vue'
 import TakePanel from '../components/score/studio/TakePanel.vue'
 import VideoTimeline from '../components/score/studio/VideoTimeline.vue'
@@ -27,10 +34,20 @@ const cue = computed(() => store.selectedCue)
 const busy = computed(() => store.busy !== '')
 const ready = computed(() => !!store.project && !!store.cuesheet)
 const hasTakes = computed(() => store.takes.length > 0)
+const selectedHitId = ref<string | null>(null)
+const hitInfo = computed(() => Object.fromEntries(store.hitRows.map((r) => [r.hit.id, { cls: r.cls, state: r.state }])))
+const hitTimes = computed(() => Object.fromEntries((store.cuesheet?.hit_points ?? []).map((h) => [h.id, h.target_us])))
+const policy = computed(() => policyRows(store.scoringConfig))
+const cmp = computed(() => (store.baselineReport && store.syncReport
+  ? compareReports(store.cuesheet, store.baselineReport, store.syncReport, store.band, store.fps) : null))
+const sameReport = computed(() => !!store.baselineReport && !!store.syncReport && (store.baselineReport === store.syncReport
+  || (!!store.baselineReport.arrangement_id && store.baselineReport.arrangement_id === store.syncReport.arrangement_id)))
+// Unresolved mandatory hits as named by the measured report; used when a 409 body does not list them.
+const fallbackIds = computed(() => store.syncSummary.unresolvedMandatory)
 
 onMounted(async () => {
   await store.init()
-  if (store.backend === 'ok') await store.fetchProjects()
+  if (store.backend === 'ok') { await store.fetchProjects(); void store.loadScoringConfig() }
 })
 onBeforeUnmount(() => store.stopPolling())
 
@@ -44,7 +61,7 @@ function addHitAtPlayhead() {
 }
 async function openProject(e: Event) {
   const id = (e.target as HTMLSelectElement).value
-  if (id) { store.asset = null; store.scenes = null; await store.loadProject(id) }
+  if (id) { store.asset = null; store.scenes = null; store.syncReport = null; store.baselineReport = null; store.correction = null; store.resetArrangement(); selectedHitId.value = null; await store.loadProject(id) }
 }
 </script>
 
@@ -83,28 +100,27 @@ async function openProject(e: Event) {
 
       <div v-if="store.asset && store.asset.status === 'ready' && store.scenes" class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]">
         <div class="min-w-0 space-y-4">
-          <VideoTimeline ref="timeline" :asset="store.asset" :scenes="store.scenes.scenes" :dialogue="store.scenes.dialogue_regions" :cuesheet="store.cuesheet" :selected-cue-id="store.selectedCueId" :playhead-us="store.playheadUs" :heuristic="store.scenes.scenes.every((s) => !s.vlm_model || s.vlm_model === 'none')" @time="store.setPlayhead($event)" @select="store.select($event)" @move-hit="(id, us) => store.updateHit(id, { target_us: us })" @add-hit="addHitAtPlayhead" />
+          <VideoTimeline ref="timeline" :asset="store.asset" :scenes="store.scenes.scenes" :dialogue="store.scenes.dialogue_regions" :cuesheet="store.cuesheet" :selected-cue-id="store.selectedCueId" :playhead-us="store.playheadUs" :heuristic="store.scenes.scenes.every((s) => !s.vlm_model || s.vlm_model === 'none')" :hit-info="hitInfo" @time="store.setPlayhead($event)" @select="store.select($event)" @move-hit="(id, us) => store.updateHit(id, { target_us: us })" @add-hit="addHitAtPlayhead" />
+          <IntensityOverview v-if="ready" :visual="store.scenes.visual_curve" :target="store.targetCurve" :music="null" :rows="store.hitRows" :duration-us="store.durationUs" />
           <CurveEditor v-if="ready" :target="store.targetCurve" :visual="store.scenes.visual_curve" :duration-us="store.durationUs" :playhead-us="store.playheadUs" :disabled="busy" @commit="(v, hz) => store.setTargetCurve(v, hz)" />
           <CueTable v-if="store.cuesheet" :cuesheet="store.cuesheet" :selected-id="store.selectedCueId" :playhead-us="store.playheadUs" :video-duration-us="store.asset.duration_us" :busy="busy" @select="store.select($event); " @update="(id, p) => store.updateCue(id, p)" @move="(id, s, e) => store.moveCue(id, s, e)" @split="(id, at) => store.splitCue(id, at)" @merge="(id, w) => store.mergeCue(id, w)" @add="(s, e) => store.addCue(s, e)" @remove="store.deleteCue($event)" @regenerate="(id) => { store.select(id); store.regenerate(id) }" />
         </div>
         <div v-if="ready" class="min-w-0 space-y-4">
           <CreativeControls :mode="store.mode" :settings="store.project!.settings" :busy="busy" @mode="store.switchMode($event)" @settings="store.updateSettings($event)" @draft="(p, l) => store.draft(p, l)" />
           <template v-if="cue && store.cuesheet">
-            <CueInspector :cue="cue" :cuesheet="store.cuesheet" :playhead-us="store.playheadUs" :busy="busy" @update="store.updateCue(cue.id, $event)" @add-hit="store.addHit(cue.id, $event)" @update-hit="(id, p) => store.updateHit(id, p)" @remove-hit="store.removeHit($event)" />
+            <CueInspector :cue="cue" :cuesheet="store.cuesheet" :playhead-us="store.playheadUs" :busy="busy" @update="store.updateCue(cue.id, $event)" @add-hit="store.addHit(cue.id, $event)" @update-hit="(id, p) => store.updateHit(id, p)" @remove-hit="store.removeHit($event)" @classify-hit="(id, c) => store.setHitClass(id, c)" />
             <TakePanel :project-id="store.project!.id" :cue="cue" :takes="store.takesOf(cue.id)" :video="videoEl" :busy="busy" :generating="store.generating" @generate="store.generate('cues', [cue.id])" @regenerate="store.regenerate(cue.id, $event)" @select="store.chooseTake($event, cue.id)" />
           </template>
           <p v-else :class="[CARD, 'text-sm text-text-dim']">{{ t('scoreStudio.inspector.pick') }}</p>
-          <section :class="CARD" :aria-label="t('scoreStudio.sync.title')">
-            <div class="flex items-center gap-2"><h3 class="text-sm font-semibold">{{ t('scoreStudio.sync.title') }}</h3><button type="button" :class="[BTN, 'ms-auto']" :disabled="busy" @click="store.loadSyncReport()">{{ t('scoreStudio.sync.load') }}</button></div>
-            <p v-if="!store.syncReport" class="mt-2 text-sm text-text-dim">{{ t('scoreStudio.sync.none') }}</p>
-            <table v-else-if="store.syncReport.hits?.length" class="mt-2 w-full text-sm">
-              <thead class="text-xs text-text-dim"><tr><th class="text-start font-medium" scope="col">{{ t('scoreStudio.sync.hit') }}</th><th class="text-end font-medium" scope="col">{{ t('scoreStudio.sync.target') }}</th><th class="text-end font-medium" scope="col">{{ t('scoreStudio.sync.achieved') }}</th><th class="text-end font-medium" scope="col">{{ t('scoreStudio.sync.error') }}</th></tr></thead>
-              <tbody><tr v-for="h in store.syncReport.hits" :key="h.hit_id"><td class="truncate">{{ h.hit_id }}</td><td class="text-end tabular-nums">{{ h.target_us }}</td><td class="text-end tabular-nums">{{ h.achieved_us ?? '-' }}</td><td class="text-end tabular-nums">{{ h.error_ms === null ? '-' : Math.round(h.error_ms) + ' ms' }}</td></tr></tbody>
-            </table>
-            <p v-else class="mt-2 text-sm text-text-dim">{{ t('scoreStudio.sync.empty') }}</p>
-          </section>
-          <ExportPanel :capabilities="store.capabilities" :export-state="store.exportState" :busy="busy" :ready="ready" :has-takes="hasTakes" @export="store.exportAll($event)" />
+          <ArrangePanel :project-id="store.project!.id" :mode="store.mode" :busy="busy" :planning="store.planning" :preflight="store.preflight" :preflight-current="store.preflightCurrent" :opts="store.arrangeOpts" :job="store.arrangeJob" :rec="store.arrangementRec" :gate="store.arrangementGate" :gpu="store.gpuUse" :accent="store.accentSource" :refused="store.arrangeRefused" :available="store.arrangement" :hit-times="hitTimes" @plan="store.planArrangement()" @arrange="store.startArrange($event)" @dismiss="store.dismissArrangeJob()" />
+          <ExportPanel :capabilities="store.capabilities" :export-state="store.exportState" :busy="busy" :ready="ready" :has-takes="hasTakes" :conflict="store.exportConflict" :fallback-ids="fallbackIds" :hit-times="hitTimes" :gate="store.arrangementGate" @export="store.exportAll($event)" @accept="(ids, author) => store.exportAcceptingUnresolved(ids, author)" @cancel-gate="store.dismissExportConflict()" />
         </div>
+      </div>
+      <div v-if="ready && store.asset && store.asset.status === 'ready' && store.scenes" class="grid items-start gap-4 xl:grid-cols-2">
+        <HitPanel :rows="store.hitRows" :band="store.band" :selected-id="selectedHitId" :busy="busy" :correction="store.correction" :arrangement="store.arrangement" :mode="store.mode" @select="selectedHitId = $event" @classify="(id, c) => store.setHitClass(id, c)" @correct="(id, st) => store.requestCorrection(id, st)" @dismiss="store.dismissCorrection()" />
+        <SyncSummary :rule="store.arrangementRec?.report.aggregates?.honoured_rule ?? null" :chance="chanceView(store.arrangementRec?.report.chance_level)" :report="store.syncReport" :summary="store.syncSummary" :band="store.band" :has-baseline="!!store.baselineReport" :busy="busy" @load="store.refreshMeasured()" @pin="store.pinBaseline()" @unpin="store.clearBaseline()" />
+        <SyncCompare :cmp="cmp" :same="sameReport" />
+        <StretchPolicy :rows="policy" :current="store.mode" :hash="store.scoringConfig?.config_hash ?? ''" />
       </div>
     </template>
 

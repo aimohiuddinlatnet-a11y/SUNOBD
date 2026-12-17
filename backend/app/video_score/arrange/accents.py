@@ -7,8 +7,10 @@ Three parts:
   1. synth_accent(): deterministic synthetic one-shots (impact, cymbal, riser, sub_boom, tick). Labelled
      PROVENANCE_SYNTH = "synthetic accent". Never labelled as AI generated.
   2. place_accents(): sample-exact placement into a separate layer, mixed with the music. Accent onset lands on the
-     target sample. Gain is relative to the local music RMS, capped (+3 dB over music RMS, absolute peak cap), density
-     limited, optional music ducking, and the mix goes through a look-ahead limiter with ceiling DEFAULT_CEILING.
+     target sample. Gain is relative to the local music level REFERENCE (WP-25B / B029 cause 1: the RMS of the music
+     over target +/- scoring_config.ACCENT_REF_CONTEXT_S, i.e. the music around the hit, not the 200 ms after it, which
+     can be a decay gap), capped (+3 dB over that reference, absolute peak cap), density limited, optional music
+     ducking, and the mix goes through a look-ahead limiter with ceiling DEFAULT_CEILING.
      Mode gating: 'emotional' is never automatic (refused unless forced=True with a reason); 'scene_sync' needs the
      user toggle (user_enabled=True); 'precision' is allowed.
   3. slice_ai_stem(): cuts one-shots from an AI percussion-only stem at confident onsets (sync.events), keeps only
@@ -26,6 +28,7 @@ from typing import Optional, Sequence, Union
 
 import numpy as np
 
+from .. import scoring_config as sc
 from ..sync import as_channels, to_mono
 from ..sync.ducking import apply_ducking
 from ..sync.events import detect_events, nearest_event
@@ -39,8 +42,8 @@ MODES = ("emotional", "scene_sync", "precision")
 
 DEFAULT_CEILING = 0.98              # limiter ceiling of the summed mix (linear, about -0.2 dBFS)
 PEAK_CAP = 0.6                      # accent peak after gain (linear, about -4.4 dBFS): hard headroom cap
-MAX_OVER_MUSIC_DB = 3.0             # accent RMS over the first 200 ms may exceed the music RMS by at most this
-RMS_WINDOW_S = 0.2
+MAX_OVER_MUSIC_DB = 3.0             # accent RMS over its first 200 ms may exceed the music reference by at most this
+RMS_WINDOW_S = 0.2                  # accent level window (its first 200 ms)
 RMS_FLOOR = 1e-3                    # -60 dBFS: reference floor when the music is (almost) silent locally
 MEASURE_WINDOW_MS = 30.0            # a measured onset must lie within this distance of the target
 DUCK_WINDOW_S = 0.1
@@ -87,7 +90,7 @@ class DensityLimits:
 class Placement:
     target_sample: int                # hit point, in samples of the music buffer
     accent: Union[str, Accent]        # synthetic kind name, or a prepared Accent (e.g. sliced AI one-shot)
-    level_db: float = 0.0             # accent RMS over 200 ms relative to local music RMS (capped by MAX_OVER_MUSIC_DB)
+    level_db: float = 0.0             # accent RMS over 200 ms relative to the music reference (capped by MAX_OVER_MUSIC_DB)
 
 
 @dataclass(frozen=True)
@@ -113,6 +116,8 @@ class AccentRecord:
     forced_reason: Optional[str]
     duck_db: float
     status: str = "placed"
+    ref_dbfs: Optional[float] = None  # music level reference the gain was set against (RMS over target +/- ref_context_s)
+    ref_context_s: Optional[float] = None
 
     def to_dict(self) -> dict:
         return dict(self.__dict__)
@@ -287,7 +292,8 @@ def place_accents(music, sr: int, placements: Sequence[Placement], *, mode: str,
                   forced_reason: Optional[str] = None, user_enabled: bool = False,
                   density: DensityLimits = DensityLimits(), duck: bool = False, duck_depth_db: float = 1.5,
                   duck_release_ms: float = 70.0, ceiling: float = DEFAULT_CEILING, peak_cap: float = PEAK_CAP,
-                  seed: int = 0, measure: bool = True) -> AccentLayerResult:
+                  seed: int = 0, measure: bool = True, max_over_music_db: float = MAX_OVER_MUSIC_DB,
+                  ref_context_s: Optional[float] = None) -> AccentLayerResult:
     """Place accents on hit points into a separate layer and mix with the music.
 
     music: 1-D (n,) mono, or (ch, n) / (n, ch) multichannel. Returns mix in the same layout family (1-D for mono).
@@ -295,6 +301,11 @@ def place_accents(music, sr: int, placements: Sequence[Placement], *, mode: str,
     every record). 'scene_sync' raises unless user_enabled=True (user toggle, default off). 'precision' is allowed.
     Rejected placements (out of range, pre-roll before the start, density) are returned in `rejected`, never silently
     dropped and never inserted to satisfy a test.
+    max_over_music_db: musical cap of the accent 200 ms RMS over the local music RMS (default MAX_OVER_MUSIC_DB; the
+    arranger passes scoring_config.ACCENT_MAX_OVER_MUSIC_DB for its WP-24 adaptive gain ladder). peak_cap still binds.
+    ref_context_s: half-width of the music level reference around the target (default
+    scoring_config.ACCENT_REF_CONTEXT_S = the WP-24 / B029 context, 0.5 s). B029 cause 1: the reference used to be the
+    200 ms AFTER the target; in a decay gap that made "+6 dB over the music" mean +6 dB over near-silence.
     """
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r}")
@@ -313,6 +324,7 @@ def place_accents(music, sr: int, placements: Sequence[Placement], *, mode: str,
     n = ch.shape[1]
     mono = ch.mean(axis=0)
     w = max(1, int(round(RMS_WINDOW_S * sr)))
+    cw = max(1, int(round(float(sc.ACCENT_REF_CONTEXT_S if ref_context_s is None else ref_context_s) * sr)))
     layer = np.zeros(n, dtype=np.float64)
     min_gap = int(round(density.min_spacing_s * sr))
     span10, span60 = int(round(10 * sr)), int(round(60 * sr))
@@ -370,11 +382,11 @@ def place_accents(music, sr: int, placements: Sequence[Placement], *, mode: str,
         if rms_a <= 0.0 or peak_a <= 0.0:
             reject("SILENT_ACCENT", "accent has no energy in its first 200 ms")
             continue
-        m_win = mono[tg:tg + w]
+        m_win = mono[max(0, tg - cw):min(n, tg + cw)]     # the music AROUND the hit (B029 cause 1)
         rms_m = float(np.sqrt(np.mean(m_win ** 2))) if m_win.size else 0.0
         ref = max(rms_m, RMS_FLOOR)
         g_target = ref * 10.0 ** (pl.level_db / 20.0) / rms_a
-        g_cap_rms = ref * 10.0 ** (MAX_OVER_MUSIC_DB / 20.0) / rms_a
+        g_cap_rms = ref * 10.0 ** (float(max_over_music_db) / 20.0) / rms_a
         g_cap_peak = peak_cap / peak_a
         gain = float(min(g_target, g_cap_rms, g_cap_peak))
         end = min(n, start + acc.audio.size)
@@ -383,7 +395,8 @@ def place_accents(music, sr: int, placements: Sequence[Placement], *, mode: str,
         layer[lo:end] += gain * acc.audio[lo - start:end - start]
         accepted_targets.append(tg)
         records_pre.append({"placement": idx, "acc": acc, "tg": tg, "start": start, "gain": gain, "bias": int(bias),
-                            "peak": gain * peak_a, "truncated": truncated, "level_db": float(pl.level_db)})
+                            "peak": gain * peak_a, "truncated": truncated, "level_db": float(pl.level_db),
+                            "ref_dbfs": round(20.0 * float(np.log10(ref)), 3)})
 
     # --- measurement on the separate layer (sync.events), never on the mixed buffer
     targets = [r["tg"] for r in records_pre]
@@ -416,7 +429,8 @@ def place_accents(music, sr: int, placements: Sequence[Placement], *, mode: str,
             level_db=r["level_db"], pre_roll_samples=int(acc.onset_index), detector_bias_samples=r["bias"],
             sha256=acc.sha256,
             seed=acc.seed, truncated_at_end=r["truncated"], forced=bool(forced and mode == "emotional"),
-            forced_reason=forced_reason if (forced and mode == "emotional") else None, duck_db=duck_db))
+            forced_reason=forced_reason if (forced and mode == "emotional") else None, duck_db=duck_db,
+            ref_dbfs=r["ref_dbfs"], ref_context_s=round(cw / sr, 6)))
 
     out = mix[0] if ch.shape[0] == 1 else mix
     return AccentLayerResult(audio=out, layer=layer, sample_rate=int(sr), mode=mode, records=records,

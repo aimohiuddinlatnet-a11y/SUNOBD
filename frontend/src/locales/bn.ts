@@ -2,6 +2,8 @@
 // Bengali (Bangla). Only the core interface is here; every key that is missing falls back to English
 // (see fallbackLocale in ../i18n). Music and DAW terms that Bengali musicians use in English (BPM, MIDI, WAV) stay as they are.
 
+import scoreStudio from './bn.scoreStudio'
+
 export default {
   common: {
     help: 'সাহায্য',
@@ -44,4 +46,5 @@ export default {
     aboutTitle: 'L23 Music Studio সম্পর্কে',
     responsibility: 'আপনি যা প্রকাশ করেন এবং যে মডেল গানটি তৈরি করেছে তার লাইসেন্স যাচাই করা, তার দায়িত্ব আপনারই।',
   },
+  scoreStudio,
 }

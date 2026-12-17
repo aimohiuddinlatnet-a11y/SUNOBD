@@ -18,13 +18,13 @@ import re
 import shutil
 import threading
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from ..l23.errors import SCHEMA_VERSION, ErrorCode, L23Error
+from ..l23.errors import HTTP_STATUS, SCHEMA_VERSION, ErrorCode, L23Error
 from . import export as vs_export
 from . import generate, gpu, jobs, revisions, rights, store
 from .cuesheet import apply_cuesheet, draft_cuesheet
@@ -855,6 +855,19 @@ class _Export(_In):
     video: Optional[_Video] = None
     interchange: list[str] = Field(default_factory=list, max_length=5)
     ai_tag: bool = True
+    accept_unresolved: Union[bool, list[str]] = False      # WP-21: explicit, audited acceptance of unresolved hits
+    author: Optional[str] = Field(default=None, max_length=80)
+
+
+def _arrangement_conflict(gate: dict) -> JSONResponse:
+    """409 ARRANGEMENT_CONFLICT (docs/VID_ARRANGEMENT_API.md section 5). Same envelope as L23Error plus the list."""
+    return JSONResponse(_w(error={"code": ErrorCode.ARRANGEMENT_CONFLICT.value,
+                                  "message": "unresolved mandatory hits block export",
+                                  "hint": "Correct the hits (POST /projects/{id}/hits/{hit_id}/correct), re-arrange, "
+                                          "or export with accept_unresolved (audited)."},
+                           arrangement_id=gate.get("arrangement_id"),
+                           unresolved_mandatory=gate["unresolved_mandatory"]),
+                        status_code=HTTP_STATUS[ErrorCode.ARRANGEMENT_CONFLICT])
 
 
 @router.post("/projects/{project_id}/export")
@@ -873,8 +886,133 @@ def export_route(project_id: str, body: dict = Depends(json_body),
         raise L23Error(ErrorCode.UNSUPPORTED_TASK, "re-encode export is deferred in this build",
                        hint="Use copy_video_replace_audio.")
     rights.check_video_attestation(p["video_id"], "export", "api")  # RIGHTS_REQUIRED -> nothing queued
+    from .arrange import report as arr_report
+    gate = arr_report.export_gate(project_id)
+    if gate["blocked"]:
+        ids = {u["hit_id"] for u in gate["unresolved_mandatory"]}
+        acc = b.accept_unresolved
+        if not (acc is True or (isinstance(acc, list) and ids <= set(acc))):
+            return _arrangement_conflict(gate)      # nothing queued
     js, _, rep = jobs.create_jobs([("vs.export", b.model_dump())], project_id=project_id, asset_id=p["video_id"],
                                   key=idempotency_key, route="POST /export")
+    return _jobs_response(js, rep, single=True)
+
+
+# --- arrangement (WP-19/21, docs/VID_ARRANGEMENT_API.md) --------------------------------------------------------
+class _GpuBudget(_In):
+    max_calls: Optional[int] = Field(default=None, ge=0, le=200)
+    max_wall_s: Optional[float] = Field(default=None, ge=0, le=7200)
+
+
+class _Arrange(_In):
+    generate: str = "missing"            # missing | all | none
+    accents: bool = False                # Scene Sync accent toggle (Precision: always on; Emotional: never)
+    ai_accents: bool = False             # AI-sliced accent one-shots before synthetic (explicit opt-in, 1 GPU call)
+    repaint: bool = False                # Scene Sync: allow REPAINT (Precision: always in the ladder)
+    require_feasible: bool = False       # 409 when preflight has blocking conflicts (nothing queued)
+    seed: int = Field(default=12345, ge=0, le=2 ** 31 - 1)
+    gpu_budget: Optional[_GpuBudget] = None
+
+
+def _preflight(p: dict) -> dict:
+    from .arrange.arranger import _fps_of, preflight_project
+    from .models import CueSheet
+    sheet = CueSheet.model_validate(revisions.current(p["id"])["cuesheet"])
+    if not sheet.cues:
+        raise _bad("the cue sheet has no cues", hint="Draft a cue sheet first.")
+    asset = store.get_video_asset(p["video_id"])
+    pre = preflight_project(sheet, ProjectSettings.model_validate(p["settings"]), p["mode"], _fps_of(sheet, asset),
+                            store.list_scenes(p["video_id"]))
+    return {"ok_for_gpu": pre["ok_for_gpu"], "cues": pre["cues"], "blocking_conflicts": pre["blocking_conflicts"],
+            "conflicts": pre["conflicts"]}
+
+
+@router.post("/projects/{project_id}/arrangement/plan")
+def arrangement_plan(project_id: str):
+    """CPU-only preflight (grid plans + typed conflicts with alternatives). No job, no GPU."""
+    p = _project_or_404(project_id)
+    return _w(preflight=_preflight(p))
+
+
+@router.post("/projects/{project_id}/arrange")
+def arrange_route(project_id: str, body: dict = Depends(json_body),
+                  idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    p = _project_or_404(project_id)
+    b = _parse(_Arrange, body)
+    if b.generate not in ("missing", "all", "none"):
+        raise _bad("generate must be missing, all or none")
+    _gen_gate(p)                                          # RIGHTS_REQUIRED -> nothing queued
+    pre = _preflight(p)
+    if b.require_feasible and not pre["ok_for_gpu"]:
+        return JSONResponse(_w(error={"code": ErrorCode.ARRANGEMENT_CONFLICT.value,
+                                      "message": "preflight has blocking conflicts",
+                                      "hint": "Apply an alternative or clear require_feasible."},
+                               preflight=pre), status_code=HTTP_STATUS[ErrorCode.ARRANGEMENT_CONFLICT])
+    params = b.model_dump()
+    params["gpu_budget"] = {k: v for k, v in (params.get("gpu_budget") or {}).items() if v is not None}
+    js, _, rep = jobs.create_jobs([("vs.arrange", params)], project_id=project_id, asset_id=p["video_id"],
+                                  key=idempotency_key, route="POST /arrange")
+    return _jobs_response(js, rep, single=True, extra={"preflight": pre})
+
+
+@router.get("/projects/{project_id}/arrangement")
+def get_arrangement(project_id: str, arrangement_id: Optional[str] = None):
+    _project_or_404(project_id)
+    from .arrange import report as arr_report
+    if arrangement_id:
+        rec = arr_report.get_record(_id(arrangement_id, "arrangement id"))
+        if rec is None or rec["project_id"] != project_id:
+            raise _nf("arrangement")
+    else:
+        rec = arr_report.latest_record(project_id)
+    if rec is None:
+        raise _bad("no arrangement yet", hint="Run POST /projects/{id}/arrange.", status=404)
+    return _w(arrangement=arr_report.api_view(rec), export_gate=arr_report.export_gate(project_id))
+
+
+@router.get("/projects/{project_id}/arrangement/accents/audio")
+def arrangement_accents_audio(project_id: str):
+    """The accent stem (labelled layer) of the current arrangement, by id, never by path."""
+    p = _project_or_404(project_id)
+    from .arrange import report as arr_report
+    rec = arr_report.current_record(project_id, include_dir=True)
+    if rec is None:
+        raise _bad("no current arrangement", status=404)
+    rights.check_video_attestation(p["video_id"], "analysis", "api")
+    path = Path(rec["dir"]) / "accents.wav"
+    if not path.is_file():
+        raise _nf("accent stem")
+    return _file(path, jobs.data_root(), media_type="audio/wav")
+
+
+class _Correct(_In):
+    strategy: str = "auto"               # auto | warp | bar_edit | accent | repaint
+
+
+@router.post("/projects/{project_id}/hits/{hit_id}/correct")
+def correct_hit(project_id: str, hit_id: str, body: dict = Depends(json_body),
+                idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    from .arrange import report as arr_report
+    from .arrange.arranger import STRATEGIES
+    p = _project_or_404(project_id)
+    b = _parse(_Correct, body)
+    if b.strategy not in STRATEGIES:
+        raise _bad(f"strategy must be one of {STRATEGIES}")
+    if not re.match(r"^[A-Za-z0-9_.\-]{1,64}$", hit_id):
+        raise _nf("hit")
+    hits = {h["id"]: h for h in revisions.current(project_id)["cuesheet"]["hit_points"]}
+    if hit_id not in hits:
+        raise _nf("hit")
+    if p["mode"] == "emotional" and b.strategy not in ("auto", "warp"):
+        raise _bad("Emotional mode allows only warp (arc targeting); accents, bar edits and repaint are disabled",
+                   hint="Switch to Scene Sync or Precision.")
+    _gen_gate(p)
+    if arr_report.current_record(project_id) is None:
+        raise L23Error(ErrorCode.INVALID_INPUT, "no arrangement verified on the current revision", status=409,
+                       hint="Run POST /projects/{id}/arrange first.")
+    js, _, rep = jobs.create_jobs([("vs.correct_hit", {"hit_id": hit_id, "strategy": b.strategy})],
+                                  project_id=project_id, asset_id=p["video_id"], key=idempotency_key,
+                                  route=f"POST /hits/{hit_id}/correct")
     return _jobs_response(js, rep, single=True)
 
 

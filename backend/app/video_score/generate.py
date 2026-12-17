@@ -87,6 +87,10 @@ class AdapterRequest:
     cover_strength: float = 1.0
     repaint_start: float = 0.0
     repaint_end: float = -1.0
+    timesignature: str = ""         # WP-19: "" = engine auto (harness flag omitted, behaviour unchanged)
+    chunk_mask_mode: str = ""       # WP-19 repaint: "explicit" = hard mask from the window ("" = harness default)
+    repaint_mode: str = ""          # WP-25B repaint: conservative|balanced|aggressive ("" = harness default, flag omitted)
+    repaint_strength: Optional[float] = None   # WP-25B repaint: 0..1 (None = harness default, flag omitted)
 
 
 @dataclass
@@ -148,6 +152,14 @@ class HarnessAdapter:
             cmd.append(f"--cover-strength={req.cover_strength}")
         if req.task == "repaint":
             cmd += [f"--repaint-start={req.repaint_start}", f"--repaint-end={req.repaint_end}"]
+            if req.chunk_mask_mode in ("auto", "explicit"):
+                cmd.append(f"--chunk-mask-mode={req.chunk_mask_mode}")
+            if req.repaint_mode in ("conservative", "balanced", "aggressive"):
+                cmd.append(f"--repaint-mode={req.repaint_mode}")
+            if req.repaint_strength is not None and 0.0 <= float(req.repaint_strength) <= 1.0:
+                cmd.append(f"--repaint-strength={float(req.repaint_strength):g}")
+        if req.timesignature in ("2", "3", "4", "6"):
+            cmd.append(f"--timesignature={req.timesignature}")
         return cmd
 
     def generate(self, req: AdapterRequest) -> AdapterResult:
@@ -215,7 +227,10 @@ class StubAdapter:
         import soundfile as sf
         self.calls.append({"name": req.name, "task": req.task, "bpm": req.bpm, "keyscale": req.keyscale,
                            "duration": req.duration, "seed": req.seed, "src_audio": req.src_audio,
-                           "dit": req.dit})
+                           "dit": req.dit, "timesignature": req.timesignature, "caption": req.caption,
+                           "repaint_start": req.repaint_start, "repaint_end": req.repaint_end,
+                           "chunk_mask_mode": req.chunk_mask_mode, "repaint_mode": req.repaint_mode,
+                           "repaint_strength": req.repaint_strength})
         if self.sleep_s:
             time.sleep(self.sleep_s)
         if req.task in self.fail_tasks:
@@ -407,7 +422,8 @@ def _gen_segment(ctx: _Ctx, seg: SegmentPlan, sheet: CueSheet, variant: int) -> 
         guidance=seg.guidance, out_dir=ctx.takes_dir, src_audio=src if task_seg.task != "text2music" else None,
         cover_strength=seg.cover_strength or 1.0,
         repaint_start=float((seg.src or {}).get("repaint_start", 0.0)),
-        repaint_end=float((seg.src or {}).get("repaint_end", -1.0)))
+        repaint_end=float((seg.src or {}).get("repaint_end", -1.0)),
+        timesignature=getattr(seg, "timesignature", "") or "")
     res, cont2 = _call_adapter(ctx, task_seg, req)
     if "continuity_fallback" in cont and "continuity_fallback" not in cont2:
         cont2["continuity_fallback"] = cont["continuity_fallback"]
@@ -442,6 +458,7 @@ def _make_take(ctx: _Ctx, cue: Cue, segs: list[SegmentPlan], files: list[tuple[P
               "target_samples": sum(s.target_samples for s in segs), "bpm_requested": first.bpm,
               "bpm_measured": ana["bpm_measured"], "beat_confidence": ana["beat_confidence"],
               "keyscale": first.keyscale, "steps": first.steps, "guidance": first.guidance,
+              "timesignature": getattr(first, "timesignature", ""), "grid": getattr(first, "grid", None),
               "continuity": {k: v for k, v in meta.items() if k not in ("engine", "effective_model", "effective_task", "effective_seed")},
               "engine": meta.get("engine", {}), "variant": variant, **_caption_fp(first.caption)}
     take = Take(id=store.new_id(), cue_id=cue.id, project_id=ctx.project_id, audio_path=str(audio),
@@ -543,10 +560,11 @@ def run_generation(project_id: str, *, adapter: GenerationAdapter, takes_dir: Pa
                    cue_ids: Optional[list[str]] = None, variants: int = 1, model: str = DEFAULT_MODEL,
                    capabilities: Optional[Capabilities] = None, base_seed: int = 12345, single_pass: bool = False,
                    max_segment_s: float = DEFAULT_MAX_SEGMENT_S, actor: str = "system", wait_s: float = 0.0,
-                   cancel: Optional[threading.Event] = None) -> dict:
+                   cancel: Optional[threading.Event] = None, grid_plans: Optional[dict] = None) -> dict:
     """Generate takes for scope "all" (every unlocked cue), "stale" (gen_status none/stale/failed) or "cues"
     (cue_ids). `variants` 1..4 takes per cue; variant 0 becomes the selected take and the others are stored.
-    Locked cues are skipped. Returns a report; raises GPU_BUSY/RIGHTS_REQUIRED/INVALID_INPUT/MODEL_MISSING."""
+    Locked cues are skipped. Returns a report; raises GPU_BUSY/RIGHTS_REQUIRED/INVALID_INPUT/MODEL_MISSING.
+    grid_plans (WP-19): {cue_id: GridPlan dict}; planned cues are requested at gen_bpm / meter / pulse caption."""
     if scope not in ("all", "stale", "cues") or not 1 <= variants <= 4:
         raise L23Error(ErrorCode.INVALID_INPUT, "scope must be all|stale|cues and variants 1..4")
     if scope == "cues" and not cue_ids:
@@ -563,7 +581,8 @@ def run_generation(project_id: str, *, adapter: GenerationAdapter, takes_dir: Pa
         if not chosen:
             raise L23Error(ErrorCode.INVALID_INPUT, "no cue to generate (all locked or none selected)")
         return plan_score(sheet, settings, mode, model=model, capabilities=capabilities, base_seed=base_seed,
-                          max_segment_s=max_segment_s, single_pass=single_pass, cue_ids=chosen)
+                          max_segment_s=max_segment_s, single_pass=single_pass, cue_ids=chosen,
+                          grid_plans=grid_plans)
 
     return _run(project_id, plan_fn, adapter=adapter, takes_dir=takes_dir, variants=variants, actor=actor,
                 wait_s=wait_s, cancel=cancel)
@@ -573,8 +592,8 @@ def regenerate_cue(project_id: str, cue_id: str, *, adapter: GenerationAdapter, 
                    task: str = "text2music", prompt_override: Optional[str] = None, seed: Optional[int] = None,
                    model: str = DEFAULT_MODEL, capabilities: Optional[Capabilities] = None, base_seed: int = 12345,
                    force: bool = False, actor: str = "system", wait_s: float = 0.0,
-                   cancel: Optional[threading.Event] = None, repaint_window_s: Optional[tuple[float, float]] = None
-                   ) -> dict:
+                   cancel: Optional[threading.Event] = None, repaint_window_s: Optional[tuple[float, float]] = None,
+                   grid_plans: Optional[dict] = None) -> dict:
     """Regenerate ONE cue: a new take and a new revision; other cues' take ids are untouched; old takes stay stored.
     A locked cue is refused unless force=True."""
     def plan_fn(sheet: CueSheet, settings: ProjectSettings, mode: str) -> ScorePlan:
@@ -586,10 +605,79 @@ def regenerate_cue(project_id: str, cue_id: str, *, adapter: GenerationAdapter, 
         attempt = len(store.list_takes(project_id, cue_id)) + 1
         return plan_regeneration(sheet, settings, mode, cue_id, model=model, capabilities=capabilities, task=task,
                                  prompt_override=prompt_override, seed=seed, attempt=attempt, base_seed=base_seed,
-                                 repaint_window_s=repaint_window_s)
+                                 repaint_window_s=repaint_window_s, grid_plans=grid_plans)
 
     return _run(project_id, plan_fn, adapter=adapter, takes_dir=takes_dir, variants=1, actor=actor, wait_s=wait_s,
                 cancel=cancel)
+
+
+def engine_call(project_id: str, req: dict, *, adapter: GenerationAdapter, out_dir: Path | str, sr_out: int,
+                src_audio=None, src_sr: Optional[int] = None, actor: str = "arranger", wait_s: float = 0.0,
+                tag: str = "region"):
+    """ONE engine call for the arranger (WP-19): a context-conditioned repaint of a window of THIS project's arranged
+    cue audio (`src_audio`, an array derived from a take of this project; never a client path, never the video's own
+    audio), or a text2music accent stem. Rights are re-checked right before the call; the process-wide generation
+    lock is held only for the duration of the call (one heavy GPU job at a time; GPU_BUSY instead of waiting).
+
+    Returns (audio (channels, n) float64 at sr_out, info dict with effective model/task/seed, adapter label,
+    ai_output flag, wall_s). Raises the adapter's typed L23Error unchanged."""
+    import numpy as np
+    proj = store.get_project(project_id)
+    if proj is None:
+        raise L23Error(ErrorCode.INVALID_INPUT, "unknown project id")
+    if req.get("task") not in ("repaint", "text2music"):
+        raise L23Error(ErrorCode.INVALID_INPUT, "engine_call supports repaint and text2music only")
+    if req["task"] == "repaint" and src_audio is None:
+        raise L23Error(ErrorCode.INVALID_INPUT, "repaint needs the arranged cue audio as source")
+    got = _JOB_LOCK.acquire(timeout=wait_s) if wait_s > 0 else _JOB_LOCK.acquire(blocking=False)
+    if not got:
+        raise L23Error(ErrorCode.GPU_BUSY, "another generation job is running; one GPU job at a time")
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    src_path = None
+    try:
+        rights.check_video_attestation(proj["video_id"], "generation", actor)   # at use time, before the engine
+        name = safe_name("vid", project_id[:8], tag, f"s{int(req.get('seed', 0))}", uuid.uuid4().hex[:6])
+        if src_audio is not None:
+            a = np.asarray(src_audio, dtype=np.float64)
+            a = a if a.shape[0] <= 8 else a.T                   # (channels, n)
+            src_path = out / f"{name}_src.wav"
+            _write(src_path, a.T, int(src_sr or sr_out))
+        areq = AdapterRequest(
+            name=name, task=req["task"], dit=req.get("dit") or DEFAULT_MODEL, caption=req.get("caption", ""),
+            lyrics=req.get("lyrics", "[Instrumental]"), instrumental=bool(req.get("instrumental", True)),
+            bpm=req.get("bpm"), keyscale=req.get("keyscale", ""), duration=float(req["duration"]),
+            seed=int(req.get("seed", 0)), steps=int(req.get("steps", 8)), guidance=float(req.get("guidance", 1.0)),
+            out_dir=out, src_audio=src_path, repaint_start=float(req.get("repaint_start", 0.0)),
+            repaint_end=float(req.get("repaint_end", -1.0)), timesignature=str(req.get("timesignature") or ""),
+            chunk_mask_mode=str(req.get("chunk_mask_mode") or ""),
+            repaint_mode=str(req.get("repaint_mode") or ""),
+            repaint_strength=None if req.get("repaint_strength") is None else float(req["repaint_strength"]))
+        t0 = time.monotonic()
+        res = adapter.generate(areq)
+        wall = time.monotonic() - t0
+        y, sr = _read(Path(res.audio_path))
+        y = y.T.astype(np.float64)
+        if sr != sr_out:
+            import librosa
+            y = np.stack([librosa.resample(c.astype(np.float32), orig_sr=sr, target_sr=sr_out) for c in y]
+                         ).astype(np.float64)
+        with store.transaction() as c:
+            store.audit(c, actor, "vs.arrange.engine_call", project_id,
+                        {"project_id": project_id, "task": req["task"], "ai_output": bool(adapter.is_real),
+                         "purpose": str(req.get("purpose", tag))[:40]})
+        info = {"effective_model": res.effective_model, "effective_task": res.effective_task, "seed": res.seed,
+                "adapter": adapter.label, "ai_output": bool(adapter.is_real), "fixture": not adapter.is_real,
+                "wall_s": round(wall, 3), "engine": {k: v for k, v in (res.engine_info or {}).items()
+                                                    if k in ("generate_s", "evidence", "sha256", "fixture")}}
+        return y, info
+    finally:
+        if src_path is not None:
+            try:
+                src_path.unlink()
+            except OSError:
+                pass
+        _JOB_LOCK.release()
 
 
 def select_take(project_id: str, cue_id: str, take_id: str, actor: str = "ui") -> dict:

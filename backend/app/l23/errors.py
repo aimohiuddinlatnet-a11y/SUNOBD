@@ -32,6 +32,9 @@ class ErrorCode(str, Enum):
     GPU_BUSY = "GPU_BUSY"
     SYNC_UNREACHABLE = "SYNC_UNREACHABLE"
     POLICY_VIOLATION = "POLICY_VIOLATION"
+    # Cinematic Score Studio arrangement (docs/VID_ARRANGEMENT_API.md), appended
+    ARRANGEMENT_CONFLICT = "ARRANGEMENT_CONFLICT"
+    GPU_BUDGET_EXCEEDED = "GPU_BUDGET_EXCEEDED"
 
 
 HTTP_STATUS = {
@@ -53,6 +56,8 @@ HTTP_STATUS = {
     ErrorCode.GPU_BUSY: 409,
     ErrorCode.SYNC_UNREACHABLE: 422,
     ErrorCode.POLICY_VIOLATION: 422,
+    ErrorCode.ARRANGEMENT_CONFLICT: 409,
+    ErrorCode.GPU_BUDGET_EXCEEDED: 409,
 }
 
 DEFAULT_HINTS = {
@@ -74,6 +79,8 @@ DEFAULT_HINTS = {
     ErrorCode.GPU_BUSY: "Another GPU job is running; wait for it to finish, then retry.",
     ErrorCode.SYNC_UNREACHABLE: "The cue cannot reach its hit points within the stretch budget; regenerate it at a closer tempo.",
     ErrorCode.POLICY_VIOLATION: "The warp breaks the stretch/slew policy (scoring_config); nothing was rendered. Use a mode with a wider limit or fewer hit points, or regenerate at a closer tempo.",
+    ErrorCode.ARRANGEMENT_CONFLICT: "Unresolved mandatory hits or blocking preflight conflicts: correct the hits, apply an alternative, or export with accept_unresolved (audited).",
+    ErrorCode.GPU_BUDGET_EXCEEDED: "The arrangement's GPU budget (calls / wall time) is used up; tighten the request, correct fewer hits, or re-run later.",
 }
 
 # --- redaction -------------------------------------------------------------------------------------------------

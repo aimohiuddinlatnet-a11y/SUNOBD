@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import type { Capabilities } from '../../../api/videoScore'
 import type { UiError } from '../../../stores/videoScore'
 import { BTN } from './studioUi'
+import TechDetail from './TechDetail.vue'
 
 const props = defineProps<{ backend: 'unknown' | 'ok' | 'unavailable'; error: UiError | null; notice: '' | 'stale'; capabilities: Capabilities | null }>()
 const emit = defineEmits<{ (e: 'retry'): void; (e: 'dismiss'): void }>()
@@ -35,7 +36,7 @@ const caps = computed(() => {
       <div class="min-w-0 flex-1">
         <p class="font-medium text-status-failed">{{ t(`scoreStudio.err.${error.key}.title`) }}</p>
         <p class="mt-0.5 text-text-dim">{{ t(`scoreStudio.err.${error.key}.body`) }}</p>
-        <p v-if="error.hint" class="mt-0.5 text-text-dim">{{ error.hint }}</p>
+        <p v-if="error.hint || error.message" class="mt-0.5 text-text-dim"><TechDetail :text="[error.code, error.message, error.hint].filter(Boolean).join(' | ')" /></p>
       </div>
       <button type="button" :class="BTN" @click="emit('dismiss')">{{ t('common.close') }}</button>
     </div>

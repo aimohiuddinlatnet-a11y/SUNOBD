@@ -33,7 +33,7 @@ function done() {
       type="button"
       class="flex h-9 min-w-9 items-center justify-center rounded-lg px-2 text-xs font-semibold tabular-nums text-text-dim transition-colors hover:bg-panel-2 hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent1"
       :class="open && 'bg-panel-2 text-text'"
-      :aria-label="t('header.languageCurrent', { name: current.name })"
+      :aria-label="`${shortCode}: ${t('header.languageCurrent', { name: current.name })}`"
       :title="t('header.languageCurrent', { name: current.name })"
       aria-haspopup="listbox"
       :aria-expanded="open"

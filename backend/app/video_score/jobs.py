@@ -34,7 +34,7 @@ log = logging.getLogger("video_score.jobs")
 log.addFilter(RedactingFilter())
 
 JOB_TYPES = ("vs.ingest", "vs.analyze_scenes", "vs.analyze_vlm", "vs.cuesheet", "vs.generate_cue", "vs.sync_render",
-             "vs.export")
+             "vs.export", "vs.arrange", "vs.correct_hit")
 STATUSES = ("queued", "running", "done", "failed", "cancelled")
 _EXTRA_SENSITIVE = ("prompt", "caption", "vlm_summary", "summary", "transcript", "dialogue", "script", "text",
                     "title", "lyrics", "name")
@@ -617,6 +617,18 @@ def _caps():
         if (config.capabilities_path or os.environ.get("VS_CAPABILITIES")) else None
 
 
+def _repaint_caps():
+    """WP-24: capabilities for the arranger's REPAINT step only (generation keeps _caps()). Explicit config /
+    VS_CAPABILITIES first, then VS_CAPABILITY_PROBE, then the evidence default ONLY when present. Returns
+    (Capabilities | None, log-safe source label)."""
+    from .planner import load_capabilities, resolve_repaint_probe
+    path, src = resolve_repaint_probe(config.capabilities_path or os.environ.get("VS_CAPABILITIES"))
+    if path is None:
+        return None, "none"
+    caps = load_capabilities(path)
+    return caps, (src if caps.source == "probe" else src + " (unreadable: repaint off)")
+
+
 @handler("vs.generate_cue")
 def _h_generate(ctx: JobCtx) -> dict:
     from . import generate
@@ -656,8 +668,12 @@ def load_takes(project_id: str, sheet) -> dict:
     return out
 
 
-def render_project(project_id: str, *, preview: bool, actor: str = "job", progress: Optional[Callable] = None):
-    """Render the current cue sheet to the video duration. Returns (ScoreRender, sheet, project, asset)."""
+def render_project(project_id: str, *, preview: bool, actor: str = "job", progress: Optional[Callable] = None,
+                   arrangement: Any = "auto", purpose: Optional[str] = None):
+    """Render the current cue sheet to the video duration. Returns (ScoreRender, sheet, project, asset).
+
+    arrangement (WP-21): "auto" = the arrangement verified on the current revision, if any (arranged takes joined at
+    their exact cue starts, no re-warp, accent stem mixed); None = plain render; or an explicit RenderArrangement."""
     from . import revisions
     from .models import CueSheet, ProjectSettings
     from .render import render_cuesheet
@@ -665,7 +681,7 @@ def render_project(project_id: str, *, preview: bool, actor: str = "job", progre
     proj = store.get_project(project_id)
     if proj is None:
         raise L23Error(ErrorCode.INVALID_INPUT, "unknown project id")
-    rights.check_video_attestation(proj["video_id"], "export" if not preview else "analysis", actor)
+    rights.check_video_attestation(proj["video_id"], purpose or ("export" if not preview else "analysis"), actor)
     asset = store.get_video_asset(proj["video_id"])
     cur = revisions.current(project_id)
     sheet = CueSheet.model_validate(cur["cuesheet"])
@@ -679,8 +695,13 @@ def render_project(project_id: str, *, preview: bool, actor: str = "job", progre
                                      render_kind="preview" if preview else "final")
     if progress:
         progress("sync", 0.3)
+    if isinstance(arrangement, str) and arrangement == "auto":
+        from .arrange.report import render_arrangement
+        arrangement = render_arrangement(project_id)
+    if arrangement is not None and arrangement.revision_id != cur["revision_id"]:
+        arrangement = None                      # stale: never render an arrangement on another revision
     sr = render_cuesheet(sheet, takes, duration_s=(sheet.duration_us or asset["duration_us"]) / 1e6, settings=rs,
-                         dialogue_regions=dlg)
+                         dialogue_regions=dlg, arrangement=arrangement)
     return sr, sheet, proj, asset
 
 
@@ -708,11 +729,64 @@ def _h_render(ctx: JobCtx) -> dict:
                                   for c in sheet.cues if c.take_id)}
 
 
+def _arrange(ctx: JobCtx, kind: str) -> dict:
+    from .arrange import arranger
+    proj = store.get_project(ctx.project_id)
+    if proj is None:
+        raise L23Error(ErrorCode.INVALID_INPUT, "unknown project id")
+    rights.check_video_attestation(proj["video_id"], "generation", "job")  # re-check at use time
+    p = dict(ctx.params)
+    corr = None
+    if kind == "correct":
+        corr = {"hit_id": p.pop("hit_id"), "strategy": p.pop("strategy", "auto")}
+    rcaps, rsrc = _repaint_caps()
+    res = arranger.run_project(ctx.project_id, params=p, adapter=_adapter(), takes_dir=project_dir(ctx.project_id,
+                               "takes"), arr_root=project_dir(ctx.project_id, "arrangements"), capabilities=_caps(),
+                               job_id=ctx.id, cancel=ctx.cancel, stage=ctx.stage, actor="job", kind=kind,
+                               correction=corr, repaint_capabilities=rcaps, repaint_probe_source=rsrc)
+    if (res.get("gpu") or {}).get("exceeded"):     # typed outcome in the job result (the job itself completed)
+        res["gpu"]["code"] = ErrorCode.GPU_BUDGET_EXCEEDED.value
+        res.setdefault("warnings", []).append({"code": ErrorCode.GPU_BUDGET_EXCEEDED.value,
+                                               "detail": "at least one engine call was refused by the GPU budget; "
+                                                         "the affected hits carry GPU_BUDGET_EXHAUSTED / NO_TAKE"})
+    return res
+
+
+@handler("vs.arrange")
+def _h_arrange(ctx: JobCtx) -> dict:
+    return _arrange(ctx, "arrange")
+
+
+@handler("vs.correct_hit")
+def _h_correct(ctx: JobCtx) -> dict:
+    return _arrange(ctx, "correct")
+
+
+def export_gate_check(project_id: str, accept, *, actor: str, author: str = "") -> dict:
+    """WP-21 export gate: unresolved mandatory hits block export unless every one is explicitly accepted
+    (accept = True or a list of hit ids). Returns the gate dict (with "accepted") or raises ARRANGEMENT_CONFLICT
+    (the API maps a blocked gate to 409 ARRANGEMENT_CONFLICT before the job is created; in the job a blocked gate
+    raises L23Error ARRANGEMENT_CONFLICT, HTTP 409)."""
+    from .arrange import report as RP
+    gate = RP.export_gate(project_id)
+    if not gate["blocked"]:
+        return {**gate, "accepted": []}
+    ids = [u["hit_id"] for u in gate["unresolved_mandatory"]]
+    ok = accept is True or (isinstance(accept, (list, tuple)) and set(ids) <= set(accept))
+    if not ok:
+        raise L23Error(ErrorCode.ARRANGEMENT_CONFLICT, "unresolved mandatory hits block export",
+                       hint="Correct the hits, or export with accept_unresolved (audited).")
+    acc = RP.accept_unresolved(project_id, gate, actor=actor, author=author or actor)
+    return {**gate, "accepted": acc["accepted"]}
+
+
 @handler("vs.export")
 def _h_export(ctx: JobCtx) -> dict:
     from . import export as X
     p = ctx.params
     ctx.stage("render", 0.1)
+    gate_info = export_gate_check(ctx.project_id, p.get("accept_unresolved"), actor="job",
+                                  author=str(p.get("author") or "user"))
     sr, sheet, proj, asset = render_project(ctx.project_id, preview=False, progress=ctx.stage)
     asset_id = proj["video_id"]
     out = project_dir(ctx.project_id, "exports") / ctx.id
@@ -741,6 +815,11 @@ def _h_export(ctx: JobCtx) -> dict:
     rep_path.write_text(json.dumps(sr.report.to_dict(), sort_keys=True, indent=1), encoding="utf-8")
     reg("sync_report", {"path": str(rep_path)}, sync_report=sr.report.to_dict(), sample_rate=sr.sample_rate,
         preview=False)
+    if sr.arrangement is not None or gate_info.get("applied"):
+        arr_path = out / "arrangement_report.json"
+        arr_rep = _export_arrangement_report(ctx.project_id, sr, sheet, gate_info)
+        arr_path.write_text(json.dumps(arr_rep, sort_keys=True, indent=1), encoding="utf-8")
+        reg("arrangement_report", {"path": str(arr_path)}, arrangement_report=arr_rep["summary"])
     for i, fmt in enumerate(p.get("formats") or []):
         ctx.stage(f"audio.{fmt}", 0.2 + 0.1 * i)
         reg(f"audio.{fmt}", X.export_audio(sr.audio, sr.sample_rate, out, f"score.{fmt}", fmt, meta=meta, hooks=hooks))
@@ -785,3 +864,32 @@ def _h_export(ctx: JobCtx) -> dict:
     with _tx() as c:
         store.audit(c, "job", "vs.export.done", ctx.id, {"project_id": ctx.project_id, "artifacts": len(made)})
     return {"artifacts": made}
+
+
+def _export_arrangement_report(project_id: str, sr, sheet, gate: dict) -> dict:
+    """Every hit re-measured on THIS export's render buffer (48 kHz, the exact samples written to the files)."""
+    from .arrange import arranger as AR, report as RP
+    from .sync.duration import parse_fps
+    proj = store.get_project(project_id)
+    fps = float(parse_fps(sheet.fps)) if sheet.fps else 25.0
+    specs = []
+    for c in sheet.cues:
+        specs += AR.hit_specs([h for h in sheet.hit_points if h.cue_id == c.id], c.start_us, proj["mode"], fps)
+    rec = RP.current_record(project_id)
+    prev = {r["hit_id"]: r for r in (rec["report"].get("hits", []) if rec else [])}
+    cue_out = {k: {"step_status": v["step"]["status"], "method": v["step"]["method"] or v.get("method"),
+                   "reason_code": v.get("reason_code"), "attempts": v.get("attempts", [])} for k, v in prev.items()}
+    rows = RP.final_hits(sr.audio, sr.sample_rate, specs, cue_out, mode=proj["mode"], fps=fps, baseline={},
+                         alternatives={}, cue_start_us={c.id: c.start_us for c in sheet.cues},
+                         missing_cues=[c.id for c in sheet.cues if not c.take_id])
+    acc = set(gate.get("accepted") or [])
+    for r in rows:
+        if r["hit_id"] in acc and r["status"] != AR.HONOURED:
+            r["status"] = AR.USER_ACCEPTED_UNRESOLVED
+    agg = RP.aggregates(rows, proj["mode"])
+    return {"schema_version": RP.REPORT_SCHEMA_VERSION, "measured_on": "export_render_buffer",
+            "sample_rate": int(sr.sample_rate), "arrangement_id": None if rec is None else rec["id"],
+            "arranged_render": sr.arrangement is not None, "hits": rows, "aggregates": agg,
+            "accepted_unresolved": sorted(acc), "config_hash": RP.sc.config_hash(),
+            "summary": {k: agg[k] for k in ("mandatory_total", "mandatory_honoured", "eligible_total",
+                                            "eligible_honoured", "median_abs_error_ms")}}

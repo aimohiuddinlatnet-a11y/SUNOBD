@@ -11,9 +11,11 @@ from .redact import clean_text
 
 
 class ApiError(Exception):
-    def __init__(self, code: str, message: str, hint: str, status: int | None = None):
+    def __init__(self, code: str, message: str, hint: str, status: int | None = None,
+                 details: dict[str, Any] | None = None):
         super().__init__(message)
         self.code, self.message, self.hint, self.status = code, message, hint, status
+        self.details = details or {}
 
     def as_dict(self) -> dict[str, Any]:
         return {"ok": False, "error": {"code": self.code, "message": self.message, "hint": self.hint}}
@@ -71,9 +73,10 @@ class Api:
             body = None
         if isinstance(body, dict):
             err = body.get("error")
-            if isinstance(err, dict):  # L23 typed error
+            if isinstance(err, dict):  # L23 typed error (+ the additive keys of the 409 bodies, WP-21)
+                extra = {k: body[k] for k in ("arrangement_id", "unresolved_mandatory", "preflight") if k in body}
                 return ApiError(str(err.get("code") or code), clean_text(str(err.get("message") or msg)),
-                                clean_text(str(err.get("hint") or hint)), r.status_code)
+                                clean_text(str(err.get("hint") or hint)), r.status_code, extra)
             detail = body.get("detail")
             if isinstance(detail, str):
                 msg = clean_text(detail)

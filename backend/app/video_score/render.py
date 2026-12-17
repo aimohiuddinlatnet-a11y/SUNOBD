@@ -79,14 +79,102 @@ class ScoreRender:
     hit_points: list
     cue_windows: list = field(default_factory=list)   # [(cue_id, start_s, end_s)] in cue order
     used_cues: list = field(default_factory=list)
+    # WP-19/21 arrangement (None when the project is not arranged): music part and the separate accent stem.
+    # music_audio + accent_stem == audio exactly (the accent stem carries the limiter's gain change around accents).
+    music_audio: Optional[np.ndarray] = None
+    accent_stem: Optional[np.ndarray] = None
+    arrangement: Optional[dict] = None    # {"arrangement_id", "revision_id", "accent_layer": bool, ...}
 
     @property
     def samples(self) -> int:
         return int(self.audio.shape[0])
 
 
+@dataclass(eq=False)
+class RenderArrangement:
+    """What the arranger hands to the render (WP-21). The arranged takes already carry the policy-checked warp,
+    phase alignment, bar edits and composited repaints, so the render joins them at their EXACT cue starts and does
+    not warp them again (no hit points go to the sync layer: re-anchoring would move verified events). The accent
+    layer (mono, output timeline, at `accent_sr`) is mixed after the music render as a separate, labelled stem."""
+    arrangement_id: str
+    revision_id: str
+    accent_layer: Optional[np.ndarray] = None
+    accent_sr: int = 48000
+    end_marker_s: Optional[float] = None
+    labels: dict = field(default_factory=dict)
+
+
+def _join_at_cue_starts(cues, takes: Mapping[str, TakeLike], sr: int, ch: int) -> np.ndarray:
+    """Arranged takes placed at their exact cue starts (crossfade_at: unity from the cue start, previous take faded
+    out underneath over 250 ms). Returns (ch, n)."""
+    import librosa
+    from .sync import as_channels as _ac
+    from .sync.crossfade import crossfade_at
+    music = None
+    for c in cues:
+        seg = _as_segment(takes[c.id])
+        a = _ac(np.asarray(seg.audio, dtype=np.float64))
+        if seg.sample_rate != sr:
+            a = np.stack([librosa.resample(x.astype(np.float32), orig_sr=seg.sample_rate, target_sr=sr)
+                          for x in a]).astype(np.float64)
+        if ch == 1 and a.shape[0] > 1:
+            a = a.mean(axis=0, keepdims=True)
+        elif ch == 2 and a.shape[0] == 1:
+            a = np.repeat(a, 2, axis=0)
+        a = a[:ch]
+        st = c.start_us / 1e6
+        if music is None:
+            pad = int(round(st * sr))
+            music = np.concatenate([np.zeros((ch, pad)), a], axis=1) if pad > 0 else a
+        else:
+            music, _ = crossfade_at(music, a, st, sr, int(0.25 * sr))
+    return music
+
+
+def _render_arranged(cuesheet: CueSheet, cues, used, takes, dur: float, s: RenderSettings, dialogue_regions,
+                     arr: RenderArrangement) -> ScoreRender:
+    from .sync.intensity_shape import limit_peaks
+    sr, ch = s.sample_rate, s.channels
+    music = _join_at_cue_starts(used, takes, sr, ch)
+    end_hit = next((h for h in cuesheet.hit_points if h.kind == "ending"), None)
+    s2 = replace(s, end_marker_s=s.end_marker_s if s.end_marker_s is not None else
+                 (arr.end_marker_s if arr.end_marker_s is not None else
+                  (end_hit.target_us / 1e6 if end_hit else None)))
+    res: RenderResult = render_plan([MusicSegment(music, sr, None, "arranged")], [], list(dialogue_regions),
+                                    float(dur), s2)
+    res.report.warnings.append({"code": "ARRANGED", "arrangement_id": arr.arrangement_id,
+                                "detail": "hits are verified in the arrangement report (measured on this render)"})
+    for c in cues:
+        if c.id not in takes:
+            res.report.warnings.append({"code": "CUE_WITHOUT_TAKE", "cue_id": c.id})
+    m = np.asarray(res.audio, dtype=np.float64)
+    m = m[:, None] if m.ndim == 1 else m
+    n = target_samples(float(dur), res.sample_rate)
+    if m.shape[0] != n:
+        raise MediaError("TOOL_FAILED", f"render length {m.shape[0]} != expected {n} samples")
+    stem = None
+    out = m
+    if arr.accent_layer is not None and np.any(arr.accent_layer):
+        layer = np.asarray(arr.accent_layer, dtype=np.float64).reshape(-1)
+        if arr.accent_sr != sr:
+            import librosa
+            layer = librosa.resample(layer.astype(np.float32), orig_sr=arr.accent_sr, target_sr=sr).astype(np.float64)
+        lay = np.zeros(n)
+        k = min(n, layer.size)
+        lay[:k] = layer[:k]
+        mix = limit_peaks((m + lay[:, None]).T, sr, s.ceiling).T      # look-ahead limiter: timing unchanged
+        out = np.asarray(mix, dtype=np.float64)
+        stem = out - m                                                  # music_audio + accent_stem == audio
+    wins = [(c.id, c.start_us / 1e6, c.end_us / 1e6) for c in cues]
+    return ScoreRender(out, res.sample_rate, float(dur), res.report, list(cuesheet.hit_points), wins,
+                       [c.id for c in used], music_audio=(m if stem is not None else None), accent_stem=stem,
+                       arrangement={"arrangement_id": arr.arrangement_id, "revision_id": arr.revision_id,
+                                    "accent_layer": stem is not None, **arr.labels})
+
+
 def render_cuesheet(cuesheet: CueSheet, takes: Mapping[str, TakeLike], *, duration_s: Optional[float] = None,
-                    settings: Optional[RenderSettings] = None, dialogue_regions: Sequence = ()) -> ScoreRender:
+                    settings: Optional[RenderSettings] = None, dialogue_regions: Sequence = (),
+                    arrangement: Optional[RenderArrangement] = None) -> ScoreRender:
     """Render the music of ``cuesheet`` to the exact video duration.
 
     ``takes`` maps cue id -> (audio, sample_rate[, tempo_bpm]) or MusicSegment; cues without a take are skipped (and
@@ -100,6 +188,10 @@ def render_cuesheet(cuesheet: CueSheet, takes: Mapping[str, TakeLike], *, durati
     used = [c for c in cues if c.id in takes]
     if not used:
         raise MediaError("BAD_ARGUMENT", "no music take is available for any cue")
+    if arrangement is not None:
+        return _render_arranged(cuesheet, cues, used, takes, float(dur),
+                                settings or RenderSettings(channels=2, fps=cuesheet.fps or "25/1"), dialogue_regions,
+                                arrangement)
     # each take starts at its cue start (it was generated with a tail pad; joining at the end of the previous take
     # would start the next cue several seconds late - found on the first real run, B018)
     segs = [replace(_as_segment(takes[c.id]), start_s=(c.start_us / 1e6 if k else None)) for k, c in enumerate(used)]
@@ -139,7 +231,8 @@ def cue_stems(render: ScoreRender) -> list[tuple[str, np.ndarray]]:
     """Per-cue music stems (post sync + ducking). They sum to ``render.audio`` (float precision). Music only."""
     wins = [w for w in render.cue_windows if w[0] in set(render.used_cues)]
     w = stem_weights(render.samples, render.sample_rate, wins)
-    return [(wins[i][0], render.audio * w[i][:, None]) for i in range(len(wins))]
+    music = render.audio if render.music_audio is None else render.music_audio   # accents are their own stem
+    return [(wins[i][0], music * w[i][:, None]) for i in range(len(wins))]
 
 
 # ----------------------------------------------------------------------------- dialogue + music mix

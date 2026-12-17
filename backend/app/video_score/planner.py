@@ -66,6 +66,27 @@ class Capabilities:
         return bool(self.models.get(model, {}).get(task, False))
 
 
+WORKSPACE_ROOT = Path(__file__).resolve().parents[4]      # source/backend/app/video_score -> workspace root
+
+
+def resolve_repaint_probe(explicit: Optional[str] = None) -> tuple[Optional[Path], str]:
+    """Capability-probe file for the arranger's REPAINT step (WP-24 item 3) and a log-safe label of where it came from
+    (never a path). Order: explicit (jobs.config / VS_CAPABILITIES, the generation probe) -> env
+    scoring_config.REPAINT_PROBE_ENV -> scoring_config.REPAINT_PROBE_DEFAULT under the workspace root, ONLY when that
+    file exists. (None, "none") when nothing is found: repaint then stays REPAINT_UNAVAILABLE."""
+    import os
+    from . import scoring_config as sc
+    if explicit:
+        return Path(explicit), "config"
+    env = os.environ.get(sc.REPAINT_PROBE_ENV)
+    if env:
+        return Path(env), "env:" + sc.REPAINT_PROBE_ENV
+    d = WORKSPACE_ROOT / sc.REPAINT_PROBE_DEFAULT
+    if d.is_file():
+        return d, "default:" + sc.REPAINT_PROBE_DEFAULT
+    return None, "none"
+
+
 def load_capabilities(path: Optional[str | Path]) -> Capabilities:
     """Read the probe JSON. Missing or malformed file -> no capabilities (cover/repaint off), never an exception."""
     if not path:
@@ -105,6 +126,8 @@ class SegmentPlan:
     cover_strength: Optional[float] = None
     src: Optional[dict] = None    # {"cue_id", "tail_s"} -> generate.py resolves a take of THIS project; never a path
     join_after_us: Optional[int] = None   # beat/bar-aligned join point to the next part of the same cue
+    timesignature: str = ""       # WP-19: "" = engine auto; "4" for a 4/4 GridPlan (ACE-Step GenerationParams)
+    grid: Optional[dict] = None   # WP-19: {"gen_bpm", "meter", "requested_duration_s", "pulse_caption"} when grid-driven
 
     def request(self) -> dict:
         """The engine request (no paths: sources are resolved from stored takes by generate.py)."""
@@ -114,6 +137,8 @@ class SegmentPlan:
              "guidance": self.guidance}
         if self.task == "cover":
             r["cover_strength"] = self.cover_strength
+        if self.timesignature:
+            r["timesignature"] = self.timesignature
         return r
 
     def to_dict(self) -> dict:
@@ -184,14 +209,40 @@ def split_cue(start_us: int, end_us: int, bpm: Optional[int], max_segment_s: flo
 
 
 # --- planning -------------------------------------------------------------------------------------------------
+_METER_TS = {"4/4": "4", "3/4": "3", "6/8": "6"}
+
+
+def grid_controls(ctl: dict, grid: Optional[dict], mode: str) -> dict:
+    """WP-19: apply a cue's GridPlan (arrange/grid.py, as dict) to its creative controls.
+
+    bpm := gen_bpm (the integer the grid was planned for); timesignature from the planned meter; Scene Sync and
+    Precision captions additionally request a steady rhythmic pulse (G1: the groove prompt gave measurable 4/4 grids,
+    the quiet ambient cue prompts gave none, WP-18 0/13 editable). Emotional keeps its ambient arc caption."""
+    if not grid or not grid.get("gen_bpm"):
+        return ctl
+    from . import scoring_config as sc
+    from .cuesheet import compose_caption
+    out = dict(ctl)
+    out["bpm"] = int(grid["gen_bpm"])
+    out["timesignature"] = _METER_TS.get(grid.get("meter") or "", "")
+    if mode in sc.PULSE_MODES:
+        cap = compose_caption([sc.PULSE_CAPTION, ctl["caption"]])   # pulse first: it must survive truncation
+        out["caption"] = cap
+        out["pulse_caption"] = True
+    return out
+
+
 def plan_score(sheet: CueSheet, settings: ProjectSettings, mode: str, *, model: str = DEFAULT_MODEL,
                capabilities: Optional[Capabilities] = None, base_seed: int = 12345, variant: int = 0,
                max_segment_s: float = DEFAULT_MAX_SEGMENT_S, single_pass: bool = False,
-               cue_ids: Optional[set[str]] = None, allow_cover: bool = True) -> ScorePlan:
+               cue_ids: Optional[set[str]] = None, allow_cover: bool = True,
+               grid_plans: Optional[dict] = None) -> ScorePlan:
     """Plan every segment of the cue sheet (or only `cue_ids`; continuity then still points at the preceding cue).
 
     single_pass: ONE text2music segment for the whole video (offered for <= 600 s). It still goes through the
-    sync layer; its hit accuracy is expected to be worse and is reported there."""
+    sync layer; its hit accuracy is expected to be worse and is reported there.
+    grid_plans: {cue_id: GridPlan dict} (WP-19). A planned cue is requested at the plan's gen_bpm / meter and, for a
+    single-part cue, the plan's requested duration (bars + pad, >= 10 s); see `grid_controls` for the caption."""
     caps = capabilities or Capabilities()
     if not sheet.cues:
         raise _bad("the cue sheet has no cues to plan")
@@ -222,7 +273,8 @@ def plan_score(sheet: CueSheet, settings: ProjectSettings, mode: str, *, model: 
     prev: Optional[Cue] = None
     cover_ok = allow_cover and caps.supports(model, "cover")
     for cue in cues:
-        ctl = map_controls(settings, cue)
+        gp = (grid_plans or {}).get(cue.id)
+        ctl = grid_controls(map_controls(settings, cue), gp, mode)
         bpm = ctl["bpm"]
         parts = split_cue(cue.start_us, cue.end_us, bpm, max_segment_s)
         for pi, (a, b) in enumerate(parts):
@@ -248,6 +300,14 @@ def plan_score(sheet: CueSheet, settings: ProjectSettings, mode: str, *, model: 
             seg = _segment(f"{cue.id}" if len(parts) == 1 else f"{cue.id}#p{pi + 1}", cue, pi, len(parts), a, b,
                            task, model, preset, ctl, base_seed, variant, cont, src, strength)
             seg.join_after_us = b if pi < len(parts) - 1 else None
+            if gp and gp.get("gen_bpm"):
+                seg.timesignature = ctl.get("timesignature", "")
+                seg.grid = {"gen_bpm": int(gp["gen_bpm"]), "meter": gp.get("meter"),
+                            "requested_duration_s": gp.get("requested_duration_s"),
+                            "pulse_caption": bool(ctl.get("pulse_caption"))}
+                if len(parts) == 1 and gp.get("requested_duration_s"):
+                    seg.requested_duration_s = float(min(MAX_DURATION_S, max(MIN_DURATION_S, float(
+                        gp["requested_duration_s"]), seg.requested_duration_s)))
             segs.append(seg)
         prev = cue
     plan = ScorePlan(mode, model, "per_cue", segs, dur_us, target_samples(dur_us), caps.source, notes)
@@ -268,7 +328,7 @@ def plan_regeneration(sheet: CueSheet, settings: ProjectSettings, mode: str, cue
                       model: str = DEFAULT_MODEL, capabilities: Optional[Capabilities] = None, task: str = "text2music",
                       prompt_override: Optional[str] = None, seed: Optional[int] = None, attempt: int = 1,
                       base_seed: int = 12345, repaint_window_s: Optional[tuple[float, float]] = None,
-                      max_segment_s: float = DEFAULT_MAX_SEGMENT_S) -> ScorePlan:
+                      max_segment_s: float = DEFAULT_MAX_SEGMENT_S, grid_plans: Optional[dict] = None) -> ScorePlan:
     """Plan ONE cue again. Other cues are untouched (they are not in the plan).
 
     text2music (default): same bpm/key metadata, new seed (explicit `seed` or the next member of the seed family).
@@ -291,7 +351,7 @@ def plan_regeneration(sheet: CueSheet, settings: ProjectSettings, mode: str, cue
     full = plan_score(CueSheet(video_id=sheet.video_id, duration_us=sheet.duration_us, fps=sheet.fps,
                                cues=[c2 if c.id == cue_id else c for c in sheet.cues]),
                       settings, mode, model=model, capabilities=caps, base_seed=base_seed, variant=attempt,
-                      max_segment_s=max_segment_s, allow_cover=False, cue_ids={cue_id})
+                      max_segment_s=max_segment_s, allow_cover=False, cue_ids={cue_id}, grid_plans=grid_plans)
     for s in full.segments:
         if seed is not None:
             s.seed = int(seed) + s.part
@@ -312,6 +372,72 @@ def plan_regeneration(sheet: CueSheet, settings: ProjectSettings, mode: str, cue
             s.src = {"cue_id": cue.id, "current_take": True, "repaint_start": float(w[0]), "repaint_end": float(w[1])}
             s.continuity = {"strategy": "repaint", "reason": "explicit repaint of the cue's current take"}
     return full
+
+
+# --- WP-19: context-conditioned regeneration requests (repaint windows) -------------------------------------------
+REPAINT_CAPTIONS = {
+    "cut_hit": "strong orchestral hit with timpani and low brass on the downbeat",
+    "impact": "strong orchestral hit with timpani and low brass on the downbeat",
+    "climax": "big climactic downbeat hit, full orchestra and percussion",
+    "accent": "short percussive accent on the beat",
+    "dissolve_swell": "swelling crescendo resolving on the downbeat",
+    "cadence": "final resolving cadence, ending",
+    "phrase": "continue the phrase seamlessly, same instruments and groove",
+}
+
+
+def repaint_caption(base_caption: str, purpose: str) -> str:
+    """Cue caption + a purpose descriptor (no artist names: the descriptor table is fixed text)."""
+    from .cuesheet import compose_caption
+    frag = REPAINT_CAPTIONS.get(purpose, REPAINT_CAPTIONS["accent"])
+    return compose_caption([frag, base_caption])
+
+
+def repaint_window(hit_sample: int, n_samples: int, sr: int, *, downbeats=None, bpm: Optional[float] = None,
+                   beats_per_bar: int = 4, min_window_s: float = 2.0) -> tuple[int, int]:
+    """Repaint window around a hit (design 6.4): from the downbeat one bar before the hit to the downbeat one bar
+    after it (measured downbeats when given, else a declared bar of `bpm`), at least `min_window_s`, clipped to the
+    take. Returns (start, end) samples, start < end."""
+    if not 0 <= hit_sample < n_samples:
+        raise _bad("hit outside the take")
+    a = b = None
+    margin = int(round(0.5 * sr))            # the hit never sits within 0.5 s of a window edge
+    if downbeats is not None and len(downbeats) >= 2:
+        db = sorted(int(x) for x in downbeats)
+        before = [x for x in db if x <= hit_sample - margin]
+        after = [x for x in db if x >= hit_sample + margin]
+        if before and after:
+            a, b = before[-1], after[0]
+    if a is None:
+        bar = int(round((60.0 / float(bpm or 120.0)) * beats_per_bar * sr))
+        a, b = hit_sample - bar, hit_sample + bar
+    half = int(round(min_window_s * sr / 2))
+    if b - a < 2 * half:
+        c = (a + b) // 2
+        a, b = c - half, c + half
+    a, b = max(0, a), min(n_samples, b)
+    if b <= a:
+        raise _bad("empty repaint window")
+    return int(a), int(b)
+
+
+def plan_context_repaint(cue: Cue, settings: ProjectSettings, mode: str, *, window_samples: tuple[int, int],
+                         sr: int, n_samples: int, purpose: str, seed: int, grid: Optional[dict] = None,
+                         model: str = DEFAULT_MODEL) -> dict:
+    """Engine request for a context-conditioned regeneration of one region of a cue take (repaint with explicit mask).
+
+    The source is the cue's CURRENT arranged audio (a take of this project, resolved by the caller, never a path from
+    a client); both sides of the window are context. The caller composites the returned window over the ORIGINAL
+    samples with a crossfade (outside audio is only ~19 dB-SNR faithful after the codec round trip, STATUS G3/G4)."""
+    ctl = grid_controls(map_controls(settings, cue), grid, mode)
+    a, b = window_samples
+    preset = PRESETS[model]
+    return {"task": "repaint", "dit": model, "caption": repaint_caption(ctl["caption"], purpose),
+            "lyrics": ctl["lyrics"], "instrumental": ctl["instrumental"], "bpm": ctl["bpm"],
+            "keyscale": ctl["keyscale"], "timesignature": ctl.get("timesignature", ""),
+            "duration": round(n_samples / sr, 6), "seed": int(seed), "steps": preset["steps"],
+            "guidance": preset["guidance"], "repaint_start": round(a / sr, 6), "repaint_end": round(b / sr, 6),
+            "chunk_mask_mode": "explicit", "purpose": purpose}
 
 
 def describe(plan: ScorePlan) -> list[dict[str, Any]]:

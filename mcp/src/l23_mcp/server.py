@@ -19,6 +19,8 @@ from .api import Api, ApiError
 from .config import Config
 from .plans import APPROVAL_TASKS, ENGINES, TASKS, PlanError, PlanStore, build_spec, needs_approval
 from .redact import clean_text, preview, redact
+from .approvals import ApprovalStore
+from .arrange_tools import register_arrange_tools
 from .video_tools import register_video_tools
 
 log = logging.getLogger("l23_mcp")
@@ -60,7 +62,7 @@ def _fail(exc: ApiError | PlanError) -> dict[str, Any]:
     return {"ok": False, "error": {"code": "INVALID_INPUT", "message": exc.message, "hint": exc.hint}}
 
 
-def build_server(api: Api, store: PlanStore | None = None) -> MCPServer:
+def build_server(api: Api, store: PlanStore | None = None, approvals: ApprovalStore | None = None) -> MCPServer:
     store = store or PlanStore()
     mcp = MCPServer("l23-music-studio", version=__version__, instructions=(
         "Drives the local L23 Music Studio backend. Typical flow: engines_list -> plan_job -> submit_job -> job_status "
@@ -295,6 +297,7 @@ def build_server(api: Api, store: PlanStore | None = None) -> MCPServer:
                 "Do not submit anything; I will review the draft first.")
 
     register_video_tools(mcp, api, store, guarded)  # WP-09: 14 vs_* video-score tools
+    register_arrange_tools(mcp, api, approvals or ApprovalStore())  # WP-25C: 12 arrange/correct tools
     return mcp
 
 

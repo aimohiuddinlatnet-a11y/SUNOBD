@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // The cue sheet as an editable table. Every change is sent to the backend as an op; the table shows what comes back.
+import CodeText from './CodeText.vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PlusIcon from '../../shared/icons/PlusIcon.vue'
@@ -60,7 +61,7 @@ const num = 'w-20 text-end tabular-nums'
             <th scope="col" class="px-2 text-start font-medium">{{ t('scoreStudio.cue.role') }}</th>
             <th scope="col" class="px-2 text-start font-medium">{{ t('scoreStudio.cue.start') }}</th>
             <th scope="col" class="px-2 text-start font-medium">{{ t('scoreStudio.cue.end') }}</th>
-            <th scope="col" class="px-2 text-start font-medium">BPM</th>
+            <th scope="col" class="px-2 text-start font-medium">{{ t('scoreStudio.cue.bpm') }}</th>
             <th scope="col" class="px-2 text-start font-medium">{{ t('scoreStudio.cue.status') }}</th>
             <th scope="col" class="px-2 text-end font-medium">{{ t('scoreStudio.cue.actions') }}</th>
           </tr>
@@ -80,8 +81,8 @@ const num = 'w-20 text-end tabular-nums'
             </td>
             <td class="px-2 py-1"><input :class="[FIELD, num]" :value="formatUs(c.start_us)" :aria-label="t('scoreStudio.cue.start')" :aria-invalid="badTime === `${c.id}:start`" :disabled="busy" inputmode="decimal" @change="commitTime(c, 'start', ($event.target as HTMLInputElement).value, $event.target as HTMLInputElement)" /></td>
             <td class="px-2 py-1"><input :class="[FIELD, num]" :value="formatUs(c.end_us)" :aria-label="t('scoreStudio.cue.end')" :aria-invalid="badTime === `${c.id}:end`" :disabled="busy" inputmode="decimal" @change="commitTime(c, 'end', ($event.target as HTMLInputElement).value, $event.target as HTMLInputElement)" /></td>
-            <td class="px-2 py-1"><input :class="[FIELD, 'w-16 text-end tabular-nums']" type="number" min="20" max="400" step="1" :value="c.tempo_bpm ?? ''" :placeholder="t('scoreStudio.cue.auto')" aria-label="BPM" :disabled="busy" @change="commitBpm(c, ($event.target as HTMLInputElement).value)" /></td>
-            <td class="px-2 py-1"><span :class="c.gen_status === 'failed' ? 'text-status-failed' : c.gen_status === 'done' ? 'text-status-done' : c.gen_status === 'queued' ? 'text-status-running' : 'text-text-dim'">{{ t(`scoreStudio.gen.${c.gen_status}`) }}</span></td>
+            <td class="px-2 py-1"><input :class="[FIELD, 'w-16 text-end tabular-nums']" type="number" min="20" max="400" step="1" :value="c.tempo_bpm ?? ''" :placeholder="t('scoreStudio.cue.auto')" :aria-label="t('scoreStudio.cue.bpm')" :disabled="busy" @change="commitBpm(c, ($event.target as HTMLInputElement).value)" /></td>
+            <td class="px-2 py-1"><span :class="c.gen_status === 'failed' ? 'text-status-failed' : c.gen_status === 'done' ? 'text-status-done' : c.gen_status === 'queued' ? 'text-status-running' : 'text-text-dim'"><CodeText family="gen" :code="c.gen_status" /></span></td>
             <td class="rounded-e-lg px-2 py-1">
               <div class="flex justify-end gap-0.5">
                 <button type="button" :class="BTN_ICON" :disabled="busy || !canSplit(c, playheadUs)" :title="t('scoreStudio.cue.splitHint')" :aria-label="t('scoreStudio.cue.split', { n: i + 1 })" @click="emit('split', c.id, playheadUs)"><span aria-hidden="true">&#x2702;</span></button>

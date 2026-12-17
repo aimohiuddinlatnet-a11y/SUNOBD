@@ -221,6 +221,11 @@ def export_stems(render: ScoreRender, out_dir, *, prefix: str = "stem", fmt: str
         m = ExportMeta(f"{meta.title} stem {i:02d}", meta.ai_tag)
         r = export_audio(stem, render.sample_rate, out_dir, f"{prefix}_{i:02d}.{fmt}", fmt, meta=m)
         out["stems"].append({**r, "cue_id": cue_id})
+    if render.accent_stem is not None:     # WP-20/21: the accent layer is its own labelled stem, never mixed invisibly
+        m = ExportMeta(f"{meta.title} accents", meta.ai_tag)
+        r = export_audio(render.accent_stem, render.sample_rate, out_dir, f"{prefix}_accents.{fmt}", fmt, meta=m)
+        out["stems"].append({**r, "cue_id": None, "stem": "accents",
+                             "label": (render.arrangement or {}).get("accent_label", "accent layer")})
     out["merged"] = export_audio(render.audio, render.sample_rate, out_dir, f"{prefix}_merged.{fmt}", fmt, meta=meta)
     _done(hooks, "export.stems", count=len(out["stems"]))
     return out

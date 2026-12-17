@@ -29,11 +29,19 @@
 //   POST   /projects/{id}/takes/{take}/select      {cue_id} -> revision answer
 //   POST   /projects/{id}/render                   {preview, quality} -> {job_id}
 //   GET    /projects/{id}/sync-report              -> {artifact_id, report}
+//   GET    /scoring-config                         -> {config, config_hash, pending_owner_approval[]}
 //   GET    /projects/{id}/preview                  mix audio, range
-//   POST   /projects/{id}/export                   {formats[], stems, video, interchange[]} -> {job_id}
+//   POST   /projects/{id}/export                   {formats[], stems, video, interchange[], accept_unresolved?, author?} -> {job_id}; 409 ARRANGEMENT_CONFLICT
+//   POST   /projects/{id}/arrangement/plan         -> {preflight}  (CPU only, no job, no GPU)
+//   POST   /projects/{id}/arrange                  {generate, accents, ai_accents, repaint, require_feasible, seed?, gpu_budget?} -> {job_id, preflight}
+//   GET    /projects/{id}/arrangement              -> {arrangement, export_gate}; 404 INVALID_INPUT when none
+//   GET    /projects/{id}/arrangement/accents/audio accent stem WAV (labelled layer), 404 when none
+//   POST   /projects/{id}/hits/{hit}/correct       {strategy} -> {job_id}
 //   GET    /exports/{artifact}/download
 //   GET    /jobs/{job}                             -> {job: {status, result, error}}
 // ROUTE_TABLE_END
+// Arrangement (WP-19/21, contract docs/VID_ARRANGEMENT_API.md) is in the table above; the export body gains accept_unresolved
+// (true | hit ids) and author, and a blocked gate answers 409 ARRANGEMENT_CONFLICT with top-level unresolved_mandatory[].
 // "revision answer" = {revision_id, cuesheet, seq, can_undo, can_redo, target_curve}. The project settings and the
 // mode change are not cue-sheet fields of that answer: settings.update is an op; the mode is PATCH /projects/{id}.
 // Errors use the envelope {schema_version, error:{code,message,hint}}.
@@ -45,6 +53,9 @@ export type CueRole = 'intro' | 'build' | 'hit' | 'climax' | 'release' | 'outro'
 export type GenStatus = 'none' | 'queued' | 'done' | 'stale' | 'failed'
 export type HitKind = 'cut' | 'accent' | 'impact' | 'climax' | 'ending'
 export type SnapMode = 'beat' | 'onset' | 'downbeat' | 'free'
+export type HitClass = 'mandatory' | 'preferred' | 'optional'
+export type HitOrigin = 'scene' | 'user' | 'vlm' | 'system'
+export type HitRecipe = 'cut_hit' | 'cut_change' | 'dissolve_swell' | 'fade_out_in' | 'hold'
 export type AssetStatus = 'pending' | 'ingesting' | 'ready' | 'failed' | 'deleted'
 
 export interface Attestation {
@@ -145,6 +156,12 @@ export interface HitPoint {
   snap: SnapMode
   achieved_us: number | null
   error_ms: number | null
+  /** WP-16 fields; an older backend omits them (the UI then shows the class as "not reported", never a guess). */
+  hit_class?: HitClass
+  origin?: HitOrigin
+  accent_ok?: boolean
+  recipe?: HitRecipe | null
+  class_source?: 'default' | 'user'
 }
 
 export interface CueSheet {
@@ -222,9 +239,57 @@ export interface Capabilities {
   [k: string]: unknown
 }
 
+/** One hit of GET /sync-report (backend sync/metrics.py HitResult + target_us / achieved_us). error_ms is the signed
+ *  MEASURED offset from the target to the nearest onset of the rendered buffer; null = nothing measurable. */
+export interface SyncHit {
+  hit_id: string
+  kind?: string
+  target_us: number
+  target_ms?: number
+  actual_ms?: number | null
+  achieved_us: number | null
+  error_ms: number | null
+  status?: string
+  reason_code?: string
+  detail?: string
+  tolerance_ms?: number | null
+  method?: string
+  alternatives?: Array<{ id: string; code?: string; label?: string }>
+  /** Arrangement report extras (absent in the legacy sync report). */
+  error_frames?: number | null
+  within_tolerance?: boolean | null
+  event_confidence?: number | null
+  step?: { status?: string; method?: string | null; measured_us?: number | null } | null
+  attempts?: ArrangeAttempt[]
+  config_hash?: string
+  hit_class?: HitClass
+  /** WP-24: the conservative mix criterion on the final render (arrangement report only). */
+  mix_confirmation?: MixConfirmation | null
+  nearest_event_ms?: number | null
+  wp13_within_tolerance?: boolean | null
+}
 export interface SyncReport {
-  hits?: Array<{ hit_id: string; target_us: number; achieved_us: number | null; error_ms: number | null; status?: string }>
+  hits?: SyncHit[]
+  mode?: string
+  /** "final" = measured on the export render; "preview" = the 24 kHz preview, NOT the export. Absent = not stated. */
+  render?: string
+  sample_rate?: number
+  fps?: string
+  policy?: { config_hash?: string; [k: string]: unknown }
+  reasons?: Record<string, number>
+  /** Where the numbers came from: the arrangement report (final render) or the legacy GET /sync-report. */
+  source?: 'arrangement' | 'sync-report'
+  arrangement_id?: string
+  /** true when the arrangement was measured on an older cue sheet revision than the current one. */
+  stale?: boolean
   [k: string]: unknown
+}
+
+export interface ModePolicyView { stretch_limit: number; slew_limit: number; max_bar_edits: number; min_hit_confidence: number; stretch_limit_status: string }
+export interface ScoringConfigView {
+  config: { modes: Record<string, ModePolicyView>; slew_definition?: string; stretch_definition?: string; [k: string]: unknown }
+  config_hash: string
+  pending_owner_approval: string[]
 }
 
 export type ExportFormat = 'wav' | 'mp3' | 'flac'
@@ -234,6 +299,11 @@ export interface ExportRequest {
   stems: boolean
   video: { mode: 'copy_video_replace_audio' | 'reencode'; mix: 'music_only' | 'dialogue_plus_music' } | null
   interchange: Interchange[]
+  /** Hit ids of unresolved MANDATORY hits the user explicitly accepts (audited by the backend): the list must contain EVERY
+   *  unresolved mandatory hit id. Absent = accept none. */
+  accept_unresolved?: string[]
+  /** Optional name recorded in the audit row of the acceptance. */
+  author?: string
 }
 
 /** The cue sheet operations PUT /projects/{id}/cuesheet takes (backend/app/video_score/revisions.py, `_OPS`). */
@@ -245,7 +315,7 @@ export type CueSheetOp =
   | { op: 'cue.add'; start_us: number; end_us: number }
   | { op: 'cue.delete'; cue_id: string }
   | { op: 'hit.add'; hit: { cue_id: string; target_us: number; kind: HitKind; weight?: number } }
-  | { op: 'hit.update'; hit_id: string; fields: Partial<HitPoint> }
+  | { op: 'hit.update'; hit_id: string; fields: Partial<HitPoint> }   // hit_class changes only by an explicit user action
   | { op: 'hit.remove'; hit_id: string }
   | { op: 'settings.update'; fields: Partial<ProjectSettings> }
   | { op: 'curve.update'; kind: 'target'; sample_hz: number; values: number[] }
@@ -255,6 +325,10 @@ export class VsError extends Error {
   code: string
   status: number
   hint: string
+  /** The envelope's error.details (or the whole error object) when the backend sent structured detail. */
+  details: unknown = null
+  /** The whole JSON body of the failed response (the 409 conflict carries top-level fields such as unresolved_mandatory). */
+  body: unknown = null
   constructor(code: string, message: string, status: number, hint = '') {
     super(message)
     this.name = 'VsError'
@@ -268,19 +342,26 @@ async function toError(resp: Response): Promise<VsError> {
   let code = 'HTTP_ERROR'
   let message = resp.statusText || `HTTP ${resp.status}`
   let hint = ''
+  let details: unknown = null
+  let body: unknown = null
   try {
     const data = await resp.clone().json()
+    body = data
     if (data && typeof data.error === 'object' && data.error) {
       code = String(data.error.code ?? code)
       message = String(data.error.message ?? message)
       hint = String(data.error.hint ?? '')
+      details = data.error.details ?? data.error
     } else if (typeof data?.detail === 'string') {
       message = data.detail
     }
   } catch { /* not JSON */ }
   // A missing router (404 with no envelope) or a down proxy (502/503/504) is "backend unavailable", not a user error.
   if (code === 'HTTP_ERROR' && [404, 502, 503, 504].includes(resp.status)) code = 'UNAVAILABLE'
-  return new VsError(code, message, resp.status, hint)
+  const err = new VsError(code, message, resp.status, hint)
+  err.details = details
+  err.body = body
+  return err
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -383,10 +464,134 @@ export const render = (id: string, body: { preview: boolean; quality: string }):
 export const getSyncReport = async (id: string): Promise<SyncReport> => (await request<{ report: SyncReport }>(`/projects/${enc(id)}/sync-report`)).report
 export const startExport = (id: string, body: ExportRequest, idempotencyKey?: string): Promise<{ job_id: number | string }> =>
   json(`/projects/${enc(id)}/export`, body, 'POST', idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {})
-export interface JobInfo { id: string; status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; stage?: string; progress?: number; error: { code: string; message: string } | null; result: { artifacts?: Array<{ artifact_id: string }> } | null }
+export interface JobInfo { id: string; status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; stage?: string; progress?: number; error: { code: string; message: string } | null; result: { artifacts?: Array<{ artifact_id: string }>; arrangement_id?: string; gpu?: GpuUse; export_gate?: { blocked?: boolean } } | null }
 export const getJob = async (jobId: string | number): Promise<JobInfo> => (await request<{ job: JobInfo }>(`/jobs/${enc(String(jobId))}`)).job
 /** Export state from the job: the artifact ids are in `job.result.artifacts`. */
 export async function getExportJob(jobId: string | number): Promise<{ status: JobInfo['status']; artifact_ids: string[]; error?: string }> {
   const j = await getJob(jobId)
   return { status: j.status, artifact_ids: (j.result?.artifacts ?? []).map((a) => a.artifact_id), error: j.error?.message }
 }
+
+export const getScoringConfig = (): Promise<ScoringConfigView> => request<ScoringConfigView>('/scoring-config')
+
+// ---- arrangement (docs/VID_ARRANGEMENT_API.md) ----
+export type CorrectStrategy = 'auto' | 'warp' | 'bar_edit' | 'repaint' | 'accent'
+export type LadderStep = 'NATIVE' | 'WARP' | 'BAR_EDIT' | 'ACCENT_SYNTH' | 'ACCENT_AI' | 'REPAINT'
+/** One accent trial of an ACCENT_* attempt (docs section 3, detail.trials). */
+export interface AccentTrial { level_db?: number; gain_db?: number; peak_dbfs?: number; step_db?: number | null; flux_z?: number | null; confirmed?: boolean; reason?: string | null; capped_by?: string | null; verify?: string | null }
+/** Attempt detail: a string in the legacy report, an object in the WP-24 report (accent trials, bar-edit facts, seams). */
+export interface AttemptDetail { accent_kind?: string; audible_kind?: string; provenance?: string; level_db?: number; trials?: AccentTrial[]; [k: string]: unknown }
+export interface ArrangeAttempt { step: string; result: 'honoured' | 'rejected' | 'failed' | 'placed_not_verified' | string; reason?: string | null; detail?: string | AttemptDetail | null }
+/** WP-24 mix criterion facts on the final render. */
+export interface MixConfirmation {
+  confirmed: boolean; reason?: string | null; onset_us?: number | null; error_ms?: number | null; step_db?: number | null
+  steps_db?: Record<string, number> | null; flux_z?: number | null; post_dbfs?: number | null; agree_ms?: number | null; criterion?: string
+}
+/** One alternative as the report lists it: a preflight conflict's alternatives, or an arranger suggestion. */
+export interface ReportAlternative {
+  source?: 'preflight' | 'arranger'; conflict_id?: string; code?: string; kind?: string; description?: string; strategies?: string[]; to?: string
+  alternatives?: Array<{ id?: string; kind?: string; description?: string }>
+}
+export interface HitOutcome {
+  hit_id: string; cue_id?: string; hit_class?: HitClass; kind?: string; target_us: number
+  tolerance_ms?: number; min_confidence?: number
+  status: 'HONOURED' | 'PLACED_NOT_VERIFIED' | 'UNRESOLVED' | 'EXCLUDED_BY_MODE' | 'USER_ACCEPTED_UNRESOLVED' | string
+  method?: LadderStep | null
+  mix_confirmation?: MixConfirmation | null; wp13_within_tolerance?: boolean | null; detail?: string | null; accent_ok?: boolean
+  measured_us?: number | null; error_ms?: number | null; error_frames?: number | null; within_tolerance?: boolean | null; event_confidence?: number | null
+  reason_code?: string | null; nearest_event_ms?: number | null
+  step?: { status?: string; method?: string | null; measured_us?: number | null } | null
+  attempts?: ArrangeAttempt[]; alternatives?: ReportAlternative[]; config_hash?: string
+}
+export interface ArrangeAggregates {
+  mandatory_total?: number; mandatory_honoured?: number; mandatory_coverage_pct?: number | null; mandatory_unresolved?: string[]
+  eligible_total?: number; eligible_honoured?: number; eligible_coverage_pct?: number | null
+  optional_total?: number; optional_honoured?: number; excluded_by_mode?: number
+  median_abs_error_ms?: number | null; p95_abs_error_ms?: number | null; max_mandatory_abs_error_ms?: number | null
+  methods?: Record<string, number>; hit_numbers_informational_only?: boolean
+  /** Hit ids placed but not confirmed in the mix: NOT honoured, never part of any coverage. */
+  placed_not_verified?: string[]; honoured_rule?: string
+}
+/** Chance level of the render: fraction of random positions with a confident WP-13 event (and, in confirm, the WP-24 criterion) within the tolerance. */
+export interface ChanceLevel {
+  positions?: number; tolerance_ms?: number; min_confidence?: number; p_event_within_tolerance?: number
+  confirm?: { criterion?: string; p_confirmed_within_tolerance?: number; positions?: number; tolerance_ms?: number }
+  fraction?: number
+}
+/** Measured tempo grid of one cue (docs 7.4): why a bar edit was or was not possible. */
+export interface GridFacts {
+  editable?: boolean; refusal?: string | null; bpm_measured?: number; gen_bpm?: number; tempo_ratio?: number; drift_pct?: number
+  octave_folded_drift_pct?: number; tempo_match_tol_pct?: number; confidence?: number; min_confidence?: number; beats_per_bar?: number
+  expected_beats_per_bar?: number; n_beats?: number; n_bars?: number; bar_ms?: number; first_downbeat_ms?: number; flags?: string[]
+}
+export interface CueReport { cue_id: string; grid_facts?: GridFacts | null; accents?: Array<{ hit_id: string; kind?: string; label?: string; level_db?: number; verified?: boolean }>; placed_not_verified?: string[]; stretch?: { max_dev_pct?: number; max_slew_pct?: number; stretch_limit_pct?: number; slew_limit_pct?: number; violations?: number } }
+export interface GpuUse {
+  calls?: number; wall_s?: number; budget?: { max_calls?: number; max_wall_s?: number }; refused_calls?: number
+  exceeded?: boolean; code?: string | null
+}
+export interface Conflict {
+  id: string; code: string; hit_ids: string[]; detail?: string; anchor_hit_id?: string | null
+  alternatives?: Array<{ id: string; kind: string; description: string; auto_applied?: boolean }>
+}
+export interface Preflight {
+  ok_for_gpu: boolean
+  cues?: Array<{ cue_id: string; ok_for_gpu?: boolean; gen_bpm?: number; meter?: string | number; feasible?: boolean; summary?: string; blocking_conflicts?: string[] }>
+  blocking_conflicts: Conflict[]
+  conflicts: Conflict[]
+}
+export interface ArrangementReport {
+  schema_version?: number; measured_on?: string; sample_rate?: number; fps?: number; frame_ms?: number; config_hash?: string
+  ladder?: string[]
+  options?: { accents?: boolean; repaint?: boolean; ai_accents?: boolean; repaint_verified_by_probe?: boolean; generate?: string; requested?: { accents?: boolean; repaint?: boolean; ai_accents?: boolean }; repaint_probe?: { model?: string; repaint_ok?: boolean; gpu_budgeted?: boolean; acceptance?: string } }
+  cues?: CueReport[]
+  correction?: { hit_id: string; strategy: string } | null
+  hits: HitOutcome[]
+  aggregates?: ArrangeAggregates
+  chance_level?: ChanceLevel | null
+  conflicts?: Conflict[]
+  preflight?: Preflight | null
+  gpu?: GpuUse
+  accent_layer?: boolean; accent_label?: string
+  labels?: { fixture?: boolean; ai_output_takes?: boolean; adapter?: string }
+  continuity?: { listening_approval?: string; note?: string }
+  missing_takes?: string[]
+  export_gate?: { blocked?: boolean; unresolved_mandatory?: Array<string | { hit_id: string }> }
+}
+export interface Arrangement {
+  arrangement_id: string; project_id: string; revision_id: string; current: boolean; stale: boolean
+  kind: 'arrange' | 'correct'; status: 'done' | 'verifying' | 'failed' | string; mode: Mode; config_hash: string
+  created_at?: string; parent_id: string | null; job_id?: string; report: ArrangementReport
+}
+/** One unresolved mandatory hit of the export gate (409 body or GET /arrangement). */
+export interface UnresolvedMandatory { hit_id: string; cue_id?: string; target_us?: number; reason_code?: string | null; status?: string; alternatives?: ReportAlternative[] }
+export interface ExportGateInfo { blocked: boolean; applied?: boolean; arrangement_id: string | null; unresolved_mandatory: UnresolvedMandatory[]; mandatory_total?: number; detail?: string }
+
+export interface ArrangeBody {
+  generate: 'missing' | 'all' | 'none'
+  accents: boolean
+  ai_accents: boolean
+  repaint: boolean
+  require_feasible: boolean
+  seed?: number
+  /** May only TIGHTEN the per-duration caps of the backend. */
+  gpu_budget?: { max_calls?: number; max_wall_s?: number }
+}
+export interface CorrectBody { strategy: CorrectStrategy }
+
+/** CPU-only preflight: grid plan and typed conflicts with alternatives. No job, no engine call. */
+export const planArrangement = async (id: string): Promise<Preflight> =>
+  (await json<{ preflight: Preflight }>(`/projects/${enc(id)}/arrangement/plan`, {})).preflight
+export const arrange = (id: string, body: ArrangeBody, idempotencyKey?: string): Promise<{ job_id: number | string; replayed?: boolean; preflight?: Preflight }> =>
+  json(`/projects/${enc(id)}/arrange`, body, 'POST', idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {})
+/** The latest finished arrangement and the export gate; null when the project has none (404 INVALID_INPUT). */
+export async function getArrangement(id: string): Promise<{ arrangement: Arrangement; export_gate: ExportGateInfo } | null> {
+  try {
+    return await request<{ arrangement: Arrangement; export_gate: ExportGateInfo }>(`/projects/${enc(id)}/arrangement`)
+  } catch (e) {
+    if (e instanceof VsError && e.status === 404 && e.code !== 'UNAVAILABLE') return null
+    throw e
+  }
+}
+export const correctHit = (id: string, hitId: string, body: CorrectBody): Promise<{ job_id: number | string }> =>
+  json(`/projects/${enc(id)}/hits/${enc(hitId)}/correct`, body)
+export const accentsAudioUrl = (projectId: string): string => `${BASE}/projects/${enc(projectId)}/arrangement/accents/audio`
