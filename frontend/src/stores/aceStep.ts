@@ -195,12 +195,12 @@ export const useAceStepStore = defineStore('aceStep', {
      * Queues one ACE-Step job (a batch of batch_size takes) on the backend, which starts ACE-Step, puts the LoRA on
      * it (null takes it off; left out, the engine keeps what it has) and saves each take into the library.
      */
-    async submit(req: GenerateMusicRequest, refAudioFile: File | null, title: string, lora?: JobLora | null): Promise<void> {
+    async submit(req: GenerateMusicRequest, refAudioFile: File | null, title: string, lora?: JobLora | null, refTrackId?: number | null): Promise<void> {
       const save = {
         title,
         lyrics: req.lyrics || '',
         style: String(req.prompt || stripMetaHints(String(req.sample_query || ''))),
-        params: { ...req } as Record<string, unknown>,
+        params: { ...req, ...(refTrackId ? { ref_track_id: refTrackId } : {}) } as Record<string, unknown>,
         ...(lora !== undefined ? { lora } : {}),
       }
       await useGenQueueStore().submit('ace_step', [{ request: { ...req, ...(useCoversStore().wantsCover ? { make_cover: true } : {}) }, takes: req.batch_size || 1, save }], refAudioFile, refAudioFile?.name)

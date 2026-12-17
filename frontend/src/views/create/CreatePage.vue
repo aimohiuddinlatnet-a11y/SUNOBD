@@ -34,6 +34,8 @@ import NotesWorkspace from './NotesWorkspace.vue'
 import ScoreIcon from '../../components/score/ScoreIcon.vue'
 import { createEngineOf, engineChosen, hasNotes, useNotesView } from '../../composables/useNotesView'
 import { useScoreWorkspace } from '../../stores/scoreWorkspace'
+import StyleProfilePanel from '../../components/style/StyleProfilePanel.vue'
+import { useStyleConditioningStore } from '../../stores/styleConditioning'
 
 /**
  * Create: one page for the four engines. The engines are a rail on the left (a row of tabs on a phone), the
@@ -55,6 +57,8 @@ const { loadAll, takes } = useTakes()
 const marks = useMarksStore()
 /** The backend's queue of takes: polled while this page is open, so the session follows it. */
 const genQueue = useGenQueueStore()
+/** The style conditioning applied in the panel under the form; every job queued afterwards carries it. */
+const styleCond = useStyleConditioningStore()
 /** The idea line stands above a form that asks for the song's lyrics (YuE2, ACE-Step's own lyrics); where the form
  *  itself asks for a description (ACE-Step's "From a description", Stable Audio) its ✦ is in that field instead. */
 
@@ -540,6 +544,17 @@ watch([takes, loaded], ([list, ready]) => {
           class="@container/form scroll-mt-[calc(var(--header-h,4rem)+0.75rem)] outline-none lg:flex lg:min-h-[16rem] lg:flex-1 lg:flex-col"
         ><component :is="e.pane" /></div>
       </template>
+      <!-- reference style profiles (REF-005/007/009) and the microphone capture (REF-002); what is applied here is sent with the next jobs -->
+      <details class="shrink-0 rounded-xl border border-border bg-panel lg:max-h-[45%] lg:overflow-y-auto" data-testid="create-style-profiles">
+        <summary class="cursor-pointer px-3 py-2 text-sm font-medium text-text">
+          {{ t('sourceRights.style.summary') }}
+          <span v-if="styleCond.applied" class="ms-2 rounded-full bg-accent1/15 px-2 py-0.5 text-xs" data-testid="style-applied">{{ t('sourceRights.style.applied', { n: styleCond.applied.frozen_profiles.length }) }}</span>
+        </summary>
+        <div class="p-2">
+          <StyleProfilePanel @apply="styleCond.set($event)" />
+          <button v-if="styleCond.applied" type="button" class="mt-2 rounded border border-border px-3 py-1 text-xs text-text-dim hover:text-text" @click="styleCond.clear()">{{ t('sourceRights.style.clear') }}</button>
+        </div>
+      </details>
     </div>
 
     <!-- the sheet's inspector ("Detailed"): its own column from 1800 px, else a drawer over the session from the end

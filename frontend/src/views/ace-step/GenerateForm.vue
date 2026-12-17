@@ -350,6 +350,8 @@ const customLyrics = ref('')
 /** The reference track. There is no switch: a track chosen in the "Reference" pill's panel is what turns the
  *  reference mode on (removing it goes back to a new song). The file cannot be kept in the draft, so neither is the mode. */
 const refAudioFile = ref<File | null>(null)
+/** The library track the reference file was taken from (null: an uploaded or dropped file): rights are decided by it. */
+const refTrackId = ref<number | null>(null)
 const useRefAudio = computed(() => !!refAudioFile.value)
 const taskType = ref<TaskType>('cover')
 const repaintStart = ref<number | null>(null)
@@ -541,7 +543,7 @@ function loraChoice(): JobLora | null {
 function onRefFileChange(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0] ?? null
-  if (file) refAudioFile.value = file
+  if (file) { refAudioFile.value = file; refTrackId.value = null }
   input.value = '' // the same file again is a change too
 }
 // ---- The reference's drop zone and the library picker ----
@@ -551,7 +553,7 @@ const refPickerOpen = ref(false)
 function onRefDrop(e: DragEvent) {
   refDragOver.value = false
   const file = e.dataTransfer?.files?.[0]
-  if (file && (file.type.startsWith('audio/') || /\.(wav|mp3|flac|ogg|m4a|aac|opus)$/i.test(file.name))) refAudioFile.value = file
+  if (file && (file.type.startsWith('audio/') || /\.(wav|mp3|flac|ogg|m4a|aac|opus)$/i.test(file.name))) { refAudioFile.value = file; refTrackId.value = null }
 }
 /** A library track comes in as a file, as an upload would: the request sends the audio itself. */
 async function onRefPick(payload: { sourceUrl: string; sourceLabel: string }) {
@@ -565,6 +567,8 @@ async function onRefPick(payload: { sourceUrl: string; sourceLabel: string }) {
     const ext = (blob.type.split('/')[1] || 'wav').replace('mpeg', 'mp3').replace(/^x-/, '')
     const name = /\.[a-z0-9]{2,4}$/i.test(payload.sourceLabel) ? payload.sourceLabel : `${payload.sourceLabel}.${ext}`
     refAudioFile.value = new File([blob], name, { type: blob.type || 'audio/wav' })
+    const m = /\/api\/tracks\/(\d+)\//.exec(payload.sourceUrl)
+    refTrackId.value = m ? Number(m[1]) : null
   } catch (err) {
     formError.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -757,7 +761,7 @@ async function submit() {
   submitting.value = true
   try {
     // the job goes to the backend's queue with the LoRA chosen here; the form stays as it was filled in
-    await store.submit(req, refFile, title, loraChoice())
+    await store.submit(req, refFile, title, loraChoice(), refFile ? refTrackId.value : null)
     queuedTakes.value = batchSize.value
   } catch (err) {
     formError.value = err instanceof Error ? err.message : String(err)
@@ -1463,7 +1467,7 @@ function resetFine(): void {
                     <input id="ace-ref-file" type="file" accept="audio/*" class="sr-only" :aria-label="t('aceGen.refFile')" @change="onRefFileChange" />
                   </label>
                   <button type="button" class="rounded-md border border-border px-3 py-1.5 text-xs text-text hover:bg-panel-2" @click="openRefPicker">{{ t('aceGen.refFromLibrary') }}</button>
-                  <button v-if="refAudioFile" type="button" class="rounded-md px-3 py-1.5 text-xs text-text-dim hover:text-text" @click="refAudioFile = null">{{ t('aceGen.refRemove') }}</button>
+                  <button v-if="refAudioFile" type="button" class="rounded-md px-3 py-1.5 text-xs text-text-dim hover:text-text" @click="refAudioFile = null; refTrackId = null">{{ t('aceGen.refRemove') }}</button>
                 </div>
               </div>
 

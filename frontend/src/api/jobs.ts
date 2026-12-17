@@ -59,11 +59,11 @@ export interface ServerJob {
 const BASE = '/api/jobs'
 
 /** Queues the batch; `audio` is the reference audio the whole batch uses. */
-export async function submitJobs(engine: ModelId, batch: JobBatchEntry[], audio?: Blob | null, audioName?: string): Promise<ServerJob[]> {
+export async function submitJobs(engine: ModelId, batch: JobBatchEntry[], audio?: Blob | null, audioName?: string, headers?: Record<string, string>): Promise<ServerJob[]> {
   const form = new FormData()
   form.append('spec', JSON.stringify({ engine, batch }))
   if (audio) form.append('audio', audio, audioName || (audio instanceof File ? audio.name : 'reference.wav'))
-  const res = await apiFetch<{ jobs: ServerJob[] }>(BASE, { method: 'POST', body: form })
+  const res = await apiFetch<{ jobs: ServerJob[] }>(BASE, { method: 'POST', body: form, ...(headers ? { headers } : {}) })
   return res.jobs
 }
 

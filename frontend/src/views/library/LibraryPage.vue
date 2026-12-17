@@ -4,6 +4,7 @@ import type { Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import * as tracksApi from '../../api/tracks'
+import { searchLibraryIds } from '../../api/library'
 import { usePlayerStore } from '../../stores/player'
 import type { PlayerTrack } from '../../stores/player'
 import { sameTag, useMarksStore } from '../../stores/marks'
@@ -186,11 +187,36 @@ watch(filter, () => { dropArmed.value = false; renaming.value = false })
 // ---- search and order ----
 const query = ref('')
 const order = ref<'newest' | 'oldest'>('newest')
+// ---- GET /api/library/search: tags and paging are the backend's; the box asks after a short pause ----
+const searchIds = ref<Set<number> | null>(null)
+const searchedFor = ref('')
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+let searchSeq = 0
+watch(query, (value) => {
+  if (searchTimer) clearTimeout(searchTimer)
+  const text = value.trim()
+  searchSeq++
+  if (!text) { searchIds.value = null; searchedFor.value = ''; return }
+  const mine = searchSeq
+  searchTimer = setTimeout(async () => {
+    try {
+      const ids = await searchLibraryIds(text)
+      if (mine === searchSeq) { searchIds.value = ids; searchedFor.value = text }
+    } catch {
+      if (mine === searchSeq) { searchIds.value = null; searchedFor.value = '' }
+    }
+  }, 250)
+})
+onBeforeUnmount(() => { if (searchTimer) clearTimeout(searchTimer) })
 /** Passing the filter and the search; the period narrows it further. */
 const searched = computed(() => {
-  const q = query.value.trim().toLowerCase()
+  const raw = query.value.trim()
+  const q = raw.toLowerCase()
   const source = inTrash.value ? trashTracks.value : tracks.value
-  return source.filter((x) => passes(x, filter.value) && (!q || x.title.toLowerCase().includes(q) || x.style.toLowerCase().includes(q) || x.lyrics.toLowerCase().includes(q)))
+  // The backend's search (title, model, tags, lyrics; every word) decides while its answer is for this very text;
+  // until it arrives, or when it fails, the words are looked for in the loaded rows (title, style, lyrics).
+  const ids = !inTrash.value && searchedFor.value === raw ? searchIds.value : null
+  return source.filter((x) => passes(x, filter.value) && (!q || (ids ? ids.has(x.id) : x.title.toLowerCase().includes(q) || x.style.toLowerCase().includes(q) || x.lyrics.toLowerCase().includes(q))))
 })
 
 // ---- the period: from a date to a date (local days), or the last 7 / 30 days in one click ----

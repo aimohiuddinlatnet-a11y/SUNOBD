@@ -4,6 +4,7 @@
 
 import scoreStudio from './bn.scoreStudio'
 import voiceLab from './voiceLab.bn'
+import sourceRights from './sourceRights.bn'
 
 export default {
   common: {
@@ -51,4 +52,5 @@ export default {
   },
   scoreStudio,
   voiceLab,
+  sourceRights,
 }

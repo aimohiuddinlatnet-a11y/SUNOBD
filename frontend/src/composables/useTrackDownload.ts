@@ -1,5 +1,8 @@
 import { ref } from 'vue'
 import { useSettingsStore } from '../stores/settings'
+import { isRightsRequired } from '../api/sourceRights'
+import { RightsDeclinedError, rightsDialog, withTrackRights } from './useSourceRights'
+import { ApiError } from '../api/http'
 import { downloadFileName } from '../utils/downloadName'
 
 export type DownloadFormat = 'mp3' | 'flac' | 'wav'
@@ -60,12 +63,30 @@ export async function downloadSavedTrack(trackId: number, title: string, format:
   // the same artist the server writes into the tags (the app-wide setting, empty if skipped)
   const name = downloadFileName(title, format, useSettingsStore().artist)
   try {
-    const res = await fetch(href)
-    if (!res.ok) throw new Error(String(res.status))
-    const url = URL.createObjectURL(await res.blob())
+    // an uploaded track needs a source-rights attestation first: the dialog is asked once and the fetch repeated
+    const blob = await withTrackRights(trackId, 'download', title, async () => {
+      const res = await fetch(href)
+      if (res.status === 403) {
+        let body: { error?: { code?: string; message?: string } } = {}
+        try { body = await res.json() } catch { /* not JSON */ }
+        throw new ApiError(body.error?.message ?? 'forbidden', 403, body.error?.code ?? null)
+      }
+      if (!res.ok) throw new Error(String(res.status))
+      return res.blob()
+    })
+    const url = URL.createObjectURL(blob)
     clickLink(url, name)
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
-  } catch {
+  } catch (err) {
+    // refused for missing source rights (or the question was declined): say so, a plain link would fail silently
+    if (isRightsRequired(err) || err instanceof RightsDeclinedError) {
+      rightsDialog.notice = err instanceof RightsDeclinedError ? err.message : `${await refusedText()} ${err.message}`
+      return
+    }
     clickLink(href, name)
   }
+}
+
+async function refusedText(): Promise<string> {
+  return String((await import('../i18n')).i18n.global.t('sourceRights.refused'))
 }

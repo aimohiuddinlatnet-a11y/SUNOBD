@@ -1,6 +1,7 @@
 import promptHelp from './promptHelp/en'
 import sampler from './sampler.en'
 import voiceLab from './voiceLab.en'
+import sourceRights from './sourceRights.en'
 
 export default {
   // how to write the style and the words, engine by engine (the "?" beside those fields)
@@ -8,6 +9,8 @@ export default {
   // the editor's sound, note and drum lanes, in a file of their own
   sampler,
   voiceLab,
+  // the source-rights attestation window (audio that was not made in this app)
+  sourceRights,
   common: {
     help: 'Help',
     helpPickExample: 'Click an example to put it into the field.',

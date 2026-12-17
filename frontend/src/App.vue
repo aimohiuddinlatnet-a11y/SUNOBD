@@ -8,6 +8,7 @@ import { useFeaturesStore } from './stores/features'
 import AppFooter from './components/shared/AppFooter.vue'
 import AppHeader from './components/shared/AppHeader.vue'
 import ArtistDialog from './components/shared/ArtistDialog.vue'
+import SourceRightsDialog from './components/shared/SourceRightsDialog.vue'
 import PlayerBar from './components/shared/PlayerBar.vue'
 import { usePlayerStore } from './stores/player'
 import { useSettingsStore } from './stores/settings'
@@ -67,4 +68,5 @@ onBeforeUnmount(() => {
     <AppFooter />
   </div>
   <ArtistDialog />
+  <SourceRightsDialog />
 </template>

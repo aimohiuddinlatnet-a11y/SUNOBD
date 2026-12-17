@@ -1,4 +1,5 @@
 import { apiFetch } from './http'
+import { withTrackRights } from '../composables/useSourceRights'
 
 export interface StemsStatus {
   status: 'idle' | 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
@@ -6,8 +7,9 @@ export interface StemsStatus {
   stems: Record<string, string> | null
 }
 
+/** An uploaded track needs a source-rights attestation first (asked here, once, when the backend refuses). */
 export function startSeparation(trackId: number, force = false): Promise<StemsStatus> {
-  return apiFetch<StemsStatus>(`/api/tracks/${trackId}/stems?force=${force}`, { method: 'POST' })
+  return withTrackRights(trackId, 'stems', `#${trackId}`, () => apiFetch<StemsStatus>(`/api/tracks/${trackId}/stems?force=${force}`, { method: 'POST' }))
 }
 
 export function cancelSeparation(trackId: number): Promise<StemsStatus> {
