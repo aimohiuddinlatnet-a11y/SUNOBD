@@ -1,4 +1,5 @@
 import { apiFetch, apiJson } from './http'
+import { withAudioRights } from '../composables/useSourceRights'
 import { getConfig } from './orchestrator'
 import type { Yue2ModelSpecConfig } from './orchestrator'
 
@@ -10,7 +11,7 @@ export type Yue2ModelSpec = Yue2ModelSpecConfig
 export const YUE2_MODEL: Yue2ModelSpec = {
   id: 'yue2',
   family: 'yue2',
-  path: 'E:/AI/YuE2-3B/models/Yue2-3B-GGUF',
+  path: '', // filled from the orchestrator config (getYue2Specs); never a machine path
   task: 'gen',
   mode: 'offline',
 }
@@ -18,7 +19,7 @@ export const YUE2_MODEL: Yue2ModelSpec = {
 export const SHEETSAGE_MODEL: Yue2ModelSpec = {
   id: 'sheetsage2',
   family: 'sheetsage2',
-  path: 'E:/AI/YuE2-3B/models/SheetSage2-GGUF/sheetsage2-orig.gguf',
+  path: '', // filled from the orchestrator config (getYue2Specs)
   task: 'midi',
   mode: 'offline',
 }
@@ -174,14 +175,17 @@ export async function instrumentalSessionOptions(precision: 'q8_0' | 'q4_0' | 'b
 export async function uploadFile(file: File): Promise<string> {
   const match = /\.([A-Za-z0-9]{1,8})$/.exec(file.name)
   const filename = `upload.${(match && match[1] && match[1].toLowerCase()) || 'bin'}`
-  const json = await apiFetch<{ path: string }>(`${BASE}/v1/ui/upload`, {
+  // the backend refuses audio without the person's rights confirmation (asked here once per file); runTask may then
+  // use exactly the file this upload returned
+  const json = await withAudioRights({ blob: file, subject: file.name || filename, use: 'upload' }, (rights) => apiFetch<{ path: string }>(`${BASE}/v1/ui/upload`, {
     method: 'POST',
     headers: {
       'Content-Type': file.type || 'application/octet-stream',
       'X-AudioCPP-Filename': filename,
+      ...rights,
     },
     body: file,
-  })
+  }))
   // The native server's JSON parser mishandles backslash escapes when a
   // Windows path it returned is echoed back in a later request body -
   // forward slashes round-trip fine, so normalize once here.

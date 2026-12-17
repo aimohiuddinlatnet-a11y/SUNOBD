@@ -228,7 +228,7 @@ void MASTER_ROUTE
             <ProSlider :model-value="lp.gate.threshold" :label="t('mixPro.threshold')" :min="-90" :max="0" unit="dB" @update:model-value="(v) => editLane((l) => (l.gate.threshold = v), false)" @commit="commit" />
             <ProSlider :model-value="lp.gate.ratio" :label="t('mixPro.gate.ratio')" :min="1" :max="50" unit=":1" @update:model-value="(v) => editLane((l) => (l.gate.ratio = v), false)" @commit="commit" />
             <ProSlider :model-value="lp.gate.range" :label="t('mixPro.gate.range')" :min="0" :max="90" unit="dB" @update:model-value="(v) => editLane((l) => (l.gate.range = v), false)" @commit="commit" />
-            <ProSlider :model-value="lp.gate.attack" :label="t('mixPro.attack')" :min="0.05" :max="200" unit="ms" @update:model-value="(v) => editLane((l) => (l.gate.attack = v), false)" @commit="commit" />
+            <ProSlider :model-value="lp.gate.attack" :label="t('mixPro.attack')" :min="0.05" :max="200" :step="0.05" :digits="2" unit="ms" @update:model-value="(v) => editLane((l) => (l.gate.attack = v), false)" @commit="commit" />
             <ProSlider :model-value="lp.gate.hold" :label="t('mixPro.gate.hold')" :min="0" :max="1000" :step="1" :digits="0" unit="ms" @update:model-value="(v) => editLane((l) => (l.gate.hold = v), false)" @commit="commit" />
             <ProSlider :model-value="lp.gate.release" :label="t('mixPro.release')" :min="1" :max="2000" :step="1" :digits="0" unit="ms" @update:model-value="(v) => editLane((l) => (l.gate.release = v), false)" @commit="commit" />
           </template>
@@ -247,7 +247,7 @@ void MASTER_ROUTE
             </label>
             <ProSlider :model-value="lp.sidechain.threshold" :label="t('mixPro.threshold')" :min="-90" :max="0" unit="dB" @update:model-value="(v) => editLane((l) => (l.sidechain.threshold = v), false)" @commit="commit" />
             <ProSlider :model-value="lp.sidechain.ratio" :label="t('mixPro.ratio')" :min="1" :max="40" unit=":1" @update:model-value="(v) => editLane((l) => (l.sidechain.ratio = v), false)" @commit="commit" />
-            <ProSlider :model-value="lp.sidechain.attack" :label="t('mixPro.attack')" :min="0.05" :max="300" unit="ms" @update:model-value="(v) => editLane((l) => (l.sidechain.attack = v), false)" @commit="commit" />
+            <ProSlider :model-value="lp.sidechain.attack" :label="t('mixPro.attack')" :min="0.05" :max="300" :step="0.05" :digits="2" unit="ms" @update:model-value="(v) => editLane((l) => (l.sidechain.attack = v), false)" @commit="commit" />
             <ProSlider :model-value="lp.sidechain.release" :label="t('mixPro.release')" :min="1" :max="2000" :step="1" :digits="0" unit="ms" @update:model-value="(v) => editLane((l) => (l.sidechain.release = v), false)" @commit="commit" />
             <ProSlider :model-value="lp.sidechain.makeup" :label="t('mixPro.makeup')" :min="-24" :max="36" unit="dB" @update:model-value="(v) => editLane((l) => (l.sidechain.makeup = v), false)" @commit="commit" />
           </template>

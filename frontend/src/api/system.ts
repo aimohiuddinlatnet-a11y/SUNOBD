@@ -42,3 +42,21 @@ export interface Features {
 export function getFeatures(): Promise<Features> {
   return apiFetch<Features>('/api/system/features')
 }
+
+/** The installer's CUDA/sm_120 verdict (logs/cuda-probe.json); `not_probed` when none was recorded. */
+export interface GpuProbe {
+  status: string
+  code?: string | null
+  arch?: string | null
+  message?: string | null
+  device?: string | null
+  vram_mib?: number | null
+  capability?: string | null
+  torch?: string | null
+  torch_cuda?: string | null
+  kernel_ran?: boolean | null
+}
+
+export function getGpuProbe(): Promise<GpuProbe> {
+  return apiFetch<GpuProbe>('/api/system/gpu-probe')
+}

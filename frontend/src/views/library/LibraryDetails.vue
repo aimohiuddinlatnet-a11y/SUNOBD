@@ -18,7 +18,9 @@ import FavoriteStar from '../../components/shared/FavoriteStar.vue'
 import EditableTitle from '../../components/shared/EditableTitle.vue'
 import TrackDetails from '../../components/shared/TrackDetails.vue'
 import StemsPanel from '../../components/shared/StemsPanel.vue'
+import MashupDialog from '../../components/library/MashupDialog.vue'
 import MidiPanel from '../../components/shared/MidiPanel.vue'
+import TrackRightsPanel from '../../components/shared/TrackRightsPanel.vue'
 import PlayIcon from '../../components/shared/icons/PlayIcon.vue'
 import PauseIcon from '../../components/shared/icons/PauseIcon.vue'
 import ReuseIcon from '../../components/shared/icons/ReuseIcon.vue'
@@ -66,6 +68,7 @@ const ws = useScoreWorkspace()
 const notesView = useNotesView()
 const am = useAceMusicStore()
 const singFrom = useSingFromNotes()
+const mashupOpen = ref(false)
 
 // The panel's own width (the pane is resizable, and in a narrow window it sits under the row): a smaller cover and
 // two columns of facts at 400 px and under, Download as an icon at 360. Not a CSS container: that would also switch
@@ -498,8 +501,13 @@ const ITEM = 'flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-s
           v-if="features.has('aceMusic')" type="button" :class="[BTN, 'border border-border text-text hover:bg-panel-2', editorIcon ? 'w-9 !px-0' : '']"
           :title="t('aceMusic.cover.tip')" :aria-label="t('aceMusic.cover.menu')" @click="coverWithAceMusic"
         ><SparklesIcon class="h-4 w-4 shrink-0" /><span v-if="!editorIcon" class="truncate">{{ t('aceMusic.cover.short') }}</span></button>
+        <button
+          type="button" data-testid="mashup-open" :class="[BTN, 'border border-border text-text hover:bg-panel-2']"
+          :title="t('mashup.buttonTitle')" @click="mashupOpen = true"
+        ><span class="truncate">{{ t('mashup.button') }}</span></button>
         <button type="button" :class="QUIET" :aria-label="t('libraryPage.delete')" :title="t('libraryPage.trash.moveHint')" @click="emit('remove')"><TrashIcon class="h-4 w-4" /></button>
       </div>
+      <MashupDialog v-if="mashupOpen" :track-id="track.id" :track-title="track.title" @close="mashupOpen = false" />
       <p v-if="track.origin === 'yue2'" class="-mt-1 text-[11px] leading-snug text-text-dim" :title="t('libraryPage.yueLicenceHint')">{{ t('libraryPage.yueLicence') }}</p>
       <p v-else-if="track.origin === 'ace_music'" class="-mt-1 text-[11px] leading-snug text-text-dim" :title="t('libraryPage.aceMusicLicenceHint')">
         <a href="https://acemusic.ai" target="_blank" rel="noopener noreferrer" class="text-accent1-text underline-offset-2 hover:underline">{{ t('libraryPage.aceMusicCredit') }}</a>
@@ -520,6 +528,7 @@ const ITEM = 'flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-s
     <div class="p-4" role="tabpanel">
       <div v-if="tab === 'about'" class="space-y-4">
         <TrackDetails v-if="track.style" :style-text="track.style" icon-copy />
+        <TrackRightsPanel v-if="track.origin === 'upload'" :key="`r${track.id}`" :track-id="track.id" :title="track.title" />
         <section v-if="facts.length" :aria-labelledby="`${uid}-made`">
           <h4 :id="`${uid}-made`" class="mb-2 flex items-center gap-1.5 text-xs font-semibold text-text-dim"><SlidersIcon class="h-3 w-3" />{{ t('libraryPage.howMade') }}</h4>
           <dl class="grid gap-x-4 gap-y-3" :class="narrow ? 'grid-cols-2' : 'grid-cols-3'">

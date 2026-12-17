@@ -18,6 +18,7 @@ import { safeFileBase } from '../../utils/downloadName'
 import { buildClipBuffer, staleKeys } from '../../audio/clipProcessingBuffer'
 import { useClipTools } from '../../composables/useClipTools'
 import ClipInfoPanel from '../../components/editor/ClipInfoPanel.vue'
+import WarpEditorPanel from '../../components/editor/WarpEditorPanel.vue'
 import { detectBpm } from '../../audio/bpmDetector'
 import * as tracksApi from '../../api/tracks'
 import ChannelStrip from '../../components/shared/ChannelStrip.vue'
@@ -36,6 +37,7 @@ import { clampCountIn } from '../../audio/recordingMath'
 import type { CountInBars } from '../../audio/recordingMath'
 import type { RecTransport } from '../../composables/useRecordingSession'
 import SfxPanel from '../../components/editor/SfxPanel.vue'
+import SynthPanel from '../../components/editor/SynthPanel.vue'
 import * as stemsApi from '../../api/stems'
 import AiArrangerGuide from '../../components/editor/AiArrangerGuide.vue'
 import EditorHotkeysModal from '../../components/editor/EditorHotkeysModal.vue'
@@ -148,6 +150,7 @@ const showAiPanel = ref(false)
 const aiPanelMounted = ref(false)
 /** The samples panel likewise: its results keep arriving while it is hidden. */
 const showSfxPanel = ref(false)
+const showSynthPanel = ref(false)
 const sfxPanelMounted = ref(false)
 /** The mixer under the timeline folds away to give the tracks the height; remembered in this browser. */
 const MIXER_KEY = 'remiqora_editor_mixer'
@@ -1797,6 +1800,15 @@ const infoClip = computed(() => {
   return null
 })
 
+const warpClip = computed(() => {
+  if (!clipTools.warp.open) return null
+  for (const lane of store.project.lanes) {
+    const clip = lane.clips.find((c) => c.id === clipTools.warp.clipId)
+    if (clip) return clip
+  }
+  return null
+})
+
 // ---- A clip's menu (right-click, its "⋯" button, Shift+F10) ----
 const singFrom = useSingFromNotes()
 const clipMenu = reactive({ open: false, clipId: null as string | null, anchor: null as HTMLElement | null, at: null as { x: number; y: number } | null })
@@ -2787,6 +2799,16 @@ onBeforeRouteLeave((_to, _from, next) => {
             {{ t('sfx.button') }}
           </button>
           <button
+            type="button" data-testid="synth-open"
+            class="flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium transition-all duration-200 active:scale-95"
+            :class="showSynthPanel ? 'border-accent1 bg-accent1/10 text-accent1' : 'border-accent1/50 text-text hover:bg-panel'"
+            :aria-pressed="showSynthPanel"
+            :title="t('synth.buttonTitle')"
+            @click="showSynthPanel = !showSynthPanel"
+          >
+            {{ t('synth.button') }}
+          </button>
+          <button
             ref="addMenuBtn" type="button" aria-haspopup="menu" :aria-expanded="addMenuOpen"
             class="flex items-center gap-1.5 rounded-lg border border-border/60 px-3 py-1.5 text-xs font-medium text-text hover:bg-panel transition-all duration-200 active:scale-95"
             @click="toggleAddMenu"
@@ -3031,6 +3053,7 @@ onBeforeRouteLeave((_to, _from, next) => {
           </template>
         </AiPartPanel>
       </Teleport>
+      <SynthPanel v-if="showSynthPanel" @close="showSynthPanel = false" />
       <Teleport v-if="sfxPanelMounted" defer :to="`#editor-dock-${placeOf('sfx')}`">
         <SfxPanel v-show="showSfxPanel" :dock="placeOf('sfx')" :buffers="buffers" @play-from="playFrom" @close="showSfxPanel = false">
           <template #handle>
@@ -3051,7 +3074,7 @@ onBeforeRouteLeave((_to, _from, next) => {
         </RollPanel>
       </Teleport>
       <Teleport v-if="studioMounted" defer :to="`#editor-dock-${placeOf('mixer')}`">
-        <StudioDock v-show="studioOpen" :transport="recTransport" :save="saveRecording" :register="registerRecording" :count-in-bars="recCountIn" @update:count-in-bars="setRecCountIn" @seek="seek" @close="studioOpen = false" />
+        <StudioDock v-show="studioOpen" @changed="requestReschedule()" :transport="recTransport" :save="saveRecording" :register="registerRecording" :count-in-bars="recCountIn" @update:count-in-bars="setRecCountIn" @seek="seek" @close="studioOpen = false" />
       </Teleport>
       <Teleport defer :to="`#editor-dock-${placeOf('mixer')}`">
         <!-- Channel Strip Panel: the mixer with its effects -->
@@ -3102,6 +3125,7 @@ onBeforeRouteLeave((_to, _from, next) => {
     <div v-if="assistantOpen" class="fixed bottom-4 right-4 z-40">
       <AssistantPanel @close="assistantOpen = false" />
     </div>
+    <WarpEditorPanel v-if="warpClip" :clip="warpClip" :bpm="store.project.bpm || 120" :source="warpClip.sourceUrl ? buffers.get(warpClip.sourceUrl) ?? null : null" @close="clipTools.warp.open = false" @changed="requestReschedule()" />
     <ClipInfoPanel v-if="infoClip" :clip="infoClip" :bpm="store.project.bpm || 120" :source-seconds="infoClip.sourceUrl ? buffers.get(infoClip.sourceUrl)?.duration ?? null : null" @close="clipTools.info.open = false" />
     <FileImportDialog v-if="fileImport.state.asking" :file="fileImport.state.asking" @pick="fileImport.start" @close="fileImport.state.asking = null" />
     <LibraryPicker v-if="pickerOpenForNewLane" @pick="onPickForNewLane" @close="pickerOpenForNewLane = false" />

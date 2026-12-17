@@ -9,6 +9,7 @@ import AppFooter from './components/shared/AppFooter.vue'
 import AppHeader from './components/shared/AppHeader.vue'
 import ArtistDialog from './components/shared/ArtistDialog.vue'
 import SourceRightsDialog from './components/shared/SourceRightsDialog.vue'
+import FirstRunStorageDialog from './components/shared/FirstRunStorageDialog.vue'
 import PlayerBar from './components/shared/PlayerBar.vue'
 import { usePlayerStore } from './stores/player'
 import { useSettingsStore } from './stores/settings'
@@ -32,7 +33,7 @@ const player = usePlayerStore()
 watch(workspace, (on) => { if (on) player.pause() })
 
 watchEffect(() => {
-  document.title = `Remiqora — ${t('header.tagline')}`
+  document.title = `L23 Music Studio — ${t('header.tagline')}`
 })
 
 onMounted(() => {
@@ -69,4 +70,5 @@ onBeforeUnmount(() => {
   </div>
   <ArtistDialog />
   <SourceRightsDialog />
+  <FirstRunStorageDialog />
 </template>

@@ -10,6 +10,7 @@
  */
 import { detectOnsets, stretchPcm } from './wsolaStretch.ts'
 import type { WarpMarker } from './timelineTypes.ts'
+import { enforceRatios } from './warpMarkers.ts'
 
 export function reversePcm(channels: Float32Array[]): Float32Array[] {
   return channels.map((c) => {
@@ -45,28 +46,37 @@ export function processPcm(
   const dstN = Math.max(1, Math.round(o.dstSeconds * sampleRate))
   const base = o.reversed ? reversePcm(channels) : channels
   const srcLen = srcN / sampleRate
-  const markers = normalizeMarkers(o.markers, srcLen, dstN / sampleRate)
+  // segments stretched past 4x either way are not rendered (warpMarkers.enforceRatios)
+  const markers = enforceRatios(normalizeMarkers(o.markers, srcLen, dstN / sampleRate), srcLen, dstN / sampleRate)
   if (!markers.length) {
     return srcN === dstN ? base.map((c) => c.slice()) : stretchPcm(base, sampleRate, srcN / dstN)
   }
   const anchors = [{ src: 0, dst: 0 }, ...markers.map((m) => ({ src: Math.round(m.src * sampleRate), dst: Math.round(m.dst * sampleRate) })), { src: srcN, dst: dstN }]
   const outs = base.map(() => new Float32Array(dstN))
   const XF = Math.max(8, Math.round(sampleRate * 0.003))
+  type Piece = { a: typeof anchors[number]; b: typeof anchors[number]; xf: number; last: boolean; p: Float32Array[] }
+  const pieces: Piece[] = []
   for (let i = 0; i < anchors.length - 1; i++) {
     const a = anchors[i], b = anchors[i + 1]
     const segDst = b.dst - a.dst
     const segSrc = b.src - a.src
     if (segDst <= 0 || segSrc <= 0) continue
     // a little source beyond the segment end is stretched too, to cross-fade into the next segment
-    const lastSeg = i === anchors.length - 2
-    const xf = lastSeg ? 0 : Math.min(XF, Math.floor(segDst / 2))
+    const last = i === anchors.length - 2
+    const xf = last ? 0 : Math.min(XF, Math.floor(segDst / 2))
     const factor = segSrc / segDst
-    const extSrc = Math.min(srcN - a.src, segSrc + Math.round(xf * factor))
-    const piece = stretchPcm(base.map((c) => c.subarray(a.src, a.src + extSrc)), sampleRate, extSrc / Math.round(extSrc / factor))
+    // the stretch's last frames fall off (they read past the piece's end): stretch more material than the cross-fade
+    // needs, at the same factor, and keep only the part up to b.dst + xf
+    // (60 ms of source covers the frame length plus the waveform search at any ratio)
+    const extSrc = Math.min(srcN - a.src, segSrc + (last ? 0 : Math.round(xf * factor) + Math.round(sampleRate * 0.06)))
+    pieces.push({ a, b, xf, last, p: stretchPcm(base.map((c) => c.subarray(a.src, a.src + extSrc)), sampleRate, extSrc / Math.round(extSrc / factor)) })
+  }
+  for (const { a, b, xf, last, p: piece } of pieces) {
+    const i = pieces.findIndex((q) => q.a === a)
     for (let c = 0; c < outs.length; c++) {
       const out = outs[c]
       const p = piece[c]
-      for (let k = 0; k < p.length && a.dst + k < dstN; k++) {
+      for (let k = 0; k < p.length && a.dst + k < dstN && a.dst + k < b.dst + xf + (last ? dstN : 0); k++) {
         const pos = a.dst + k
         // fade this piece's tail out over [b.dst, b.dst + xf) and the next one's head in over the same span
         if (pos >= b.dst) out[pos] += p[k] * (1 - (pos - b.dst + 1) / (xf + 1))

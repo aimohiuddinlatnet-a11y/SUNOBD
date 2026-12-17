@@ -256,6 +256,8 @@ export function useClipTools(o: ClipToolsOptions) {
 
   // ---- clip info ----
   const info = reactive({ open: false, clipId: null as string | null })
+  /** The warp editor panel (components/editor/WarpEditorPanel.vue). */
+  const warp = reactive({ open: false, clipId: null as string | null })
 
   // ---- the clip menu ----
   function menuEntries(lane: TimelineLane, clip: Clip): ClipMenuEntry[] {
@@ -276,6 +278,7 @@ export function useClipTools(o: ClipToolsOptions) {
         kind: 'group', id: 'ct:tools', label: t('clipTools.group'), hint: t('clipTools.groupHint'), entries: [
           { kind: 'action', id: 'ct:rev', label: t('clipTools.reverse'), hint: loaded ? t('clipTools.reverseHint') : t('clipTools.reverseNeedsAudio'), checked: !!clip.reversed, disabled: !loaded },
           { kind: 'action', id: 'ct:quant', label: t('clipTools.quantize'), hint: t('clipTools.quantizeHint', { grid: grid.toFixed(3) }), disabled: !loaded || grid <= 0 },
+          { kind: 'action', id: 'ct:warpEdit', label: t('clipTools.warpEdit'), hint: loaded ? t('clipTools.warpEditHint') : t('clipTools.reverseNeedsAudio'), disabled: !loaded },
           { kind: 'separator' },
           { kind: 'action', id: 'ct:mAdd', label: t('clipTools.markerAdd') },
           { kind: 'action', id: 'ct:mLeft', label: t('clipTools.markerEarlier'), disabled: !n },
@@ -300,6 +303,7 @@ export function useClipTools(o: ClipToolsOptions) {
       case 'ct:info': info.clipId = clipId; info.open = true; break
       case 'ct:rev': reverse(clipId); break
       case 'ct:quant': quantize(clipId); break
+      case 'ct:warpEdit': warp.clipId = clipId; warp.open = true; break
       case 'ct:mAdd': markerAdd(clipId); break
       case 'ct:mLeft': markerNudge(clipId, -1); break
       case 'ct:mRight': markerNudge(clipId, 1); break
@@ -326,5 +330,5 @@ export function useClipTools(o: ClipToolsOptions) {
   })
   watch(selectedIds, paintSoon)
 
-  return { selectedIds, onSelect, menuEntries, handlePick, info, clipboard, copy, cut, paste, duplicateMany, reverse, quantize }
+  return { selectedIds, onSelect, menuEntries, handlePick, info, warp, clipboard, copy, cut, paste, duplicateMany, reverse, quantize }
 }

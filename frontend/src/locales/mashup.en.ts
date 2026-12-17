@@ -1,0 +1,28 @@
+// Mashup dialog strings (English). Other locales fall back to English until translated.
+export default {
+  mashup: {
+    button: 'Mashup',
+    buttonTitle: 'Combine this track with another: tempo and key matched, layered or crossfaded',
+    title: 'Mashup',
+    note: 'Deterministic audio processing on this computer (no AI model). Tempo and key are estimated from the audio, so check the result by ear. The rights of both tracks are checked before anything is made.',
+    thisTrack: 'This track',
+    other: 'Other track',
+    pick: 'Choose a track',
+    mode: 'Combine as',
+    modeLayer: 'Layered (play together)',
+    modeCrossfade: 'Crossfade (one after the other)',
+    reference: 'Match to',
+    refA: 'this track',
+    refB: 'the other track',
+    crossfade: 'Crossfade (seconds)',
+    matchTempo: 'Match tempo',
+    matchKey: 'Match key',
+    titleLabel: 'Title (optional)',
+    make: 'Make mashup',
+    working: 'Working...',
+    done: 'Saved to the library as "{title}".',
+    cancel: 'Close',
+    failed: 'The mashup could not be made: {error}',
+    needTwo: 'Choose a second track.',
+  },
+}

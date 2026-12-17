@@ -2,6 +2,7 @@
 // takes; the page talks to the engine directly only to write a score without audio ("Notes only") and to listen to a
 // take while it is being made.
 import { apiFetch, apiJson } from './http'
+import { withAudioRights } from '../composables/useSourceRights'
 
 const BASE = '/api/acemusic/api'
 /** The engine's sample rate: the pcm endpoint and the "audio" events count frames at it. */
@@ -65,5 +66,6 @@ export const loadExamples = (): Promise<AmExample[]> =>
 export function transcribeSong(file: File): Promise<{ abc: string; seconds: number }> {
   const form = new FormData()
   form.append('file', file)
-  return apiFetch('/api/engines/ace_music/transcribe', { method: 'POST', body: form })
+  return withAudioRights({ blob: file, subject: file.name || 'song', use: 'transcribe' }, (headers) =>
+    apiFetch<{ abc: string; seconds: number }>('/api/engines/ace_music/transcribe', { method: 'POST', body: form, headers }))
 }

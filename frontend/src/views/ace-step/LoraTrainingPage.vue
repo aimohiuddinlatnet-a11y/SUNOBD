@@ -551,7 +551,7 @@ async function onExport() {
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label class="space-y-1">
               <span class="text-xs text-text-dim">{{ t('lora.exportPathLabel') }}</span>
-              <input v-model="exportPath" type="text" class="w-full rounded-lg border border-border bg-panel-2 p-2 text-sm text-text" placeholder="E:/AI/LoRAs/my-voice" />
+              <input v-model="exportPath" type="text" class="w-full rounded-lg border border-border bg-panel-2 p-2 text-sm text-text" placeholder="D:/LoRAs/my-voice" />
             </label>
             <label class="space-y-1">
               <span class="text-xs text-text-dim">{{ t('lora.registryNameLabel') }}</span>

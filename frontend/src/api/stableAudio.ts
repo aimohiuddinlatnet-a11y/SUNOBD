@@ -1,6 +1,7 @@
 // Stable Audio 3 through the backend's reverse proxy (/api/sa3/* -> external/sa3-server). The server
 // is a job queue: submit, poll a batch of ids, fetch the files it names.
 import { apiFetch, apiJson } from './http'
+import { withAudioRights } from '../composables/useSourceRights'
 
 export type Sa3Task = 'text' | 'a2a' | 'inpaint'
 export type Sa3ModelId = 'medium' | 'small-music' | 'small-sfx' | 'medium-base' | 'small-music-base' | 'small-sfx-base'
@@ -120,15 +121,20 @@ export function loadModel(model: Sa3ModelId): Promise<{ loaded: Sa3ModelId[] }> 
   return apiJson(`${BASE}/v1/models/load`, { model })
 }
 
-export function submitJob(req: Sa3JobRequest, audio?: File | Blob | null, base: string = BASE): Promise<Sa3JobCreated> {
+/** Context audio (audio-to-audio, inpaint, editor context) needs the person's rights confirmation: the backend refuses it
+ *  otherwise (403), so it is asked here once per file and sent with the request (X-L23-Source-Rights). */
+export function submitJob(req: Sa3JobRequest, audio?: File | Blob | null, base: string = BASE, rights: { subject?: string; trackId?: number | null } = {}): Promise<Sa3JobCreated> {
   const form = new FormData()
   for (const [k, v] of Object.entries(req)) {
     if (v == null) continue
     if (Array.isArray(v)) for (const x of v) form.append(k, String(x))
     else form.append(k, String(v))
   }
-  if (audio) form.append('audio', audio, 'context.wav')
-  return apiFetch<Sa3JobCreated>(`${base}/v1/jobs`, { method: 'POST', body: form })
+  const post = (headers?: Record<string, string>) => apiFetch<Sa3JobCreated>(`${base}/v1/jobs`, { method: 'POST', body: form, headers })
+  if (!audio) return post()
+  form.append('audio', audio, 'context.wav')
+  const subject = rights.subject ?? (audio instanceof File && audio.name ? audio.name : 'context.wav')
+  return withAudioRights({ blob: audio, subject, use: 'context', trackId: rights.trackId }, post)
 }
 
 export function queryJobs(ids: string[], base: string = BASE): Promise<Sa3JobState[]> {

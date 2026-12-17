@@ -7,6 +7,7 @@ import type { Clip, SnapResolution, TimelineLane, TimelineProject } from '../aud
 import { defaultLoopEnd, firstFreeStart, normalizeProject, numberedName } from '../audio/timelineMath'
 import { keepsNotesWhole, linkedPatch, loopPatch, newLaneSound, readLaneSound, splitNotes } from '../audio/noteClips'
 import type { LaneSound, NoteLaneKind } from '../audio/noteClips'
+import { rescaleMarkersForTempo } from '../audio/warpMarkers'
 import { freezeOrigin, readFrozen, unfreezeClips } from '../audio/laneFreeze'
 import { i18n } from '../i18n'
 
@@ -675,7 +676,12 @@ export const useEditorStore = defineStore('editor', {
       this.project.pxPerSecond = Math.max(5, Math.min(400, pxPerSecond))
     },
     setBpm(bpm: number) {
+      const old = this.project.bpm || 120
       this.project.bpm = Math.max(20, Math.min(999, bpm))
+      // warp markers' `dst` are in the stretched buffer's seconds: they follow the tempo with the stretch (STU-004)
+      for (const lane of this.project.lanes) for (const c of lane.clips) {
+        if (c.warpMarkers?.length && c.type !== 'midi') c.warpMarkers = rescaleMarkersForTempo(c.warpMarkers, stretchFactor(c, old), stretchFactor(c, this.project.bpm))
+      }
       this.snapshot()
     },
     /** The song's key for the piano roll; null = found from the notes. One undo step. */

@@ -34,7 +34,7 @@ export interface AssistantDeps {
 export const MAX_OPS = 25
 export const PLAN_TTL_MS = 10 * 60 * 1000
 
-type Rule =
+export type Rule =
   | { kind: 'id' }
   | { kind: 'idOrNull' }
   | { kind: 'name' }
@@ -45,7 +45,7 @@ type Rule =
 
 const ID = /^[A-Za-z0-9_.:-]{1,80}$/
 const SECONDS: Rule = { kind: 'num', lo: 0, hi: 86400 }
-const FIELD_RULES: Record<string, Rule> = {
+export const FIELD_RULES: Record<string, Rule> = {
   lane_id: { kind: 'id' }, clip_id: { kind: 'id' }, new_clip_id: { kind: 'id' }, bus_id: { kind: 'id' }, source_lane_id: { kind: 'idOrNull' },
   name: { kind: 'name' }, muted: { kind: 'bool' }, enabled: { kind: 'bool' }, bypassed: { kind: 'bool' },
   gain: { kind: 'num', lo: 0, hi: 2 }, pan: { kind: 'num', lo: -1, hi: 1 }, bpm: { kind: 'num', lo: 30, hi: 300 },
@@ -90,6 +90,19 @@ export const OPS: Record<string, [readonly string[], readonly string[]]> = {
   set_master_limiter: [['enabled'], ['ceiling_db', 'release_ms']],
 }
 export const OP_NAMES = Object.keys(OPS)
+
+/**
+ * The operation whitelist as plain JSON (backend/app/assistant_ops_spec.json is generated from it and a test fails on drift).
+ * The backend's assistant inbox uses the copy to refuse an unknown or malformed plan before it is queued; this module stays
+ * the authority: the editor validates again with validateOps and applies only after the user confirms.
+ */
+export function opsSpec(): Record<string, unknown> {
+  const fields: Record<string, unknown> = {}
+  for (const [k, r] of Object.entries(FIELD_RULES)) fields[k] = r.kind === 'num' ? { kind: 'num', lo: r.lo, hi: r.hi } : r.kind === 'enum' ? { kind: 'enum', values: [...r.values] } : { kind: r.kind }
+  const ops: Record<string, unknown> = {}
+  for (const [k, [req, opt]] of Object.entries(OPS)) ops[k] = { required: [...req], optional: [...opt] }
+  return { version: 1, max_ops: MAX_OPS, id_pattern: ID.source, insert_stages: [...INSERT_STAGES], ops, fields }
+}
 
 export type Op = { op: string } & Record<string, unknown>
 
@@ -325,6 +338,10 @@ export interface Plan {
   createdAt: number
   expiresAt: number
   state: 'pending' | 'applied' | 'cancelled' | 'undone'
+  /** Set on a plan that came from the user's connected Claude client through the backend inbox (assistantInbox.ts). */
+  source?: 'claude'
+  inboxId?: string
+  summary?: string
   /** After applying: the project's hash then, so an undo can tell whether the project moved on. */
   afterRevision?: string
 }

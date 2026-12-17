@@ -226,9 +226,24 @@ export function dynParamsFor(lp: LaneProState): Record<DynParamName, number> {
   return v as Record<DynParamName, number>
 }
 
-/** Frames the master chain delays the signal by (the limiter's look-ahead; 0 while it is off). */
+/**
+ * The look-ahead of the browser's DynamicsCompressorNode (6 ms in Chromium and Gecko). Every channel strip has one, so a signal
+ * that passes a bus strip arrives one look-ahead after a signal that goes straight to the master; the pro mixer delays the
+ * direct paths by this much whenever a bus is in use (measured: 264 frames at 44.1 kHz, qa/evidence/5090/audit/mixer_qualification).
+ */
+export const COMP_LOOKAHEAD_SEC = 0.006
+export const busPathDelayFrames = (sampleRate: number): number => Math.max(1, Math.floor(COMP_LOOKAHEAD_SEC * sampleRate + 1e-6))
+
+/** Whether any track is routed to a bus or sends to one (buses that exist but carry nothing change nothing). */
+export function busesInUse(s: ProMixState | undefined | null): boolean {
+  if (!s || !s.buses.length) return false
+  const ids = new Set(s.buses.map((b) => b.id))
+  return Object.values(s.lanes).some((l) => ids.has(l.route) || l.sends.some((x) => ids.has(x.busId)))
+}
+
+/** Frames the pro mixer delays the signal by: the limiter's look-ahead (while on) plus the bus-path alignment (while buses are in use). */
 export function proLatencyFrames(s: ProMixState | undefined | null, sampleRate: number): number {
-  return s?.master.limiter.enabled ? limiterLatencyFrames(sampleRate) : 0
+  return (s?.master.limiter.enabled ? limiterLatencyFrames(sampleRate) : 0) + (busesInUse(s) ? busPathDelayFrames(sampleRate) : 0)
 }
 
 /** Longest time `b` is sounding after its input stops, counting the impulse response, the bus effects and the limiter's release. */

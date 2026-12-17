@@ -1,4 +1,5 @@
 import { apiFetch } from './http'
+import { withTrackRights } from '../composables/useSourceRights'
 
 export type MidiSource = 'full' | 'vocals' | 'drums' | 'bass' | 'other'
 
@@ -18,7 +19,8 @@ export function getMidiStatus(trackId: number): Promise<MidiStatus> {
 }
 
 export function startTranscription(trackId: number, source: MidiSource, force = false): Promise<MidiStatus> {
-  return apiFetch<MidiStatus>(`/api/tracks/${trackId}/midi/${source}?force=${force}`, { method: 'POST' })
+  // an uploaded track needs a rights attestation first (asked once, when the backend refuses)
+  return withTrackRights(trackId, 'midi', `#${trackId}`, () => apiFetch<MidiStatus>(`/api/tracks/${trackId}/midi/${source}?force=${force}`, { method: 'POST' }))
 }
 
 export function cancelTranscription(trackId: number, source: MidiSource): Promise<MidiStatus> {

@@ -3,8 +3,13 @@ import sampler from './sampler.en'
 import voiceLab from './voiceLab.en'
 import sourceRights from './sourceRights.en'
 import mixPro from './mixPro.en'
+import synthEn from './synth.en'
+import mashupEn from './mashup.en'
+import storageEn from './storage.en'
 
 export default {
+  // the storage locations (Settings and the first-run step)
+  ...storageEn,
   // how to write the style and the words, engine by engine (the "?" beside those fields)
   promptHelp,
   // the editor's sound, note and drum lanes, in a file of their own
@@ -14,6 +19,8 @@ export default {
   sourceRights,
   // the pro mixer and the in-app assistant (mixPro, assistantChat)
   ...mixPro,
+  ...synthEn,
+  ...mashupEn,
   common: {
     help: 'Help',
     helpPickExample: 'Click an example to put it into the field.',
@@ -625,6 +632,9 @@ export default {
     aboutCopyright: '© 2026 Nikolay Cherkashin; L23 additions © Latitude-23',
     aboutRights: 'Generated music may have rights implications: check the license of the model that made each track before you publish or sell it.',
     aboutNotices: 'Third-party notices',
+    aboutGpu: 'GPU',
+    aboutGpuNotProbed: 'Not probed yet: no GPU check has been recorded on this install.',
+    aboutGpuStatus: { ok: 'sm_120 test kernel ran', error: 'probe failed', blocked: 'blocked', unknown: 'unknown' },
     aceNote: "Code and weights are MIT. Check the model's current terms before publishing a track.",
     aceMusicNote: 'Outputs may be used commercially. A product that uses it must credit “ACE Music” with a link to acemusic.ai; offering it as a music-generation service needs a separate license. Do not imitate real singers. The code is Apache-2.0.',
     yueNote: 'Weights are CC BY-NC 4.0 with an individual creator permission: people acting on their own may publish, sell and monetize their songs, client work included; a company needs a licence from the YuE2 authors. The weights themselves may not be sold. Instrumentals made with the optional adapter are for non-commercial use.',
@@ -1634,6 +1644,49 @@ export default {
       },
     },
   },
+  warpEditor: {
+    title: 'Warp editor',
+    open: 'Warp editor…',
+    close: 'Close the warp editor',
+    source: 'Source audio (drag nothing here: double-click a hit to pin it)',
+    output: 'Where it plays (drag a pin to move it)',
+    grid: 'Grid',
+    gridBar: 'Bar', gridBeat: 'Beat', grid8: '1/8', grid16: '1/16',
+    toGrid: 'Warp hits to grid',
+    toGridHint: 'Pins every detected hit and moves it onto the grid of the project tempo',
+    strength: 'Strength',
+    follow: 'Follow the project tempo',
+    followHint: 'Finds this clip\'s own tempo from its hits and turns the tempo stretch on, so it plays in time with the project',
+    followDone: 'Clip tempo {bpm} BPM found (confidence {conf}); it now follows the project tempo',
+    followFail: 'Not enough hits to find a tempo',
+    clear: 'Clear all pins',
+    removePin: 'Remove this pin',
+    pins: 'Pins: {n}',
+    segment: 'Stretch of the selected part: {ratio}x',
+    limits: 'A part can be stretched from 0.25x to 4x',
+    none: 'No pins yet. Double-click a detected hit above, or use "Warp hits to grid".',
+    needsAudio: 'The clip\'s audio has not loaded yet',
+    pinAria: 'Warp pin at {src} s of the source, plays at {dst} s. Arrow keys move it, Delete removes it',
+    done: 'Pinned {n} hits to the grid',
+    nothing: 'No hits found inside this clip',
+  },
+  arrange: {
+    tab: 'Arrange',
+    title: 'Song sections',
+    hint: 'Sections run from one section marker to the next. Add them in the Markers tab with "Add section".',
+    empty: 'No sections yet. Add section markers (Markers tab) to cut the song into Intro, Verse, Chorus...',
+    duplicate: 'Duplicate',
+    duplicateHint: 'Copies this section after itself; everything after it moves later',
+    earlier: 'Move earlier',
+    later: 'Move later',
+    remove: 'Delete',
+    removeHint: 'Removes the section and closes the gap',
+    removeKeep: 'Delete, keep the gap',
+    done: { duplicate: 'Duplicated {name}', move: 'Moved {name}', remove: 'Deleted {name}' },
+    frozen: 'Unfreeze frozen tracks first: their notes are kept apart and would not move with the section',
+    range: '{start} - {end}',
+    clips: '{n} clips',
+  },
   clipTools: {
     group: 'Clip tools',
     groupHint: 'Reverse, quantize, warp markers',
@@ -1650,6 +1703,8 @@ export default {
     quantizeHint: 'Moves each detected hit onto the magnet\'s grid ({grid} s); the clip keeps its length',
     quantizeNone: 'No hits found to quantize in this clip',
     quantizeDone: 'Quantized {n} hits',
+    warpEdit: 'Warp editor…',
+    warpEditHint: 'See the hits, pin, drag and remove warp markers, warp to the grid',
     markerAdd: 'Add a warp marker at the playhead',
     markerEarlier: 'Move the nearest warp marker 10 ms earlier',
     markerLater: 'Move the nearest warp marker 10 ms later',

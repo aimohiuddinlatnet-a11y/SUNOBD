@@ -6,6 +6,7 @@ import { useEditorStore } from '../../stores/editor'
 import { useStudioTools } from '../../composables/useStudioTools'
 import RecordPanel from './RecordPanel.vue'
 import AutomationPanel from './AutomationPanel.vue'
+import ArrangementPanel from './ArrangementPanel.vue'
 import { markerAt, nextMarker, prevMarker, markersToText } from '../../audio/markers'
 import type { RecTransport } from '../../composables/useRecordingSession'
 import type { CountInBars } from '../../audio/recordingMath'
@@ -16,13 +17,13 @@ defineProps<{
   register: (url: string, buffer: AudioBuffer) => void
   countInBars: CountInBars
 }>()
-const emit = defineEmits<{ (e: 'close'): void; (e: 'seek', t: number): void; (e: 'update:countInBars', v: CountInBars): void }>()
+const emit = defineEmits<{ (e: 'close'): void; (e: 'changed'): void; (e: 'seek', t: number): void; (e: 'update:countInBars', v: CountInBars): void }>()
 
 const store = useEditorStore()
 const tools = useStudioTools()
-type Tab = 'record' | 'markers' | 'automation'
+type Tab = 'record' | 'markers' | 'automation' | 'arrange'
 const tab = ref<Tab>('record')
-const TABS: { id: Tab; label: string }[] = [{ id: 'record', label: 'Record' }, { id: 'markers', label: 'Markers' }, { id: 'automation', label: 'Automation' }]
+const TABS: { id: Tab; label: string }[] = [{ id: 'record', label: 'Record' }, { id: 'markers', label: 'Markers' }, { id: 'automation', label: 'Automation' }, { id: 'arrange', label: 'Arrange' }]
 
 const here = computed(() => markerAt(tools.markers.value, store.playheadSec))
 function addHere(section = false): void { tools.addMarkerAt(store.playheadSec, undefined, section) }
@@ -36,7 +37,7 @@ const asText = computed(() => markersToText(tools.markers.value))
 
 <template>
   <div class="flex w-full flex-col gap-2 rounded-lg border border-border/60 bg-panel/70 p-3 shadow-sm backdrop-blur-md" data-testid="studio-dock">
-    <div class="flex items-center gap-2" role="tablist" aria-label="Record, markers and automation">
+    <div class="flex items-center gap-2" role="tablist" aria-label="Record, markers, automation and arrangement">
       <button
         v-for="t in TABS" :key="t.id" type="button" role="tab" :aria-selected="tab === t.id"
         class="rounded border px-3 py-1 text-xs font-medium" :class="tab === t.id ? 'border-accent1 bg-accent1/10 text-accent1' : 'border-border text-text-dim hover:bg-panel'"
@@ -70,5 +71,7 @@ const asText = computed(() => markersToText(tools.markers.value))
     </section>
 
     <div v-show="tab === 'automation'"><AutomationPanel /></div>
+
+    <div v-show="tab === 'arrange'"><ArrangementPanel @changed="emit('changed')" /></div>
   </div>
 </template>

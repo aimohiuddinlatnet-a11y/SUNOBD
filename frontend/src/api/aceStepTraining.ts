@@ -1,4 +1,6 @@
 import { apiFetch, apiJson } from './http'
+import { withAudioRights } from '../composables/useSourceRights'
+import { LORA_RIGHTS_KEY } from './loraDataset'
 import { unwrap, type Envelope } from './aceStep'
 
 const BASE = '/api/ace'
@@ -153,7 +155,14 @@ export interface ExportLoraResponse {
   source: string
 }
 
+/** The routes that read the dataset's audio or train from it: the backend wants the person's rights attestation. */
+const NEEDS_RIGHTS = /^\/v1\/(dataset\/(scan|load|save|auto_label_async|preprocess_async)|training\/(start|export))$/
+
 async function post<T>(path: string, body: unknown): Promise<T> {
+  if (NEEDS_RIGHTS.test(path)) {
+    return unwrap(await withAudioRights({ key: LORA_RIGHTS_KEY, subject: 'LoRA dataset', use: 'training' }, (headers) =>
+      apiFetch<Envelope<T> | T>(`${BASE}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) })))
+  }
   return unwrap(await apiJson<Envelope<T> | T>(`${BASE}${path}`, body))
 }
 

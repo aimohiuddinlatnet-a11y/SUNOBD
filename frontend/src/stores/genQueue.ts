@@ -143,7 +143,7 @@ export const useGenQueueStore = defineStore('genQueue', {
         try {
           created = await send(entries)
         } catch (err2) {
-          if (isRightsRequired(err2)) throw new ApiError(`${await tr('sourceRights.refused')} ${err2.message}`, err2.status, err2.code, err2.hint)
+          if (isRightsRequired(err2)) throw new ApiError(await tr('sourceRights.refused'), err2.status, err2.code, err2.hint)
           throw err2
         }
       }

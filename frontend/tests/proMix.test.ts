@@ -188,3 +188,20 @@ test('impulse checks: sniffing, length, channels, finite samples, silence', () =
   const nan = new Float32Array(sr / 2); nan[3] = NaN
   assert.equal(code(() => U.checkImpulseData([nan], sr)), 'not_finite')
 })
+
+test('bus-path alignment: direct paths are delayed by one compressor look-ahead only while a bus carries something', () => {
+  const ids = ['a', 'b']
+  const idle = norm({ version: 1, lanes: {}, buses: [{ id: 'bus1', name: 'B', settings: base() }] }, ids)
+  assert.equal(X.busesInUse(idle), false)                                  // a bus that exists but carries nothing changes nothing
+  assert.equal(X.proLatencyFrames(idle, 44100), 0)
+  const routed = norm({ version: 1, lanes: { a: { route: 'bus1' } }, buses: [{ id: 'bus1', name: 'B', settings: base() }] }, ids)
+  assert.equal(X.busesInUse(routed), true)
+  const sent = norm({ version: 1, lanes: { b: { sends: [{ busId: 'bus1', level: 0.5 }] } }, buses: [{ id: 'bus1', name: 'B', settings: base() }] }, ids)
+  assert.equal(X.busesInUse(sent), true)
+  assert.equal(X.busPathDelayFrames(44100), 264)                            // measured in the real exported mix (6 ms look-ahead)
+  assert.equal(X.busPathDelayFrames(48000), 288)
+  assert.equal(X.proLatencyFrames(sent, 48000), 288)
+  const both = X.defaultProMix(); both.buses = sent.buses; both.lanes = sent.lanes; both.master.limiter.enabled = true
+  assert.equal(X.proLatencyFrames(both, 48000), 288 + D.limiterLatencyFrames(48000))
+  assert.equal(X.busesInUse(undefined), false)
+})

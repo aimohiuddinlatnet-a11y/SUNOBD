@@ -1,4 +1,5 @@
 import { apiFetch, apiJson } from './http'
+import { withAudioRights } from '../composables/useSourceRights'
 
 const BASE = '/api/ace'
 
@@ -139,7 +140,7 @@ export async function stats(): Promise<{ jobs: Record<string, number>; queue_siz
   return unwrap(raw)
 }
 
-export async function releaseTask(req: GenerateMusicRequest, refAudioFile?: File | null): Promise<ReleaseTaskResponse> {
+export async function releaseTask(req: GenerateMusicRequest, refAudioFile?: File | null, rights: { trackId?: number | null } = {}): Promise<ReleaseTaskResponse> {
   let raw: Envelope<ReleaseTaskResponse> | ReleaseTaskResponse
   if (refAudioFile) {
     const form = new FormData()
@@ -150,10 +151,13 @@ export async function releaseTask(req: GenerateMusicRequest, refAudioFile?: File
     // Server accepts the source/context audio under either "ctx_audio" or
     // "src_audio" multipart field names (release_task_request_parser.py).
     form.append('ctx_audio', refAudioFile, refAudioFile.name)
-    raw = await apiFetch<Envelope<ReleaseTaskResponse> | ReleaseTaskResponse>(`${BASE}/release_task`, {
-      method: 'POST',
-      body: form,
-    })
+    // the backend refuses reference audio without the person's rights confirmation: asked here, once per file
+    raw = await withAudioRights({ blob: refAudioFile, subject: refAudioFile.name || 'reference', use: 'reference', trackId: rights.trackId }, (headers) =>
+      apiFetch<Envelope<ReleaseTaskResponse> | ReleaseTaskResponse>(`${BASE}/release_task`, {
+        method: 'POST',
+        body: form,
+        headers,
+      }))
   } else {
     raw = await apiJson<Envelope<ReleaseTaskResponse> | ReleaseTaskResponse>(`${BASE}/release_task`, req)
   }

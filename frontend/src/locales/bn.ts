@@ -6,8 +6,10 @@ import scoreStudio from './bn.scoreStudio'
 import voiceLab from './voiceLab.bn'
 import sourceRights from './sourceRights.bn'
 import mixPro from './mixPro.bn'
+import storageBn from './storage.bn'
 
 export default {
+  ...storageBn,
   common: {
     help: 'সাহায্য',
     helpPickExample: 'উদাহরণে ক্লিক করলে সেটি ঘরে বসে যাবে।',

@@ -14,7 +14,7 @@ import type { TimelineGraph } from '../timelineEngine'
 import { primeDynamics, LIVE_SETTLE_SEC } from '../timelineEngine'
 import { DYN_PARAM_DEFS, MASTER_PARAM_DEFS, proWorkletSource } from './proDsp'
 import {
-  INSERT_STAGES, MASTER_ROUTE, applyBypass, defaultProMix, dynParamsFor, isProActive, laneNeedsDynamics, normalizeProMix, proExtraTailSeconds,
+  INSERT_STAGES, MASTER_ROUTE, applyBypass, busPathDelayFrames, busesInUse, defaultProMix, dynParamsFor, isProActive, laneNeedsDynamics, normalizeProMix, proExtraTailSeconds,
   proLatencyFrames, sanitizeSettings,
 } from './proMix'
 import type { InsertStage, ProMixState } from './proMix'
@@ -120,6 +120,8 @@ export function setChannelImpulse(ch: BuiltChannel, buf: AudioBuffer): void {
 
 interface LaneRoute {
   out: GainNode
+  /** Delays the direct (non-bus) path by one compressor look-ahead while buses are in use, so it lines up with the bus paths. */
+  align: DelayNode | null
   dyn: AudioWorkletNode | null
   sends: Map<string, GainNode>
   keyFrom: BuiltChannel | null
@@ -161,6 +163,7 @@ export function attachProMix(graph: TimelineGraph, opts: { meter: boolean } = { 
       r.dyn.disconnect()
     }
     for (const b of buses.values()) { try { ch.output.disconnect(b.input) } catch { /* not connected */ } }
+    if (r.align) { try { ch.output.disconnect(r.align) } catch { /* not connected */ } r.align.disconnect(); r.align = null }
     r.out.disconnect()
     for (const s of r.sends.values()) s.disconnect()
     r.sends.clear()
@@ -212,18 +215,19 @@ export function attachProMix(graph: TimelineGraph, opts: { meter: boolean } = { 
     }
   }
 
-  function wireLane(ch: BuiltChannel, id: string, state: ProMixState, byId: Map<string, BuiltChannel>): void {
+  function wireLane(ch: BuiltChannel, id: string, state: ProMixState, byId: Map<string, BuiltChannel>, alignDirect: boolean): void {
     const lp = state.lanes[id]
     let r = routes.get(ch)
     if (!r) {
-      r = { out: ctx.createGain(), dyn: null, sends: new Map(), keyFrom: null, wired: '' }
+      r = { out: ctx.createGain(), align: null, dyn: null, sends: new Map(), keyFrom: null, wired: '' }
       routes.set(ch, r)
     }
     const needsDyn = laneNeedsDynamics(lp)
     const keyCh = needsDyn && lp?.sidechain.enabled && lp.sidechain.sourceLaneId ? byId.get(lp.sidechain.sourceLaneId) ?? null : null
     const route = lp && lp.route !== MASTER_ROUTE && buses.has(lp.route) ? lp.route : MASTER_ROUTE
     const sends = (lp?.sends ?? []).filter((s) => buses.has(s.busId))
-    const sig = JSON.stringify([needsDyn, keyCh ? laneIdOf.get(keyCh) : null, route, sends.map((s) => s.busId)])
+    const align = alignDirect && route === MASTER_ROUTE
+    const sig = JSON.stringify([needsDyn, keyCh ? laneIdOf.get(keyCh) : null, route, sends.map((s) => s.busId), align])
     if (r.wired !== sig) {
       teardownLane(ch, r)
       const dest = route === MASTER_ROUTE ? graph.master.input : buses.get(route)!.input
@@ -233,11 +237,17 @@ export function attachProMix(graph: TimelineGraph, opts: { meter: boolean } = { 
         ch.output.connect(r.dyn, 0, 0)
         if (keyCh) { keyCh.output.connect(r.dyn, 0, 1); r.keyFrom = keyCh }
       } else r.dyn = null
+      if (align) {
+        r.align = ctx.createDelay(0.05)
+        r.align.delayTime.value = busPathDelayFrames(ctx.sampleRate) / ctx.sampleRate
+        r.align.connect(dest)
+      }
+      const direct = r.align ?? dest
       if (!needsDyn && !sends.length) {
-        ch.output.connect(dest)
+        ch.output.connect(direct)
       } else {
         ;(r.dyn ?? ch.output).connect(r.out)
-        r.out.connect(dest)
+        r.out.connect(direct)
         for (const s of sends) {
           const g = ctx.createGain()
           r.out.connect(g)
@@ -262,7 +272,8 @@ export function attachProMix(graph: TimelineGraph, opts: { meter: boolean } = { 
     for (const ch of [...routes.keys()]) if (!laneIdOf.has(ch)) { teardownLane(ch, routes.get(ch)!); routes.delete(ch) }
     setBuses(st)
     setMaster(st)
-    graph.lanes.forEach((ch, i) => wireLane(ch, laneIds[i], st, byId))
+    const alignDirect = busesInUse(st)
+    graph.lanes.forEach((ch, i) => wireLane(ch, laneIds[i], st, byId, alignDirect))
     if (impulse) for (const ch of [...graph.lanes, graph.master, ...buses.values()]) setChannelImpulse(ch, impulse)
     return true
   }

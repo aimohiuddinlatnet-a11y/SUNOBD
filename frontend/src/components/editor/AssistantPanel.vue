@@ -3,18 +3,20 @@
 // audio/mixPro/assistantOps.ts. A request becomes a plan (a dry run on a copy of the project, shown line by line with
 // its fingerprint); nothing changes until Confirm; Confirm needs the plan's exact hash and the project to be the one
 // the plan was made on; the change is ONE undo step and has its own Undo.
-import { nextTick, ref } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEditorStore } from '../../stores/editor'
 import { assistantDeps } from '../../audio/mixPro/assistantDeps'
 import { PlanError, PlanStore, buildPlan, canUndoPlan, cancelPlan, confirmPlan, projectRevision } from '../../audio/mixPro/assistantOps'
 import type { Plan } from '../../audio/mixPro/assistantOps'
 import { parseChat } from '../../audio/mixPro/chatParse'
+import { buildContext, receiveEntry } from '../../audio/mixPro/assistantInbox'
+import * as inboxApi from '../../api/assistantInbox'
 
 interface Msg {
   id: number
   role: 'user' | 'assistant'
-  kind: 'text' | 'plan' | 'problem' | 'applied' | 'noChange' | 'undone' | 'refused' | 'cannotUndo' | 'undoMismatch' | 'cancelled'
+  kind: 'text' | 'plan' | 'problem' | 'applied' | 'noChange' | 'undone' | 'refused' | 'cannotUndo' | 'undoMismatch' | 'cancelled' | 'claudeRefused' | 'rejected'
   text?: string
   params?: Record<string, string | number>
   plan?: Plan
@@ -69,11 +71,17 @@ async function confirm(planId: string, hash: string): Promise<boolean> {
     const { project, plan } = await confirmPlan(plans, planId, hash, store.project, assistantDeps)
     store.project = project
     store.commitSnapshot()
+    if (plan.inboxId) void inboxApi.resolvePlan(plan.inboxId, 'applied').catch(() => undefined)
     if (plan.afterRevision === plan.revision) push({ role: 'assistant', kind: 'noChange' })
     else push({ role: 'assistant', kind: 'applied', plan })
     return true
   } catch (e) {
     push({ role: 'assistant', kind: 'refused', text: e instanceof PlanError ? e.code : 'ERROR', params: { detail: e instanceof Error ? e.message : String(e) } })
+    const failed = plans.get(planId)
+    if (failed?.inboxId && e instanceof PlanError && failed.state === 'pending' && ['STALE_REVISION', 'EXPIRED', 'INVALID_OP', 'NOT_FOUND', 'CONFLICT', 'LIMIT', 'UNSUPPORTED'].includes(e.code)) {
+      failed.state = 'cancelled'
+      void inboxApi.resolvePlan(failed.inboxId, e.code === 'STALE_REVISION' ? 'stale' : e.code === 'EXPIRED' ? 'expired' : 'invalid', e.code).catch(() => undefined)
+    }
     return false
   } finally {
     busy.value = false
@@ -82,8 +90,65 @@ async function confirm(planId: string, hash: string): Promise<boolean> {
 
 function cancel(plan: Plan): void {
   cancelPlan(plans, plan.id)
-  push({ role: 'assistant', kind: 'cancelled' })
+  if (plan.inboxId) void inboxApi.resolvePlan(plan.inboxId, 'rejected', 'the user rejected it').catch(() => undefined)
+  push({ role: 'assistant', kind: plan.inboxId ? 'rejected' : 'cancelled' })
 }
+
+// ---- plans from the user's own Claude client (off by default; the editor polls only while it is switched on) ----
+const acceptClaude = ref(false)
+const shareOutline = ref(false)
+const seenInbox = new Set<string>()
+let timer: ReturnType<typeof setInterval> | null = null
+let lastRevision = ''
+let pollBusy = false
+
+async function pushContext(force = false): Promise<void> {
+  const ctx = await buildContext(store.project, shareOutline.value)
+  const key = ctx.revision + (shareOutline.value ? 's' : 'n')
+  if (!force && key === lastRevision) return
+  await inboxApi.putContext(ctx)
+  lastRevision = key
+}
+async function pollInbox(): Promise<void> {
+  if (pollBusy || !acceptClaude.value) return
+  pollBusy = true
+  try {
+    await pushContext()
+    const { plans: waiting } = await inboxApi.getInbox()
+    for (const entry of waiting) {
+      if (seenInbox.has(entry.id)) continue
+      seenInbox.add(entry.id)
+      const r = await receiveEntry(entry, store.project, assistantDeps)
+      if (r.kind === 'plan') {
+        plans.add(r.plan)
+        push({ role: 'assistant', kind: 'plan', plan: r.plan })
+      } else {
+        push({ role: 'assistant', kind: 'claudeRefused', text: r.resolution, params: { detail: r.detail } })
+        void inboxApi.resolvePlan(entry.id, r.resolution, r.code).catch(() => undefined)
+      }
+    }
+  } catch {
+    // the backend is unreachable or the inbox is closed: try again on the next tick
+  } finally {
+    pollBusy = false
+  }
+}
+watch([acceptClaude, shareOutline], async ([on], [was]) => {
+  if (timer) { clearInterval(timer); timer = null }
+  if (on) {
+    lastRevision = ''
+    try { await pushContext(true) } catch { /* retried by the poll */ }
+    timer = setInterval(() => { void pollInbox() }, 2000)
+    void pollInbox()
+  } else if (was) {
+    lastRevision = ''
+    void inboxApi.putListening(false).catch(() => undefined)
+  }
+})
+onBeforeUnmount(() => {
+  if (timer) clearInterval(timer)
+  if (acceptClaude.value) void inboxApi.putListening(false).catch(() => undefined)
+})
 
 async function undo(plan: Plan): Promise<void> {
   if (!(await canUndoPlan(plan, store.project))) {
@@ -107,7 +172,7 @@ const examples = ['assistantChat.examples.mute', 'assistantChat.examples.duck', 
 function onKey(e: KeyboardEvent): void {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
 }
-defineExpose({ confirm, send, undo })
+defineExpose({ confirm, send, undo, pollInbox })
 </script>
 
 <template>
@@ -123,9 +188,11 @@ defineExpose({ confirm, send, undo })
         <template v-else>
           <p v-if="m.kind === 'problem'" class="max-w-[95%] rounded-lg bg-panel-2 px-2 py-1 text-text-dim" data-testid="assistant-problem">{{ t(`assistantChat.problem.${m.text}`, m.params ?? {}) }}</p>
           <p v-else-if="m.kind === 'refused'" class="max-w-[95%] rounded-lg border border-status-failed/50 px-2 py-1 text-status-failed" role="alert" data-testid="assistant-refused">{{ te(`assistantChat.refused.${m.text}`) ? t(`assistantChat.refused.${m.text}`) : m.text }}</p>
+          <p v-else-if="m.kind === 'claudeRefused'" class="max-w-[95%] rounded-lg border border-status-failed/50 px-2 py-1 text-status-failed" role="alert" data-testid="assistant-claude-refused">{{ m.text === 'stale' ? t('assistantChat.claude.refusedStale') : t('assistantChat.claude.refusedInvalid', m.params ?? {}) }}</p>
           <p v-else-if="m.kind === 'applied'" class="max-w-[95%] rounded-lg bg-status-done/10 px-2 py-1 text-status-done" data-testid="assistant-applied">{{ t('assistantChat.msg.applied') }}</p>
           <p v-else-if="m.kind !== 'plan'" class="max-w-[95%] rounded-lg bg-panel-2 px-2 py-1 text-text-dim">{{ t(`assistantChat.msg.${m.kind}`) }}</p>
           <div v-if="m.kind === 'plan' && m.plan" class="w-full rounded-lg border border-border/60 bg-panel-2/70 p-2" data-testid="assistant-plan">
+            <p v-if="m.plan.source === 'claude'" class="mb-1 rounded bg-accent1/15 px-1.5 py-0.5 text-[11px] font-medium text-text" data-testid="assistant-from-claude">{{ t('assistantChat.claude.from') }}<template v-if="m.plan.summary"> &mdash; {{ t('assistantChat.claude.summary', { text: m.plan.summary }) }}</template></p>
             <p class="mb-1 font-medium text-text">{{ t('assistantChat.plan.title', { n: m.plan.lines.length }) }}</p>
             <ol class="list-decimal space-y-0.5 pl-4 text-text">
               <li v-for="(l, i) in m.plan.lines" :key="i" data-testid="assistant-plan-line">{{ lineText(l.op, l.params) }}</li>
@@ -146,6 +213,14 @@ defineExpose({ confirm, send, undo })
         </template>
       </div>
     </div>
+    <details class="border-t border-border/40 px-3 py-1.5 text-[11px] text-text-dim" data-testid="assistant-claude-box">
+      <summary class="cursor-pointer select-none text-text">{{ t('assistantChat.claude.title') }} <span class="ml-1" data-testid="assistant-claude-status">{{ acceptClaude ? t('assistantChat.claude.status') : t('assistantChat.claude.statusOff') }}</span></summary>
+      <label class="mt-1 flex items-center gap-2 text-text"><input v-model="acceptClaude" type="checkbox" data-testid="assistant-claude-accept" />{{ t('assistantChat.claude.accept') }}</label>
+      <p class="mt-0.5">{{ t('assistantChat.claude.acceptHint') }}</p>
+      <label class="mt-1 flex items-center gap-2 text-text"><input v-model="shareOutline" type="checkbox" :disabled="!acceptClaude" data-testid="assistant-claude-share" />{{ t('assistantChat.claude.share') }}</label>
+      <p class="mt-0.5">{{ t('assistantChat.claude.shareHint') }}</p>
+      <p class="mt-1 font-medium text-status-failed" data-testid="assistant-claude-unverified">{{ t('assistantChat.claude.unverified') }}</p>
+    </details>
     <div class="flex flex-wrap gap-1 px-3 pb-1">
       <button v-for="k in examples" :key="k" type="button" class="rounded-full border border-border/60 px-2 py-0.5 text-[11px] text-text-dim hover:bg-panel-2" @click="draft = t(k)">{{ t(k) }}</button>
     </div>
