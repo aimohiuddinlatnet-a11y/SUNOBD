@@ -451,6 +451,10 @@ BACKEND_PY = ROOT / ".venv-backend" / "Scripts" / "python.exe"
 CLIP = ROOT / "qa" / "fixtures" / "vid" / "clip_015s.mp4"
 
 
+# the desktop UI session (WP09: video attestations are made by the trusted UI only); the tests act as the UI, MCP never has it
+UI_SECRET = "vt-ui-session-secret"
+
+
 @pytest.fixture
 def real_backend(tmp_path):
     if not BACKEND_PY.exists() or not CLIP.exists():
@@ -460,7 +464,7 @@ def real_backend(tmp_path):
         port = s.getsockname()[1]
     proc = subprocess.Popen([str(BACKEND_PY), str(Path(__file__).with_name("_real_backend.py")), str(ROOT / "source" / "backend"),
                              str(CLIP.parent), str(tmp_path), str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                            env={**os.environ, "PYTHONIOENCODING": "utf-8", "L23_UI_SESSION_SECRET": UI_SECRET})
     base = f"http://127.0.0.1:{port}"
     try:
         for _ in range(120):
@@ -498,7 +502,7 @@ async def test_real_fastapi_app_end_to_end(real_backend):
     base = real_backend
     att = json.dumps({"owns_or_licensed": True, "third_party_music_present": False, "allow_reference_audio": False})
     r = httpx.post(f"{base}{B}/assets", data={"attestation": att}, files={"file": ("movie.mp4", CLIP.read_bytes())},
-                   headers={"Idempotency-Key": "real-upload-1"}, timeout=60)
+                   headers={"Idempotency-Key": "real-upload-1", "X-L23-UI-Session": UI_SECRET}, timeout=60)
     assert r.status_code == 201, r.text
     asset_id = r.json()["asset_id"]
     assert _wait_job(base, r.json()["job_id"])["status"] == "done"
@@ -560,7 +564,7 @@ async def test_real_fastapi_app_arrange_tools_wp25c(real_backend):
     base = real_backend
     att = json.dumps({"owns_or_licensed": True, "third_party_music_present": False, "allow_reference_audio": False})
     r = httpx.post(f"{base}{B}/assets", data={"attestation": att}, files={"file": ("movie.mp4", CLIP.read_bytes())},
-                   headers={"Idempotency-Key": "real-upload-25c"}, timeout=60)
+                   headers={"Idempotency-Key": "real-upload-25c", "X-L23-UI-Session": UI_SECRET}, timeout=60)
     assert r.status_code == 201, r.text
     asset_id = r.json()["asset_id"]
     assert _wait_job(base, r.json()["job_id"])["status"] == "done"

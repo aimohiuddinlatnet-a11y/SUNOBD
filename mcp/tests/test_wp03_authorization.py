@@ -116,7 +116,7 @@ async def test_mcp_against_the_real_backend_cannot_use_unattested_audio_or_self_
     ui = {"X-L23-UI-Session": SECRET}  # the desktop UI (the test acts as it); MCP never gets this
     up = httpx.post(f"{base}/api/tracks/upload", files={"audio": ("a.wav", wav(), "audio/wav")}).json()["id"]
     gen = httpx.post(f"{base}/api/tracks", data={"model": "ace_step", "title": "own"},
-                     files={"audio": ("g.wav", wav(), "audio/wav")}).json()["id"]
+                     files={"audio": ("g.wav", wav(), "audio/wav")}, headers=ui).json()["id"]
     api = Api(Config(base_url=base), None)
     async with Client(build_server(api, PlanStore())) as c:
         async def t(_tool, **a):
