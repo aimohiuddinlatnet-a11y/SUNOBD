@@ -21,6 +21,7 @@ from .plans import APPROVAL_TASKS, ENGINES, TASKS, PlanError, PlanStore, build_s
 from .redact import clean_text, preview, redact
 from .approvals import ApprovalStore
 from .arrange_tools import register_arrange_tools
+from .studio_tools import register_studio_tools
 from .video_tools import register_video_tools
 
 log = logging.getLogger("l23_mcp")
@@ -297,7 +298,9 @@ def build_server(api: Api, store: PlanStore | None = None, approvals: ApprovalSt
                 "Do not submit anything; I will review the draft first.")
 
     register_video_tools(mcp, api, store, guarded)  # WP-09: 14 vs_* video-score tools
-    register_arrange_tools(mcp, api, approvals or ApprovalStore())  # WP-25C: 12 arrange/correct tools
+    approvals = approvals or ApprovalStore()
+    register_arrange_tools(mcp, api, approvals)  # WP-25C: 12 arrange/correct tools
+    register_studio_tools(mcp, api, approvals)  # MCP-004/006/007/008/010: general music tools
     return mcp
 
 

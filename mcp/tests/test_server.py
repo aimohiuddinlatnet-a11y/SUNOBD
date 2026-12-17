@@ -168,9 +168,10 @@ async def test_tool_surface_has_no_shell_or_path_tools(client):
     tools = (await client.list_tools()).tools
     names = {t.name for t in tools}
     from l23_mcp.arrange_tools import ARRANGE_TOOL_NAMES  # WP-25C
+    from l23_mcp.studio_tools import STUDIO_TOOL_NAMES  # MCP-004/006/007/008/010
     from l23_mcp.video_tools import TOOL_NAMES  # WP-09 adds the 14 vs_* tools (tests/test_video_tools.py covers them)
     assert names == {"system_capabilities", "engines_list", "library_search", "projects_list", "plan_job", "submit_job",
-                     "job_status", "job_cancel", "job_artifacts", "job_list", *TOOL_NAMES, *ARRANGE_TOOL_NAMES}
+                     "job_status", "job_cancel", "job_artifacts", "job_list", *TOOL_NAMES, *ARRANGE_TOOL_NAMES, *STUDIO_TOOL_NAMES}
     banned_names = ("shell", "exec", "run", "command", "subprocess", "file", "path", "consent", "model", "audio_bytes", "read")
     for t in tools:
         assert not any(b in t.name for b in banned_names), t.name
