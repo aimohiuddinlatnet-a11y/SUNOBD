@@ -13,6 +13,7 @@ from .api.routes_covers import router as covers_router
 from .api.routes_engines import router as engines_router
 from .api.routes_jobs import router as jobs_router
 from .api.routes_midi import router as midi_router
+from .api.routes_music_tools import router as music_tools_router
 from .api.routes_orchestrator import router as orchestrator_router
 from .api.routes_projects import router as projects_router
 from .api.routes_sa3_weights import router as sa3_weights_router
@@ -75,6 +76,7 @@ app.include_router(collections_router)
 app.include_router(tags_router)
 app.include_router(stems_router)
 app.include_router(midi_router)
+app.include_router(music_tools_router)  # read-only library search / tempo-key / MIDI summary (app/music_tools.py)
 app.include_router(projects_router)
 app.include_router(settings_router)
 app.include_router(system_router)
@@ -87,6 +89,7 @@ app.include_router(assistant_router)
 app.include_router(proxy_router)
 from .l23 import register_l23; register_l23(app)  # L23 rights/consent/audit layer (app/l23/)
 from .video_score import register_video_score; register_video_score(app)  # Cinematic Score Studio (app/video_score/)
+from .style import register_style; register_style(app)  # reference analysis + style profiles (app/style/)
 
 if FRONTEND_DIST_DIR.exists():
     # Registered last so the API routes above always win (see app/spa.py).

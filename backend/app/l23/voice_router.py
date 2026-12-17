@@ -13,11 +13,11 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict
 
 from .. import db
-from . import voice, voice_runtime, wiring
+from . import trust, voice, voice_runtime, wiring
 from .errors import SCHEMA_VERSION, ErrorCode, L23Error
 
 router = APIRouter(prefix="/api/l23/voice", tags=["l23-voice"])
-TRUSTED_UI_HEADER = "X-L23-Trusted-UI"
+TRUSTED_UI_HEADER = trust.UI_SESSION_HEADER
 
 
 def _wrap(**data: Any) -> dict:
@@ -25,10 +25,8 @@ def _wrap(**data: Any) -> dict:
 
 
 def _trusted(value: Optional[str], what: str) -> None:
-    # TRUSTED-UI-ONLY, same contract as /api/l23/consents/{id}/review (docs/L23_RIGHTS_DESIGN.md)
-    if not value:
-        raise L23Error(ErrorCode.RIGHTS_REQUIRED, f"{what} is only available from the trusted desktop UI",
-                       hint=f"Use the Voice Lab in the desktop app (it sends {TRUSTED_UI_HEADER}).", status=403)
+    # per-session secret from POST /api/l23/ui-session (app/l23/trust.py); MCP never has it
+    trust.require_trusted(value, what)
 
 
 class _Strict(BaseModel):

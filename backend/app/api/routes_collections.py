@@ -5,9 +5,12 @@ listing carries the ids of its collections (routes_tracks), and a collection her
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, HTTPException
+from typing import Optional
+
+from fastapi import APIRouter, Body, Header, HTTPException
 
 from .. import db
+from ..l23 import wiring as l23_wiring
 
 router = APIRouter(prefix="/api/collections", tags=["collections"])
 
@@ -39,10 +42,12 @@ async def rename_collection(collection_id: int, name: str = Body(..., embed=True
 
 
 @router.delete("/{collection_id}")
-async def delete_collection(collection_id: int):
+async def delete_collection(collection_id: int, x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor")):
     """Removes the collection; its tracks stay in the library."""
     if not db.delete_collection(collection_id):
         raise HTTPException(status_code=404, detail="collection not found")
+    l23_wiring.library_audit(x_l23_actor, "library.collection_delete", f"collection:{collection_id}",
+                             {"collection_id": collection_id})
     return {"deleted": True}
 
 

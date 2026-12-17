@@ -15,13 +15,15 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
-from .. import covers, db, tagging
+from .. import audiocheck, covers, db, tagging
 from ..config import MODELS
 from ..track_store import ALLOWED_AUDIO_EXT, _create_unique, _sanitize, store_track
-from ..l23 import store, voice
+from ..l23 import source_rights, store, voice
+from ..l23 import wiring as l23_wiring
+from ..l23.errors import L23Error
 from ..l23.voice_router import provenance_header
 
 router = APIRouter(prefix="/api/tracks", tags=["tracks"])
@@ -176,14 +178,20 @@ async def upload_track(
         try:
             with f:
                 shutil.copyfileobj(audio.file, f)
+            try:  # D-001: decode the stored file; malformed/truncated audio is refused and removed
+                facts = audiocheck.validate_file(audio_path, ext)
+            except audiocheck.AudioInvalid as exc:
+                audio_path.unlink(missing_ok=True)
+                raise HTTPException(status_code=400, detail=f"upload rejected: {exc}") from exc
             return db.insert_track(
                 model="upload",
                 title=track_title,
                 lyrics="",
                 seed=None,
-                duration_ms=None,
+                duration_ms=(facts["duration_s"] * 1000.0) if facts.get("duration_s") else None,
                 wall_ms=None,
-                params={"source": "user_upload"},
+                params={"source": "user_upload", "sha256": facts["sha256"], "size_bytes": facts["size_bytes"],
+                        **{k: facts[k] for k in ("sample_rate", "channels", "duration_s") if k in facts}},
                 audio_path=audio_path,
                 abc_path=None,
             )
@@ -234,8 +242,10 @@ async def tracks_usage(ids: str = Query(..., description="comma-separated track 
 
 
 @router.post("/trash/empty")
-async def empty_trash():
-    return {"purged": await asyncio.to_thread(db.purge_trash)}
+async def empty_trash(x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor")):
+    purged = await asyncio.to_thread(db.purge_trash)
+    l23_wiring.library_audit(x_l23_actor, "library.trash_empty", "trash", {"purged": purged})
+    return {"purged": purged}
 
 
 MAX_BULK_IDS = 1000
@@ -246,7 +256,7 @@ def _bad(detail: str) -> HTTPException:
 
 
 @router.post("/bulk")
-async def bulk_action(body: dict = Body(...)):
+async def bulk_action(body: dict = Body(...), x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor")):
     """One action on many tracks at once (see db.BULK_ACTIONS), all in one transaction. Answers with the tracks as
     they are afterwards and the ids that were not found."""
     ids = body.get("ids")
@@ -270,6 +280,9 @@ async def bulk_action(body: dict = Body(...)):
         if db.get_collection(collection_id) is None:
             raise HTTPException(status_code=404, detail="collection not found")
     rows, missing = await asyncio.to_thread(db.bulk_apply, ids, action, tag=tag, collection_id=collection_id)
+    if action in ("trash", "restore", "purge", "delete"):  # D-C2
+        l23_wiring.library_audit(x_l23_actor, f"library.bulk_{action}", f"tracks:{len(ids)}",
+                                 {"ids": ids, "missing": missing})
     marks = db.collection_ids_by_track()
     tag_map = db.tags_by_track()
     return {"data": [_row_to_dict(r, marks, tag_map) for r in rows], "missing": missing}
@@ -309,6 +322,7 @@ async def track_download(track_id: int, album: Optional[str] = Query(None, max_l
     # VOX-012: a track made with a voice profile is exported only while its consent allows 'export' (scope, project,
     # commercial flag, expiry); the provenance travels in X-L23-Provenance. Ordinary tracks: prov is None.
     prov = voice.track_gate(row, "export", project_id, commercial)
+    source_rights.gate_track(row, "export")  # E-06: an uploaded track needs a source-rights attestation to be exported
     if prov is not None:
         store.append_audit("ui", "voice.track_export", prov["voice_profile_id"], {"track_id": track_id,
                                                                                   "consent_id": prov["consent_id"]})
@@ -498,12 +512,15 @@ async def put_mix_settings(track_id: int, settings: dict = Body(...)):
 
 
 @router.delete("/{track_id}")
-async def delete_track(track_id: int, permanent: bool = Query(False)):
+async def delete_track(track_id: int, permanent: bool = Query(False),
+                       x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor")):
     """Moves the track to the trash; `?permanent=true` deletes it for good (files, stems, midi, row)."""
     if permanent:
         if not await asyncio.to_thread(db.delete_track, track_id):
             return JSONResponse({"error": "not found"}, status_code=404)
+        l23_wiring.library_audit(x_l23_actor, "library.track_purge", f"track:{track_id}", {"track_id": track_id})
         return {"deleted": True}
     if not db.trash_track(track_id):
         return JSONResponse({"error": "not found"}, status_code=404)
+    l23_wiring.library_audit(x_l23_actor, "library.track_trash", f"track:{track_id}", {"track_id": track_id})
     return {"trashed": True}

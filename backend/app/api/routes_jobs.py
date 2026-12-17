@@ -8,6 +8,7 @@ job is queued for all its takes (gen_queue.enqueue_song_cover). It is kept as sa
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
@@ -17,8 +18,9 @@ from typing import Any, Optional
 import httpx
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 
-from .. import db, gen_queue
+from .. import audiocheck, db, gen_queue
 from ..gen_queue import queue
+from ..l23 import trust as l23_trust
 from ..l23 import wiring as l23_wiring  # rights + idempotency hooks (app/l23/wiring.py)
 from .routes_tracks import _row_to_dict, check_upload_size
 
@@ -145,7 +147,8 @@ def _parse_spec(raw: Optional[str]) -> tuple[str, list[dict[str, Any]]]:
 
 @router.post("")
 async def submit(spec: Optional[str] = Form(None), audio: Optional[UploadFile] = File(None),
-                 idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+                 idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+                 ui_session: Optional[str] = Header(None, alias=l23_trust.UI_SESSION_HEADER)):
     engine, entries = _parse_spec(spec)
     ref: Optional[tuple[bytes, str]] = None
     if audio is not None and audio.filename is not None:
@@ -154,7 +157,12 @@ async def submit(spec: Optional[str] = Form(None), audio: Optional[UploadFile] =
         if data:
             ext = (audio.filename or "").rsplit(".", 1)[-1].lower() if "." in (audio.filename or "") else ""
             ref = (data, ext if re.fullmatch(r"[a-z0-9]{1,8}", ext) else "wav")
-    replay = l23_wiring.submit_gate(idempotency_key, engine, entries, ref[0] if ref else None)
+            try:  # D-001: malformed / truncated reference audio is refused before a job exists
+                await asyncio.to_thread(audiocheck.validate_bytes, data, ref[1])
+            except audiocheck.AudioInvalid as exc:
+                raise HTTPException(status_code=400, detail=f"reference audio rejected: {exc}") from exc
+    replay = l23_wiring.submit_gate(idempotency_key, engine, entries, ref[0] if ref else None,
+                                    trusted=l23_trust.is_trusted(ui_session))
     ids = replay if replay is not None else l23_wiring.submit_done(
         idempotency_key, engine, entries, ref[0] if ref else None, db.insert_jobs(engine, uuid.uuid4().hex, entries))
     if replay is None and ref is not None:
