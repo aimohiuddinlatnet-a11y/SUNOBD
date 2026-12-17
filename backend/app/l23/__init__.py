@@ -6,8 +6,10 @@ from .errors import ErrorCode, L23Error, install_error_handlers
 
 def register_l23(app) -> None:
     from .router import router
+    from .voice_router import router as voice_router
     install_error_handlers(app)
     app.include_router(router)
+    app.include_router(voice_router)
 
 
 __all__ = ["ErrorCode", "L23Error", "register_l23"]

@@ -37,3 +37,8 @@ external/prompt-assistant/uv.lock
 
 # The language the install scripts were asked to speak (scripts/install_console.ps1)
 .remiqora-lang
+
+# Voice runtime (docs/VOICE_RUNTIME_DECISION.md): isolated venv and optional upstream checkouts, never committed
+external/voice-venv/
+external/voice-rvc/
+external/voice-seed-vc/

@@ -59,6 +59,14 @@ class FakeStudioBackend:
             if body.get("commercial"):
                 return J({"schema_version": 1, "error": {"code": "CONSENT_REVOKED", "message": "consent has expired", "hint": "h"}}, 403)
             return J({"rights": {"checked": True, "consent_id": "c1", "expires_at": None}})
+        if (m, p) == ("GET", "/api/l23/voice/export-check"):  # VOX-012 dry run, mirrors the backend's typed answers
+            q = dict(req.url.params)
+            if q.get("track_id") == "3":
+                return J({"schema_version": 1, "error": {"code": "CONSENT_REVOKED", "message": "consent has expired", "hint": "h"}}, 403)
+            if q.get("commercial") == "true":
+                return J({"schema_version": 1, "error": {"code": "RIGHTS_REQUIRED", "message": "consent does not allow commercial use", "hint": "h"}}, 403)
+            return J({"schema_version": 1, "ok": True, "voice": q.get("track_id") == "2",
+                      "provenance": {"ai_voice_conversion": True, "consent_id": "c1", "audio_path": SECRET} if q.get("track_id") == "2" else None})
         if (m, p) == ("GET", "/api/tracks"):
             return J({"data": self.tracks})
         if (m, p) == ("GET", "/api/collections"):
@@ -163,6 +171,18 @@ async def test_voice_not_available_typed(env):
     r = await t(c, "voices_list")
     assert r["status"] == "not_available" and r["error"]["code"] == "NOT_AVAILABLE"
     assert r["error"]["details"]["missing_routes"] == ["GET /api/l23/voice-profiles"]
+
+
+async def test_vox012_voice_export_check_dry_run(env):
+    be, c = env
+    ok = await t(c, "voice_export_check", track_id=2)
+    assert ok["exportable"] and ok["voice"] and ok["provenance"]["ai_voice_conversion"]
+    assert SECRET not in json.dumps(ok)
+    com = await t(c, "voice_export_check", track_id=2, commercial=True)
+    assert not com["exportable"] and com["denied"]["code"] == "RIGHTS_REQUIRED"
+    exp = await t(c, "voice_export_check", track_id=3)
+    assert not exp["exportable"] and exp["denied"]["code"] == "CONSENT_REVOKED"
+    assert not be.writes()  # nothing exported or recorded
 
 
 # ---- MCP-006

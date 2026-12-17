@@ -46,7 +46,7 @@ def code_of(fn, *a, **k):
 
 
 def test_schema_versioned(fresh):
-    assert store.schema_version() == 1
+    assert store.schema_version() == 2  # v2 = voice module tables (app/l23/voice.py)
 
 
 def test_approved_ok(fresh):

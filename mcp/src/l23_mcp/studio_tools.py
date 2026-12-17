@@ -24,7 +24,7 @@ from .plans import PlanError, canonical_hash
 from .redact import clean_text, redact
 
 STUDIO_TOOL_NAMES = (
-    "voices_list", "voice_select",
+    "voices_list", "voice_select", "voice_export_check",
     "library_get_track", "collections_list", "library_propose_change", "library_apply_change", "library_change_log",
     "timeline_get", "timeline_propose_edit", "timeline_apply_edit", "timeline_propose_undo",
     "analysis_status", "analysis_propose", "analysis_apply", "analysis_cancel",
@@ -293,6 +293,27 @@ def register_studio_tools(mcp: Any, api: Api, approvals: ApprovalStore) -> None:
                 "rights": redact(chk.get("rights") or {}),
                 "use_with": {"tool": "plan_job", "parameters": {"voice_profile_id": voice_id, "purpose": purpose}},
                 "note": "Voice jobs are still never submitted from MCP: plan_job returns needs_desktop_approval."}
+
+    @tool
+    async def voice_export_check(track_id: int, project_id: int | None = None, commercial: bool = False) -> dict[str, Any]:
+        """VOX-012 dry run: may this library track be exported? Tracks made with a voice profile need a consent that
+        allows 'export' for the project and the commercial flag and has not expired or been revoked. Nothing is
+        exported or recorded; exporting itself is done in the desktop app."""
+        _int_id(track_id, "track_id")
+        q: dict[str, Any] = {"track_id": track_id, "commercial": "true" if commercial else "false"}
+        if project_id is not None:
+            q["project_id"] = str(_int_id(project_id, "project_id"))
+        try:
+            chk = await api.get("/api/l23/voice/export-check", params=q)
+        except ApiError as exc:
+            if exc.status == 404 and exc.code not in ("INVALID_INPUT",):
+                return not_available("voice export check", ["GET /api/l23/voice/export-check"], exc.hint)
+            return {"ok": True, "track_id": track_id, "exportable": False,
+                    "denied": {"code": exc.code, "message": clean_text(exc.message), "hint": clean_text(exc.hint)},
+                    "next_step": "Renew or widen the consent in the desktop app; this server cannot."}
+        return {"ok": True, "track_id": track_id, "exportable": True, "voice": bool(chk.get("voice")),
+                "provenance": redact(chk.get("provenance") or {}),
+                "note": "Export itself needs approval in the desktop app."}
 
     # ======================= MCP-006 library / project / playlist management ========================================
     @tool

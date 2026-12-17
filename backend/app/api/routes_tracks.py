@@ -21,6 +21,8 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from .. import covers, db, tagging
 from ..config import MODELS
 from ..track_store import ALLOWED_AUDIO_EXT, _create_unique, _sanitize, store_track
+from ..l23 import store, voice
+from ..l23.voice_router import provenance_header
 
 router = APIRouter(prefix="/api/tracks", tags=["tracks"])
 
@@ -288,12 +290,14 @@ async def track_audio(track_id: int):
     row = db.get_track(track_id)
     if not row or not Path(row["audio_path"]).exists():
         return JSONResponse({"error": "audio not found"}, status_code=404)
+    voice.track_gate(row, "playback")  # a deleted/revoked voice or a quarantined voice output is not served (VOX-011)
     return FileResponse(row["audio_path"])
 
 
 @router.get("/{track_id}/download")
 async def track_download(track_id: int, album: Optional[str] = Query(None, max_length=120), track_no: Optional[int] = Query(None, ge=1, le=999),
-                         format: Optional[str] = Query(None, pattern="^(mp3|flac|wav)$")):
+                         format: Optional[str] = Query(None, pattern="^(mp3|flac|wav)$"),
+                         project_id: Optional[str] = Query(None, max_length=64), commercial: bool = Query(False)):
     """The track as a download: a copy with title, artist, lyrics, cover-ready tags and the AI-generated
     marks written in. The artist is the app-wide setting. The stored file is not changed; if tagging
     is not possible (no ffmpeg) the original is served. With ?format=mp3|flac|wav the audio is converted
@@ -302,6 +306,19 @@ async def track_download(track_id: int, album: Optional[str] = Query(None, max_l
     src = Path(row["audio_path"]) if row else None
     if not row or not src or not src.exists():
         return JSONResponse({"error": "audio not found"}, status_code=404)
+    # VOX-012: a track made with a voice profile is exported only while its consent allows 'export' (scope, project,
+    # commercial flag, expiry); the provenance travels in X-L23-Provenance. Ordinary tracks: prov is None.
+    prov = voice.track_gate(row, "export", project_id, commercial)
+    if prov is not None:
+        store.append_audit("ui", "voice.track_export", prov["voice_profile_id"], {"track_id": track_id,
+                                                                                  "consent_id": prov["consent_id"]})
+        resp = await _track_download_inner(row, src, album, track_no, format)
+        resp.headers["X-L23-Provenance"] = provenance_header(prov)
+        return resp
+    return await _track_download_inner(row, src, album, track_no, format)
+
+
+async def _track_download_inner(row, src: Path, album: Optional[str], track_no: Optional[int], format: Optional[str]):
     src_ext = src.suffix.lower().lstrip(".")
     convert = bool(format) and format != src_ext
     ext = format if convert else src_ext

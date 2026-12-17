@@ -27,6 +27,8 @@ def check_voice_use(voice_profile_id: str, purpose: str, project_id: Optional[st
         consent = store.get_consent(profile["consent_id"]) if profile else None
     if profile is None or consent is None:
         raise L23Error(ErrorCode.RIGHTS_REQUIRED, "voice profile has no recorded consent")
+    if profile.get("deleted_at"):
+        raise L23Error(ErrorCode.CONSENT_REVOKED, "this voice profile was deleted")
     if profile["status"] == "revoked" or consent["status"] == "revoked" or consent["revoked_at"]:
         raise L23Error(ErrorCode.CONSENT_REVOKED, "consent for this voice was revoked")
     if profile["status"] != "active":
@@ -75,8 +77,10 @@ def revoke(consent_id: str, actor: str = "ui") -> list[int]:
         pids = [x["id"] for x in c.execute("SELECT id FROM voice_profile WHERE consent_id=?", (consent_id,))]
         c.execute("UPDATE voice_profile SET status='revoked' WHERE consent_id=?", (consent_id,))
         jobs = _jobs_for_profiles(c, pids)
+        from . import voice  # voice jobs/outputs/models of the same profiles (VOX-011), same transaction
+        vres = voice.on_revoke_locked(c, pids)
         store._append_audit(c, actor, "consent.revoke", consent_id,
-                            {"previous_status": r["status"], "voice_profiles": pids, "jobs_to_cancel": jobs})
+                            {"previous_status": r["status"], "voice_profiles": pids, "jobs_to_cancel": jobs, **vres})
         c.commit()
     return jobs
 

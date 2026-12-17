@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 
 from .. import db
 from .. import features, stems
+from ..l23 import voice
 
 router = APIRouter(prefix="/api/tracks", tags=["stems"])
 
@@ -77,6 +78,7 @@ async def stem_file(track_id: int, stem_name: str):
     row = db.get_track(track_id)
     if not row or not row["stems_json"]:
         raise HTTPException(status_code=404, detail="stems not found")
+    voice.track_gate(row, "playback")  # stems of a deleted/revoked voice are not served (VOX-011)
     path = json.loads(row["stems_json"]).get(stem_name)
     if not path or not Path(path).exists():
         raise HTTPException(status_code=404, detail="stem file not found")

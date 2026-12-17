@@ -69,6 +69,92 @@ _MIGRATIONS: dict[int, list[str]] = {
         )""",
         "CREATE INDEX IF NOT EXISTS idx_l23_voice_consent ON voice_profile(consent_id)",
     ],
+    # v2: voice module (app/l23/voice.py, docs/VOICE_STATUS.md). Audio files live under DATA_DIR/l23_voice/<profile>/
+    # named by sha256; no table stores a path. Rows are never removed so the audit chain keeps its subjects.
+    2: [
+        "ALTER TABLE voice_profile ADD COLUMN enrollment TEXT NOT NULL DEFAULT 'legacy'",
+        "ALTER TABLE voice_profile ADD COLUMN consent_revision INTEGER NOT NULL DEFAULT 1",
+        "ALTER TABLE voice_profile ADD COLUMN pitch_shift INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE voice_profile ADD COLUMN range_low_midi INTEGER",
+        "ALTER TABLE voice_profile ADD COLUMN range_high_midi INTEGER",
+        "ALTER TABLE voice_profile ADD COLUMN deleted_at TEXT",
+        """CREATE TABLE IF NOT EXISTS voice_challenge (
+            id TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL REFERENCES voice_profile(id),
+            phrase TEXT NOT NULL,
+            language TEXT NOT NULL,
+            issued_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            asset_id TEXT,
+            status TEXT NOT NULL DEFAULT 'issued'
+                CHECK (status IN ('issued','recorded','verified','rejected','expired')),
+            verified_by TEXT,
+            verified_at TEXT
+        )""",
+        """CREATE TABLE IF NOT EXISTS voice_asset (
+            id TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL REFERENCES voice_profile(id),
+            role TEXT NOT NULL CHECK (role IN ('challenge','sample','reference','train','holdout')),
+            source TEXT NOT NULL CHECK (source IN ('mic','upload','library')),
+            take_id TEXT NOT NULL,
+            sha256 TEXT NOT NULL,
+            sample_rate INTEGER NOT NULL,
+            channels INTEGER NOT NULL,
+            duration_s REAL NOT NULL,
+            provenance TEXT NOT NULL DEFAULT '{}',
+            status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','quarantined','deleted')),
+            created_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS voice_model (
+            id TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL REFERENCES voice_profile(id),
+            runtime TEXT NOT NULL,
+            job_id TEXT,
+            model_sha256 TEXT,
+            index_sha256 TEXT,
+            hyperparams TEXT NOT NULL DEFAULT '{}',
+            validation TEXT NOT NULL DEFAULT '{}',
+            consent_id TEXT NOT NULL,
+            consent_revision INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending_approval'
+                CHECK (status IN ('pending_approval','approved','rejected','quarantined','deleted')),
+            approved_by TEXT,
+            created_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS voice_job (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL CHECK (kind IN ('voice_convert','voice_train','voice_infer')),
+            runtime TEXT NOT NULL,
+            profile_id TEXT NOT NULL REFERENCES voice_profile(id),
+            consent_id TEXT NOT NULL,
+            consent_revision INTEGER NOT NULL,
+            purpose TEXT NOT NULL,
+            project_id TEXT,
+            commercial INTEGER NOT NULL DEFAULT 0,
+            params TEXT NOT NULL DEFAULT '{}',
+            status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN
+                ('queued','running','cancel_requested','canceled','failed','succeeded')),
+            error_code TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS voice_output (
+            id TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL REFERENCES voice_profile(id),
+            job_id TEXT NOT NULL,
+            consent_id TEXT NOT NULL,
+            consent_revision INTEGER NOT NULL,
+            sha256 TEXT NOT NULL,
+            provenance TEXT NOT NULL DEFAULT '{}',
+            status TEXT NOT NULL DEFAULT 'unpublished'
+                CHECK (status IN ('unpublished','exported','quarantined','deleted')),
+            created_at TEXT NOT NULL,
+            exported_at TEXT
+        )""",
+        "CREATE INDEX IF NOT EXISTS idx_l23_vasset_profile ON voice_asset(profile_id)",
+        "CREATE INDEX IF NOT EXISTS idx_l23_vjob_profile ON voice_job(profile_id)",
+        "CREATE INDEX IF NOT EXISTS idx_l23_vout_profile ON voice_output(profile_id)",
+    ],
 }
 
 _ready_for: Optional[int] = None  # id() of the connection the migrations were applied on
@@ -268,7 +354,8 @@ def get_voice_profile(profile_id: str) -> Optional[dict]:
 def list_voice_profiles() -> list[dict]:
     """Safe metadata only. The table has no audio paths; keep it that way."""
     with db._lock:
-        rows = conn().execute("SELECT id, name, owner, consent_id, model_version, status, created_at"
+        rows = conn().execute("SELECT id, name, owner, consent_id, model_version, status, created_at, enrollment,"
+                              " consent_revision, pitch_shift, range_low_midi, range_high_midi, deleted_at"
                               " FROM voice_profile ORDER BY created_at, id").fetchall()
     return [dict(r) for r in rows]
 

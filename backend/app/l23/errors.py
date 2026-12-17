@@ -35,6 +35,8 @@ class ErrorCode(str, Enum):
     # Cinematic Score Studio arrangement (docs/VID_ARRANGEMENT_API.md), appended
     ARRANGEMENT_CONFLICT = "ARRANGEMENT_CONFLICT"
     GPU_BUDGET_EXCEEDED = "GPU_BUDGET_EXCEEDED"
+    # Voice module (docs/VOICE_STATUS.md): the voice runtime, its pinned checkout or its approved weights are absent
+    NOT_AVAILABLE = "NOT_AVAILABLE"
 
 
 HTTP_STATUS = {
@@ -58,6 +60,7 @@ HTTP_STATUS = {
     ErrorCode.POLICY_VIOLATION: 422,
     ErrorCode.ARRANGEMENT_CONFLICT: 409,
     ErrorCode.GPU_BUDGET_EXCEEDED: 409,
+    ErrorCode.NOT_AVAILABLE: 409,
 }
 
 DEFAULT_HINTS = {
@@ -81,6 +84,7 @@ DEFAULT_HINTS = {
     ErrorCode.POLICY_VIOLATION: "The warp breaks the stretch/slew policy (scoring_config); nothing was rendered. Use a mode with a wider limit or fewer hit points, or regenerate at a closer tempo.",
     ErrorCode.ARRANGEMENT_CONFLICT: "Unresolved mandatory hits or blocking preflight conflicts: correct the hits, apply an alternative, or export with accept_unresolved (audited).",
     ErrorCode.GPU_BUDGET_EXCEEDED: "The arrangement's GPU budget (calls / wall time) is used up; tighten the request, correct fewer hits, or re-run later.",
+    ErrorCode.NOT_AVAILABLE: "The voice runtime or its approved model weights are not installed; see docs/VOICE_MODEL_APPROVAL_REQUEST.md. No audio was produced.",
 }
 
 # --- redaction -------------------------------------------------------------------------------------------------

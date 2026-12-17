@@ -198,7 +198,7 @@ async def test_tools_list_has_14_vs_tools_with_safe_schemas(vclient):
     tools = {t.name: t for t in (await vclient.list_tools()).tools}
     vs = {n: t for n, t in tools.items() if n.startswith("vs_") and n not in ARRANGE_TOOL_NAMES}  # WP-25C tools: test_arrange_tools.py
     assert set(vs) == set(TOOL_NAMES) and len(vs) == 14
-    assert len(tools) == 24 + 12 + 17  # 10 existing + 14 (WP-09) + 12 arrange/correct (WP-25C) + 17 studio
+    assert len(tools) == 24 + 12 + 18  # 10 existing + 14 (WP-09) + 12 arrange/correct (WP-25C) + 18 studio (incl. voice_export_check)
     banned = ("path", "file", "dir", "cmd", "command", "shell", "url", "uri", "token", "consent", "attest", "grant",
               "licen", "owns", "approve", "root_index", "relative")
     for n, t in vs.items():
