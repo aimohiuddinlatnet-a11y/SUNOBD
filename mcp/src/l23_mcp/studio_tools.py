@@ -27,8 +27,8 @@ STUDIO_TOOL_NAMES = (
     "voices_list", "voice_select", "voice_export_check",
     "library_get_track", "collections_list", "library_propose_change", "library_apply_change", "library_change_log",
     "timeline_get", "timeline_propose_edit", "timeline_apply_edit", "timeline_propose_undo",
-    "analysis_status", "analysis_propose", "analysis_apply", "analysis_cancel",
-    "capability_report", "resource_provenance")
+    "analysis_status", "analysis_propose", "analysis_apply", "analysis_cancel", "analysis_tempo_key", "midi_summary",
+    "assistant_draft", "capability_report", "resource_provenance")
 
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 PURPOSES = ("render", "preview", "training", "export")
@@ -36,7 +36,13 @@ LIBRARY_KINDS = ("track_update", "track_trash", "track_restore", "collection_cre
                  "collection_delete", "collection_add_track", "collection_remove_track", "project_create",
                  "project_rename")
 ANALYSIS_KINDS = ("stems", "midi")
-MIDI_SOURCES = ("mix", "vocals", "drums", "bass", "other")
+MIDI_SOURCES = ("full", "vocals", "drums", "bass", "other")  # "full" is the backend's whole-mix source (midi.FULL_SOURCE)
+DRAFT_TASKS = ("ace-song", "ace-instrumental", "yue2-song", "ace-music-song", "ace-music-instrumental", "sa3")
+DRAFT_TIMEOUT_S = 300.0
+DRAFT_FIELD_LIMIT = 8000
+LANG_RE = re.compile(r"^[a-z]{2,3}$")
+# an idea is words: a URL, a drive path or a home/data path is refused (the same rule as other free-text fields)
+URL_OR_PATH_RE = re.compile(r"(?i)(https?://|\bfile:|[A-Za-z]:[\\/]|\\\\|(?<![\w.:])/(?:home|Users|Volumes|mnt|tmp|var|opt|etc|root|data)/)")
 LIB_SCOPE, ACTOR = "library", {"X-L23-Actor": "mcp"}
 RETRYABLE = {"GPU_BUSY", "BACKEND_TIMEOUT", "BACKEND_UNREACHABLE", "ENGINE_TIMEOUT", "ENGINE_UNAVAILABLE"}
 MAX_TIMELINE_OPS = 50
@@ -90,8 +96,25 @@ def not_available(feature: str, missing_routes: list[str], hint: str) -> dict[st
     return out
 
 
+def _stretch(clip: dict[str, Any], data: dict[str, Any]) -> float:
+    """Timeline seconds per source second for a clip (mirrors frontend/src/audio/timelineTypes.ts stretchFactor)."""
+    bpm = float(data.get("bpm") or 120)
+    if clip.get("warpEnabled") and clip.get("originalBpm"):
+        return float(clip["originalBpm"]) / bpm
+    return 1.0
+
+
+def _is_note_clip(clip: dict[str, Any]) -> bool:
+    return clip.get("type") == "midi" or "notes" in clip
+
+
 def _apply_timeline_ops(data: dict[str, Any], ops: list[dict[str, Any]]) -> list[str]:
-    """Apply whitelisted edit ops to a project data dict in place; returns human lines. Raises PlanError."""
+    """Apply whitelisted edit ops to a project data dict in place; returns human lines. Raises PlanError.
+
+    Clip ops follow the frontend's project format (lanes -> clips with timelineStart/trimStart/trimEnd/fades/muted;
+    lane mixer settings in lane.settings; project bpm and loopRegion). Clip gain/pan does not exist in that format,
+    so it is not offered; lane gain (settings.volume) and lane pan (settings.pan) are.
+    """
     lanes = data.get("lanes")
     if not isinstance(lanes, list):
         raise PlanError("this project has no timeline lanes (it is not a timeline project)")
@@ -108,6 +131,13 @@ def _apply_timeline_ops(data: dict[str, Any], ops: list[dict[str, Any]]) -> list
             if isinstance(c, dict) and c.get("id") == cid:
                 return c
         raise PlanError(f"clip '{cid}' does not exist in lane '{lid}'")
+
+    def all_clip_ids() -> set[Any]:
+        return {c.get("id") for ln in lanes if isinstance(ln, dict) for c in (ln.get("clips") or []) if isinstance(c, dict)}
+
+    def new_id(nid: str) -> None:
+        if nid in all_clip_ids():
+            raise PlanError(f"clip id '{nid}' is already used in this project", "Choose a new_clip_id that is not in use.")
 
     for op in ops:
         kind = op["op"]
@@ -129,10 +159,79 @@ def _apply_timeline_ops(data: dict[str, Any], ops: list[dict[str, Any]]) -> list
             ln = lane_of(op["lane_id"])
             clip_of(op["lane_id"], op["clip_id"])
             ln["clips"] = [c for c in ln["clips"] if c.get("id") != op["clip_id"]]
+        elif kind == "split_clip":
+            ln = lane_of(op["lane_id"])
+            c = clip_of(op["lane_id"], op["clip_id"])
+            if _is_note_clip(c):
+                raise PlanError("split is not supported for note clips over MCP", "Split note clips in the desktop editor.")
+            new_id(op["new_clip_id"])
+            sf = _stretch(c, data)
+            offset = op["at"] - float(c["timelineStart"])
+            length = (float(c["trimEnd"]) - float(c["trimStart"])) * sf
+            if not 0 < offset < length:
+                raise PlanError("the split point must be inside the clip", f"The clip spans {round(length, 3)} s from its start.")
+            cut = float(c["trimStart"]) + offset / sf          # where the cut falls in the source audio
+            right = copy.deepcopy(c)
+            right.update(id=op["new_clip_id"], timelineStart=op["at"], trimStart=cut)
+            c["trimEnd"] = cut
+            if "fadeOutDuration" in c:
+                c["fadeOutDuration"] = 0                       # the left piece ends at the cut: no fade-out there
+            if "fadeInDuration" in right:
+                right["fadeInDuration"] = 0                    # the right piece starts at the cut: no fade-in there
+            ln["clips"].insert(ln["clips"].index(c) + 1, right)
+        elif kind == "duplicate_clip":
+            ln = lane_of(op["lane_id"])
+            src = clip_of(op["lane_id"], op["clip_id"])
+            new_id(op["new_clip_id"])
+            dup = copy.deepcopy(src)
+            dup.pop("linkId", None)                            # a copy is not linked to the original's notes
+            dup.update(id=op["new_clip_id"], timelineStart=op["timeline_start"])
+            ln["clips"].insert(ln["clips"].index(src) + 1, dup)
+        elif kind == "set_lane_gain":
+            settings = lane_of(op["lane_id"]).get("settings")
+            if not isinstance(settings, dict):
+                raise PlanError("this lane has no mixer settings")
+            settings["volume"] = op["gain"]
+        elif kind == "set_lane_pan":
+            settings = lane_of(op["lane_id"]).get("settings")
+            if not isinstance(settings, dict):
+                raise PlanError("this lane has no mixer settings")
+            settings["pan"] = op["pan"]
+        elif kind == "set_tempo":
+            data["bpm"] = op["bpm"]
+        elif kind == "set_loop_region":
+            if op["end"] <= op["start"]:
+                raise PlanError("loop end must be after loop start")
+            data["loopRegion"] = {"start": op["start"], "end": op["end"], "enabled": op["enabled"]}
         else:  # pragma: no cover - validated earlier
             raise PlanError(f"unknown op {kind}")
         lines.append(f"{kind} " + " ".join(f"{k}={v}" for k, v in op.items() if k != "op"))
     return lines
+
+
+TIMELINE_OPS: dict[str, tuple[str, ...]] = {
+    "rename_lane": ("lane_id", "name"),
+    "move_clip": ("lane_id", "clip_id", "timeline_start"),
+    "trim_clip": ("lane_id", "clip_id", "trim_start", "trim_end"),
+    "set_clip_fades": ("lane_id", "clip_id", "fade_in", "fade_out"),
+    "set_clip_muted": ("lane_id", "clip_id", "muted"),
+    "remove_clip": ("lane_id", "clip_id"),
+    "split_clip": ("lane_id", "clip_id", "at", "new_clip_id"),
+    "duplicate_clip": ("lane_id", "clip_id", "timeline_start", "new_clip_id"),
+    "set_lane_gain": ("lane_id", "gain"),
+    "set_lane_pan": ("lane_id", "pan"),
+    "set_tempo": ("bpm",),
+    "set_loop_region": ("enabled", "start", "end"),
+}
+# field -> (kind, low, high); seconds are 0..86400 as before, gain is linear 0..2, pan -1..1, tempo 30..300 BPM
+_OP_FIELD_RULES: dict[str, tuple[str, float, float]] = {
+    "lane_id": ("id", 0, 0), "clip_id": ("id", 0, 0), "new_clip_id": ("id", 0, 0), "name": ("name", 0, 0),
+    "muted": ("bool", 0, 0), "enabled": ("bool", 0, 0),
+    "gain": ("num", 0, 2), "pan": ("num", -1, 1), "bpm": ("num", 30, 300),
+    "timeline_start": ("num", 0, 86400), "at": ("num", 0, 86400),
+    "trim_start": ("num", 0, 86400), "trim_end": ("num", 0, 86400), "fade_in": ("num", 0, 86400),
+    "fade_out": ("num", 0, 86400), "start": ("num", 0, 86400), "end": ("num", 0, 86400),
+}
 
 
 def _clean_ops(ops: Any) -> list[dict[str, Any]]:
@@ -143,30 +242,26 @@ def _clean_ops(ops: Any) -> list[dict[str, Any]]:
         if not isinstance(raw, dict) or not isinstance(raw.get("op"), str):
             raise PlanError("each op must be an object with an 'op' name")
         k, o = raw["op"], {"op": raw["op"]}
-        allowed: dict[str, tuple[str, ...]] = {
-            "rename_lane": ("lane_id", "name"), "move_clip": ("lane_id", "clip_id", "timeline_start"),
-            "trim_clip": ("lane_id", "clip_id", "trim_start", "trim_end"),
-            "set_clip_fades": ("lane_id", "clip_id", "fade_in", "fade_out"),
-            "set_clip_muted": ("lane_id", "clip_id", "muted"), "remove_clip": ("lane_id", "clip_id")}
-        if k not in allowed:
-            raise PlanError(f"op '{k}' is not supported", f"Supported ops: {sorted(allowed)}")
-        extra = set(raw) - set(allowed[k]) - {"op"}
+        if k not in TIMELINE_OPS:
+            raise PlanError(f"op '{k}' is not supported", f"Supported ops: {sorted(TIMELINE_OPS)}")
+        extra = set(raw) - set(TIMELINE_OPS[k]) - {"op"}
         if extra:
             raise PlanError(f"op '{k}' does not accept {sorted(extra)}")
-        for f in allowed[k]:
+        for f in TIMELINE_OPS[k]:
             if f not in raw:
                 raise PlanError(f"op '{k}' needs '{f}'")
             v = raw[f]
-            if f in ("lane_id", "clip_id"):
+            kind, lo, hi = _OP_FIELD_RULES[f]
+            if kind == "id":
                 o[f] = _sid(v, f)
-            elif f == "name":
+            elif kind == "name":
                 o[f] = _name(v)
-            elif f == "muted":
+            elif kind == "bool":
                 if not isinstance(v, bool):
-                    raise PlanError("muted must be true or false")
+                    raise PlanError(f"{f} must be true or false")
                 o[f] = v
             else:
-                o[f] = _num(v, f, 0, 86400)
+                o[f] = _num(v, f, lo, hi)
         out.append(o)
     return out
 
@@ -210,12 +305,22 @@ def register_studio_tools(mcp: Any, api: Api, approvals: ApprovalStore) -> None:
     async def tracks() -> list[dict[str, Any]]:
         return (await api.get("/api/tracks")).get("data") or []
 
+    async def tracks_with_trash() -> list[dict[str, Any]]:
+        """Library tracks plus the trash: GET /api/tracks hides trashed rows, so trash/restore (D-C1) must look in both."""
+        live = await tracks()
+        try:
+            trashed = (await api.get("/api/tracks/trash")).get("data") or []
+        except ApiError:
+            trashed = []
+        return live + [t for t in trashed if t.get("id") not in {x.get("id") for x in live}]
+
     async def collections() -> list[dict[str, Any]]:
         return (await api.get("/api/collections")).get("data") or []
 
     def _track_rev(t: dict[str, Any]) -> str:
         return canonical_hash({"id": t.get("id"), "title": t.get("title"), "favorite": bool(t.get("favorite")),
-                               "tags": sorted(t.get("tags") or []), "trashed": t.get("trashed_at")})[:32]
+                               "tags": sorted(t.get("tags") or []),
+                               "trashed": t.get("deleted_at") or t.get("trashed_at")})[:32]
 
     def _proj_rev(p: dict[str, Any]) -> str:
         return canonical_hash({"id": p.get("id"), "name": p.get("name"), "updated_at": p.get("updated_at"),
@@ -338,7 +443,7 @@ def register_studio_tools(mcp: Any, api: Api, approvals: ApprovalStore) -> None:
 
     async def _target_rev(kind: str, tgt: dict[str, Any]) -> str:
         if kind.startswith("track_"):
-            t = next((x for x in await tracks() if x.get("id") == tgt["track_id"]), None)
+            t = next((x for x in await tracks_with_trash() if x.get("id") == tgt["track_id"]), None)
             if t is None:
                 raise ApiError("NOT_FOUND", "track not found", "Use an id from library_search.", 404)
             return _track_rev(t)
@@ -458,14 +563,19 @@ def register_studio_tools(mcp: Any, api: Api, approvals: ApprovalStore) -> None:
     async def timeline_get(project_id: int) -> dict[str, Any]:
         """Timeline project summary (lanes, clips, positions) and its revision hash. No audio, no source URLs."""
         p = await _project(project_id)
+        data = p.get("data") or {}
         return {"ok": True, "project": {"id": p.get("id"), "name": clean_text(str(p.get("name") or ""), 120),
-                                        "updated_at": p.get("updated_at")}, "revision": _proj_rev(p), **_tl_summary(p)}
+                                        "updated_at": p.get("updated_at")}, "revision": _proj_rev(p), "bpm": data.get("bpm"),
+                "loop_region": data.get("loopRegion"), **_tl_summary(p)}
 
     @tool
     async def timeline_propose_edit(project_id: int, ops: list[dict[str, Any]]) -> dict[str, Any]:
         """Propose timeline edits (dry run on the current data, nothing written). Ops: rename_lane{lane_id,name},
         move_clip{lane_id,clip_id,timeline_start}, trim_clip{...,trim_start,trim_end}, set_clip_fades{...,fade_in,fade_out},
-        set_clip_muted{...,muted}, remove_clip{lane_id,clip_id}. Apply with timeline_apply_edit."""
+        set_clip_muted{...,muted}, remove_clip{lane_id,clip_id}, split_clip{lane_id,clip_id,at,new_clip_id} (audio clips),
+        duplicate_clip{lane_id,clip_id,timeline_start,new_clip_id}, set_lane_gain{lane_id,gain 0-2},
+        set_lane_pan{lane_id,pan -1..1}, set_tempo{bpm 30-300}, set_loop_region{enabled,start,end}. Apply with
+        timeline_apply_edit."""
         pid = _int_id(project_id, "project_id")
         clean = _clean_ops(ops)
         p = await _project(pid)
@@ -553,7 +663,7 @@ def register_studio_tools(mcp: Any, api: Api, approvals: ApprovalStore) -> None:
                 "licence_flags": {"demucs": LICENCE_FLAGS["demucs"]}}
 
     @tool
-    async def analysis_propose(track_id: int, kind: str, source: str = "mix", force: bool = False,
+    async def analysis_propose(track_id: int, kind: str, source: str = "full", force: bool = False,
                                acknowledge_internal_use_only: bool = False) -> dict[str, Any]:
         """Propose a stem-separation (kind=stems) or MIDI-transcription (kind=midi, source=mix|vocals|drums|bass|other) job.
         Nothing starts until analysis_apply. Stems use Demucs weights whose licence is unresolved (B016): internal
@@ -608,7 +718,7 @@ def register_studio_tools(mcp: Any, api: Api, approvals: ApprovalStore) -> None:
                 "next_step": "Poll analysis_status; artifacts are listed only once the backend has produced them."}
 
     @tool
-    async def analysis_cancel(track_id: int, kind: str, source: str = "mix") -> dict[str, Any]:
+    async def analysis_cancel(track_id: int, kind: str, source: str = "full") -> dict[str, Any]:
         """Cancel a running stem or MIDI job of one track (stopping work needs no approval)."""
         tid = _int_id(track_id, "track_id")
         if kind not in ANALYSIS_KINDS:
@@ -617,6 +727,61 @@ def register_studio_tools(mcp: Any, api: Api, approvals: ApprovalStore) -> None:
             raise PlanError(f"source must be one of {list(MIDI_SOURCES)}")
         path = f"/api/tracks/{tid}/stems/cancel" if kind == "stems" else f"/api/tracks/{tid}/midi/{source}/cancel"
         return {"ok": True, "cancelled": True, "kind": kind, "backend": redact(await api.post(path, headers=ACTOR))}
+
+    # ======================= analysis read tools, MIDI summary, assistant draft (MCP-008 / MCP-009) =================
+    @tool
+    async def analysis_tempo_key(track_id: int) -> dict[str, Any]:
+        """Tempo (BPM) and key estimated from the track's audio on the CPU (a DSP estimate: no model, no GPU, no GPU gate).
+        Read-only. Tempo can be half or double the felt pulse; the key is weak for ambiguous material."""
+        tid = _int_id(track_id, "track_id")
+        res = await api.get(f"/api/library/tracks/{tid}/analysis")
+        return {"ok": True, "track_id": tid, "tempo_bpm": res.get("tempo_bpm"), "key": clean_text(str(res.get("key") or ""), 20) or None,
+                "key_correlation": res.get("key_correlation"), "analysed_seconds": res.get("analysed_seconds"),
+                "method": redact(res.get("method") or {}), "cached": bool(res.get("cached")),
+                "note": clean_text(str(res.get("note") or ""), 300), "ai_output": False}
+
+    @tool
+    async def midi_summary(track_id: int, source: str = "full") -> dict[str, Any]:
+        """Summary of a track's MIDI transcription for one source (full | vocals | drums | bass | other): note count,
+        pitch range, duration, tempo and time signature. Read-only; no notes and no file path are returned."""
+        tid = _int_id(track_id, "track_id")
+        if source not in MIDI_SOURCES:
+            raise PlanError(f"source must be one of {list(MIDI_SOURCES)}")
+        res = await api.get(f"/api/library/tracks/{tid}/midi/{source}/summary")
+        keys = ("format", "track_chunks", "ticks_per_quarter", "notes", "pitch_min", "pitch_max", "channels", "tempo_bpm",
+                "tempo_changes", "time_signature", "duration_s")
+        return {"ok": True, "track_id": tid, "source": source, "summary": redact({k: res.get(k) for k in keys}),
+                "ai_output": True, "note": "MIDI is transcribed from audio by an engine: check it against the audio."}
+
+    @tool
+    async def assistant_draft(task: str, idea: str, language: str | None = None) -> dict[str, Any]:
+        """Draft song lyrics, a caption or an engine prompt from an idea with the local prompt assistant (text only).
+        task: ace-song | ace-instrumental | yue2-song | ace-music-song | ace-music-instrumental | sa3. idea: 1-4000 characters
+        of words (no paths or URLs). language: optional two- or three-letter code (e.g. en, bn). Nothing is saved or
+        submitted; the draft comes back for review. Refused while a heavy GPU job is queued or running. The first call may
+        start the assistant's own local process."""
+        if task not in DRAFT_TASKS:
+            raise PlanError(f"task must be one of {list(DRAFT_TASKS)}")
+        if not isinstance(idea, str) or not 1 <= len(idea.strip()) <= 4000:
+            raise PlanError("idea must be 1-4000 characters")
+        if URL_OR_PATH_RE.search(idea):
+            raise PlanError("idea must not contain paths or URLs", "Describe the music in words.")
+        if language is not None and not (isinstance(language, str) and LANG_RE.match(language)):
+            raise PlanError("language must be a lowercase two- or three-letter code, e.g. en or bn")
+        busy = await gpu_busy()
+        if busy["busy"]:
+            return structured("GPU_BUSY", "a heavy GPU job is already queued or running (one at a time)", busy, True,
+                              "Wait for it (job_list) and draft again.")
+        body: dict[str, Any] = {"task": task, "idea": idea.strip()}
+        if language is not None:
+            body["language"] = language
+        res = await api.request("POST", "/api/assistant/v1/write", json_body=body, timeout=DRAFT_TIMEOUT_S)
+        fields = res.get("fields") if isinstance(res, dict) and isinstance(res.get("fields"), dict) else {}
+        clean = {str(k)[:40]: clean_text(v, DRAFT_FIELD_LIMIT) for k, v in fields.items() if isinstance(v, str)}
+        return {"ok": True, "status": "draft", "task": task, "fields": clean, "ai_output": True, "saved": False,
+                "submitted": False, "model": clean_text(str(res.get("model") or ""), 120) or None,
+                "device": clean_text(str(res.get("device") or ""), 20) or None,
+                "next_step": "Review the draft. Nothing was saved or submitted; plan_job and submit_job come only after you accept it."}
 
     # ======================= MCP-010 capability report + resource provenance ========================================
     async def _report() -> dict[str, Any]:

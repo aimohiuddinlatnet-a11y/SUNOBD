@@ -22,6 +22,7 @@ from .redact import clean_text, preview, redact
 from .approvals import ApprovalStore
 from .arrange_tools import register_arrange_tools
 from .studio_tools import register_studio_tools
+from .strict_args import install_strict_arguments
 from .video_tools import register_video_tools
 
 log = logging.getLogger("l23_mcp")
@@ -38,6 +39,13 @@ def _page(items: list[Any], limit: int, cursor: str | None) -> tuple[list[Any], 
         raise ApiError("INVALID_INPUT", "cursor is not valid", "Pass the next_cursor value from the previous page.")
     end = start + limit
     return items[start:end], (str(end) if end < len(items) else None)
+
+
+def _cursor_offset(cursor: str | None) -> int:
+    try:
+        return max(0, int(cursor)) if cursor else 0
+    except ValueError:
+        raise ApiError("INVALID_INPUT", "cursor is not valid", "Pass the next_cursor value from the previous page.")
 
 
 def _track(t: dict[str, Any]) -> dict[str, Any]:
@@ -112,14 +120,13 @@ def build_server(api: Api, store: PlanStore | None = None, approvals: ApprovalSt
     @mcp.tool()
     @guarded
     async def library_search(query: str = "", limit: int = 20, cursor: str | None = None) -> dict[str, Any]:
-        """Search the track library by title, tag, model or lyrics text. Returns ids and short previews, paginated."""
-        data = (await api.get("/api/tracks")).get("data") or []
-        q = query.strip().lower()[:200]
-        if q:
-            data = [t for t in data if q in " ".join([str(t.get("title") or ""), str(t.get("model") or ""),
-                                                      " ".join(t.get("tags") or []), str(t.get("lyrics") or "")]).lower()]
-        page, nxt = _page(data, limit, cursor)
-        return {"ok": True, "total": len(data), "tracks": [_track(t) for t in page], "next_cursor": nxt}
+        """Search the library: every word of the query must match a title, tag, model or lyrics text (server-side,
+        /api/library/search). Returns ids and short previews, paginated; pass next_cursor back to go on."""
+        snap = await api.get("/api/library/search", params={
+            "q": query.strip()[:200], "limit": max(1, min(int(limit), MAX_LIMIT)), "offset": _cursor_offset(cursor)})
+        nxt = snap.get("next_offset")
+        return {"ok": True, "total": snap.get("total", 0), "tracks": [_track(t) for t in (snap.get("data") or [])],
+                "next_cursor": None if nxt is None else str(nxt)}
 
     @mcp.tool()
     @guarded
@@ -300,7 +307,8 @@ def build_server(api: Api, store: PlanStore | None = None, approvals: ApprovalSt
     register_video_tools(mcp, api, store, guarded)  # WP-09: 14 vs_* video-score tools
     approvals = approvals or ApprovalStore()
     register_arrange_tools(mcp, api, approvals)  # WP-25C: 12 arrange/correct tools
-    register_studio_tools(mcp, api, approvals)  # MCP-004/006/007/008/010: general music tools
+    register_studio_tools(mcp, api, approvals)  # MCP-004/006/007/008/009/010: general music tools
+    install_strict_arguments(mcp)  # D-C7: unknown parameters and wrong types are typed errors, checked before any call
     return mcp
 
 

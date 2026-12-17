@@ -45,9 +45,11 @@ class Api:
         await self._c.aclose()
 
     async def request(self, method: str, path: str, *, json_body: Any = None, data: dict | None = None,
-                      headers: dict | None = None, params: dict | None = None) -> Any:
+                      headers: dict | None = None, params: dict | None = None, timeout: float | None = None) -> Any:
+        # timeout: a per-call limit in seconds (long engine calls); None keeps the client's own limit
+        t = httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
         try:
-            r = await self._c.request(method, path, json=json_body, data=data, headers=headers, params=params)
+            r = await self._c.request(method, path, json=json_body, data=data, headers=headers, params=params, timeout=t)
         except httpx.ConnectError:
             raise ApiError("BACKEND_UNREACHABLE", "The L23 backend is not reachable on the configured local URL.",
                            "Start the L23 Music Studio backend (or desktop app), then retry.") from None

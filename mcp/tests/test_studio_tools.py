@@ -68,7 +68,14 @@ class FakeStudioBackend:
             return J({"schema_version": 1, "ok": True, "voice": q.get("track_id") == "2",
                       "provenance": {"ai_voice_conversion": True, "consent_id": "c1", "audio_path": SECRET} if q.get("track_id") == "2" else None})
         if (m, p) == ("GET", "/api/tracks"):
-            return J({"data": self.tracks})
+            return J({"data": [x for x in self.tracks if not x.get("deleted_at")]})  # the real backend hides the trash
+        if (m, p) == ("GET", "/api/tracks/trash"):
+            return J({"data": [x for x in self.tracks if x.get("deleted_at")]})
+        if (m, p) == ("POST", "/api/tracks/bulk") and body.get("action") == "restore":
+            for x in self.tracks:
+                if x["id"] in body["ids"]:
+                    x["deleted_at"] = None
+            return J({"data": [x for x in self.tracks if x["id"] in body["ids"]], "missing": []})
         if (m, p) == ("GET", "/api/collections"):
             return J({"data": self.collections})
         if (m, p) == ("GET", "/api/jobs"):
@@ -78,6 +85,9 @@ class FakeStudioBackend:
             t.update({k: v for k, v in body.items()})
             return J(t)
         if p.startswith("/api/tracks/") and m == "DELETE":
+            for x in self.tracks:
+                if x["id"] == int(p.split("/")[3]):
+                    x["deleted_at"] = "2030-01-01T00:00:00Z"
             return J({"trashed": True})
         if p.startswith("/api/collections/") and p.endswith("/tracks/2") and m == "PUT":
             self.collections[0]["track_ids"].append(2)
@@ -97,7 +107,19 @@ class FakeStudioBackend:
             return J(self.stems)
         if p == "/api/tracks/1/midi/status":
             return J({"sources": {"mix": {"status": "idle"}}, "urls": {}, "available": ["mix"]})
-        if p in ("/api/tracks/1/stems", "/api/tracks/1/midi/mix") and m == "POST":
+        if p == "/api/library/tracks/1/analysis":
+            return J({"track_id": 1, "tempo_bpm": 96.0, "key": "A minor", "key_correlation": 0.8, "analysed_seconds": 12.0,
+                      "method": {"tempo": "librosa", "key": "KS"}, "cached": False, "audio_path": SECRET})
+        if p == "/api/library/tracks/1/midi/full/summary":
+            return J({"track_id": 1, "source": "full", "format": 1, "track_chunks": 2, "ticks_per_quarter": 480, "notes": 3,
+                      "pitch_min": 60, "pitch_max": 72, "channels": [1], "tempo_bpm": 120.0, "tempo_changes": 0,
+                      "time_signature": "4/4", "duration_s": 2.0, "path": SECRET})
+        if p == "/api/assistant/v1/write" and m == "POST":
+            if body.get("task") == "sa3":
+                return J({"detail": "boom"}, 422)
+            return J({"task": body["task"], "fields": {"lyrics": "la la\nla", "caption": "warm jazz trio at " + SECRET},
+                      "tokens": 10, "took_ms": 5, "device": "cpu", "model": "small-local"})
+        if p in ("/api/tracks/1/stems", "/api/tracks/1/midi/full") and m == "POST":
             return J({"status": "running", "error": None})
         if p == "/api/tracks/1/stems/cancel":
             return J({"cancelled": True})
@@ -225,6 +247,20 @@ async def test_library_scoped_kinds_and_refusals(env):
     assert gt["track"]["provenance"]["ai_output"] is True and SECRET not in json.dumps(gt)
 
 
+async def test_track_trash_and_restore_work_for_trashed_tracks(env):
+    """D-C1 regression: the backend hides trashed rows from GET /api/tracks; trash apply and restore must still find them."""
+    be, c = env
+    pr = await t(c, "library_propose_change", kind="track_trash", track_id=2)
+    assert pr["status"] == "proposed"
+    ok = await t(c, "library_apply_change", approval_id=pr["approval_id"], expected_hash=pr["change_hash"])
+    assert ok.get("applied") is True and be.tracks[1]["deleted_at"], ok
+    assert ok["revision"] != ok["previous_revision"]
+    rp = await t(c, "library_propose_change", kind="track_restore", track_id=2)
+    assert rp["status"] == "proposed", rp
+    rk = await t(c, "library_apply_change", approval_id=rp["approval_id"], expected_hash=rp["change_hash"])
+    assert rk.get("applied") is True and not be.tracks[1]["deleted_at"], rk
+
+
 # ---- MCP-007
 async def test_timeline_edit_stale_and_undo(env):
     be, c = env
@@ -283,7 +319,7 @@ async def test_analysis_flow_licence_and_gpu_gate(env):
     st = await t(c, "analysis_status", track_id=1)
     assert st["stems"]["artifacts"] == [{"name": "vocals", "endpoint": "GET /api/tracks/1/stems/vocals"}]
     assert (await t(c, "analysis_propose", track_id=1, kind="midi", source="../x"))["error"]["code"] == "INVALID_INPUT"
-    md = await t(c, "analysis_propose", track_id=1, kind="midi", source="mix")
+    md = await t(c, "analysis_propose", track_id=1, kind="midi", source="full")
     assert (await t(c, "analysis_apply", track_id=2, approval_id=md["approval_id"], expected_hash=md["change_hash"]))["error"]["details"]["reason"] == "APPROVAL_MISMATCH"
     assert (await t(c, "analysis_cancel", track_id=1, kind="stems"))["cancelled"]
 
