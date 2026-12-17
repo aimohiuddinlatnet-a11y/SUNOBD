@@ -1,0 +1,44 @@
+# Backend
+backend/.venv/
+backend/logs/
+backend/data/
+backend/.env
+__pycache__/
+*.pyc
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# External model repos (cloned + patched by setup_models.ps1, not vendored)
+external/ACE-Step-1.5/
+external/audio.cpp/
+external/Demucs/
+# stable-diffusion.cpp's sd-server + Z-Image-Turbo weights for covers (a junction to E:\ai\sdcpp on the dev box)
+external/sdcpp
+# ACE Music V1 Flash: bin/, src/ (+ .venv), models/ (a junction to E:\AI\ACEMusic on the dev box)
+external/acemusic
+
+# Editor/OS
+.DS_Store
+Thumbs.db
+*.log
+
+# Claude Code local settings (session permissions/config, not project-relevant)
+.claude/
+
+# Stable Audio 3 server (our code; its venv and generated files are not)
+external/sa3-server/.venv/
+external/sa3-server/output/
+external/sa3-server/output-cpu/
+external/sa3-server/uv.lock
+external/prompt-assistant/.venv/
+external/prompt-assistant/uv.lock
+
+# The language the install scripts were asked to speak (scripts/install_console.ps1)
+.remiqora-lang
+
+# Voice runtime (docs/VOICE_RUNTIME_DECISION.md): isolated venv and optional upstream checkouts, never committed
+external/voice-venv/
+external/voice-rvc/
+external/voice-seed-vc/
