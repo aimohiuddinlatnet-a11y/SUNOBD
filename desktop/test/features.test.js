@@ -379,3 +379,7 @@ test('the engine step counts an install with v0.8 model specs left over as broke
   fs.writeFileSync(path.join(L.yue2, 'model_specs', 'vietneu_tts.json'), '{}');
   assert.equal(await step.verify(), false);
 });
+
+test("YuE2 is not pre-ticked: company use is blocked until written permission (CLAUDE.md)", () => {
+  assert.equal(DEFAULT_SELECTION.yue2, false);
+});

@@ -38,7 +38,7 @@ const FEATURE_COMPONENTS = { yue2: ['engine', 'weights'], demucs: ['demucs'], ac
  * First-run defaults: everything but the arranger's base models and Stable Audio 3, YuE2 in q8_0 only. Covers start
  * off here; the first-run screen ticks them on a card with enough memory (8 GB) and on Apple Silicon.
  */
-const DEFAULT_SELECTION = Object.freeze({ yue2: true, yue2Precisions: ['q8_0'], demucs: true, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [] });
+const DEFAULT_SELECTION = Object.freeze({ yue2: false, yue2Precisions: ['q8_0'], demucs: true, aceBase: false, aceXl: false, stableAudio: false, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [] });
 
 /** Covers need a pinned sd.cpp build for the platform. */
 const coverOffered = (manifest, platform) => !!(manifest.cover && manifest.cover.assets[platform]);

@@ -22,6 +22,8 @@ extraResources:
     to: frontend
   - from: resources/patches
     to: patches
+  - from: resources/legal
+    to: legal
   # Stable Audio 3's server and the prompt assistant: uv projects installed from these sources at setup
   - from: resources/sa3-server
     to: sa3-server
@@ -32,7 +34,7 @@ win:
   target:
     - target: nsis
       arch: [x64]
-  icon: build/icon.png
+  icon: build/icon.ico   # PLAIN PLACEHOLDER (see build/ICON_TODO.md)
 nsis:
   oneClick: true            # per-user install, no administrator prompt
   perMachine: false

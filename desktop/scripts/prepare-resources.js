@@ -21,7 +21,7 @@ fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 
 // Top-level backend entries that are local state, not source.
-const LOCAL_ONLY = new Set(['.venv', '.env', 'data', 'logs', 'run.bat', 'run.sh']);
+const LOCAL_ONLY = new Set(['.venv', '.env', 'data', 'logs', 'run.bat', 'run.sh', '.pytest_cache', '.env.example']);
 const backendSrc = path.join(root, 'backend');
 fs.cpSync(backendSrc, path.join(out, 'backend'), {
   recursive: true,
@@ -67,6 +67,12 @@ fs.cpSync(assistantSrc, path.join(out, 'prompt-assistant'), {
     return !rel.split(path.sep).includes('__pycache__') && !rel.endsWith('.pyc');
   },
 });
+
+// Licence texts shipped with the installer (own MIT licence, third-party notices, FFmpeg LGPL notice).
+fs.mkdirSync(path.join(out, 'legal'), { recursive: true });
+for (const [from, to] of [[path.join(root, 'LICENSE'), 'LICENSE'], [path.join(root, 'THIRD_PARTY_NOTICES.md'), 'THIRD_PARTY_NOTICES.md'], [path.join(root, '..', 'docs', 'FFMPEG_LICENSING.md'), 'FFMPEG_LICENSING.md']]) {
+  if (fs.existsSync(from)) fs.copyFileSync(from, path.join(out, 'legal', to)); else console.warn(`warning: ${from} not found, not shipped`);
+}
 
 // Guard: fail the build rather than ship personal data.
 const forbidden = [];

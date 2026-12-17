@@ -20,9 +20,9 @@ const escHtml = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<':
 /** The page the browser shows after the redirect: the user goes back to the app; a failure says why. */
 function donePage(ok, reason = '') {
   const [en, ru] = ok
-    ? ['Signed in. You can close this tab and go back to Remiqora.', 'Вход выполнен. Закройте вкладку и вернитесь в Remiqora.']
-    : ['Sign-in did not finish. Go back to Remiqora and try again.', 'Вход не завершён. Вернитесь в Remiqora и попробуйте ещё раз.'];
-  return `<!doctype html><meta charset="utf-8"><title>Remiqora</title>
+    ? ['Signed in. You can close this tab and go back to L23 Music Studio.', 'Вход выполнен. Закройте вкладку и вернитесь в L23 Music Studio.']
+    : ['Sign-in did not finish. Go back to L23 Music Studio and try again.', 'Вход не завершён. Вернитесь в L23 Music Studio и попробуйте ещё раз.'];
+  return `<!doctype html><meta charset="utf-8"><title>L23 Music Studio</title>
 <body style="font:16px/1.5 system-ui,sans-serif;background:#0f0f14;color:#ececf1;display:grid;place-items:center;height:100vh;margin:0">
 <div style="max-width:32rem;padding:24px"><p>${en}</p><p>${ru}</p>${reason ? `<p style="color:#9a9aab;font-size:14px">${escHtml(reason)}</p>` : ''}</div></body>`;
 }

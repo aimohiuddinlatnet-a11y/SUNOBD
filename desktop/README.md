@@ -1,4 +1,4 @@
-# Remiqora desktop app (experimental)
+# L23 Music Studio desktop app (experimental)
 
 An Electron shell around the Remiqora backend and web UI. It opens a real window instead of a browser tab and
 replaces `setup_prereqs` / `setup_models` for people who do not want a terminal:
@@ -43,7 +43,7 @@ The install folder is chosen on the first-run screen and remembered in Electron'
 
 ```bash
 cd frontend && npm ci && cd ../desktop && npm ci
-npm run dist        # Windows: dist/Remiqora-Setup-<version>.exe (NSIS, per user, no administrator prompt)
+npm run dist        # Windows: dist/L23-Music-Studio-Setup.exe (NSIS, per user, no administrator prompt)
 npm run dist:dir    # unpacked app in dist/win-unpacked, handy for testing
 ```
 
