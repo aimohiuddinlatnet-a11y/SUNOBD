@@ -61,7 +61,7 @@ const corrAfter = computed(() => (props.correction?.status === 'done' && sel.val
     </div>
     <p class="text-xs text-text-dim">{{ t(band.frameKnown ? 'scoreStudio.hits.band' : 'scoreStudio.hits.bandNoFps', { ms: band.ms.toFixed(1), frame: band.frameMs === null ? '-' : band.frameMs.toFixed(1) }) }}</p>
     <p v-if="!rows.length" class="text-sm text-text-dim">{{ t('scoreStudio.hits.none') }}</p>
-    <div v-else class="max-h-72 overflow-auto rounded-lg border border-border">
+    <div v-else class="relative max-h-72 overflow-auto rounded-lg border border-border">
       <table class="w-full text-sm">
         <thead class="sticky top-0 bg-panel text-xs text-text-dim">
           <tr>

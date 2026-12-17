@@ -267,3 +267,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
     transform: none;
   }
 }
+
+/* Bangla conjuncts and vowel signs stack above and below the baseline: the compact Tailwind leading (1.33 at text-xs) makes them touch. */
+html:lang(bn) .text-xs { line-height: 1.65; }
+html:lang(bn) .text-sm { line-height: 1.7; }

@@ -7,6 +7,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ClassFreeze, ClusterOption, ClusterPolicy, ClusterReport } from '../../../api/videoScore'
 import { formatUs } from './studioMath'
+import { classFreezeState } from './studioHits'
 import CodeText from './CodeText.vue'
 import ReasonHelp from './ReasonHelp.vue'
 import TechDetail from './TechDetail.vue'
@@ -76,10 +77,12 @@ const fz = computed(() => {
   if (!f) return null
   const sum = (p: string) => Object.entries(f.counts ?? {}).filter(([k]) => k.startsWith(p)).reduce((s, [, n]) => s + n, 0)
   const pc = f.post_check
+  const state = classFreezeState(f)
   return {
     hash: f.sha256, counts: t('scoreStudio.cluster.freezeCounts', { m: sum('mandatory'), p: sum('preferred'), o: sum('optional') }),
-    checkText: !pc ? t('scoreStudio.cluster.freezeNone') : pc.ok ? t('scoreStudio.cluster.freezeOk', { n: pc.rows ?? 0 }) : t('scoreStudio.cluster.freezeBad', { n: pc.mismatches?.length ?? 0 }),
-    bad: !!pc && !pc.ok,
+    checkText: !pc ? t('scoreStudio.cluster.freezeNone') : state === 'ok' ? t('scoreStudio.cluster.freezeOk', { n: pc.rows ?? 0 }) : pc.ok === false ? t('scoreStudio.cluster.freezeBad', { n: pc.mismatches?.length ?? 0 }) : t('scoreStudio.cluster.freezeBadOther'),
+    bad: state === 'bad',
+    compare: pc?.sha256_pre && pc?.sha256_post ? t('scoreStudio.cluster.freezeCompare', { pre: pc.sha256_pre.slice(0, 10), post: pc.sha256_post.slice(0, 10), same: t(pc.sha256_pre === pc.sha256_post ? 'scoreStudio.cluster.freezeSame' : 'scoreStudio.cluster.freezeDiff') }) : null,
   }
 })
 const onPick = (id: string, v: string) => emit('select', id, v === '' ? null : (v as Treatment))
@@ -95,6 +98,7 @@ const onPick = (id: string, v: string) => emit('select', id, v === '' ? null : (
       <template v-if="fz">
         <p>{{ t('scoreStudio.cluster.freezeBody', { counts: fz.counts }) }}</p>
         <p :class="fz.bad ? 'font-medium text-status-failed' : 'text-text-dim'" :role="fz.bad ? 'alert' : undefined" data-testid="freeze-check">{{ fz.checkText }}</p>
+        <p v-if="fz.compare" :class="fz.bad ? 'font-medium text-status-failed' : 'text-text-dim'" class="font-mono tabular-nums" data-testid="freeze-compare">{{ fz.compare }}</p>
         <p class="text-text-dim">{{ t('scoreStudio.cluster.freezeHash') }}: <TechDetail :text="fz.hash" /></p>
       </template>
       <p v-else class="text-text-dim">{{ t('scoreStudio.cluster.freezeMissing') }}</p>
@@ -103,6 +107,7 @@ const onPick = (id: string, v: string) => emit('select', id, v === '' ? null : (
 
     <p v-if="!views.length" class="text-xs text-text-dim" data-testid="cluster-none">{{ t('scoreStudio.cluster.none') }}</p>
 
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-3 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
     <article v-for="v in views" :key="v.id" class="space-y-3 rounded-lg border border-border p-3" :data-cluster="v.id" :aria-label="v.cueText + ' ' + v.spanText">
       <header class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h4 class="text-sm font-semibold">{{ v.cueText }}</h4>
@@ -140,8 +145,8 @@ const onPick = (id: string, v: string) => emit('select', id, v === '' ? null : (
 
       <details class="text-xs">
         <summary class="cursor-pointer font-medium" :class="FOCUS">{{ t('scoreStudio.cluster.members') }}</summary>
-        <div class="overflow-x-auto">
-          <table class="mt-1 w-full text-start">
+        <div class="relative overflow-x-auto">
+          <table class="mt-1 w-full min-w-[30rem] text-start">
             <thead><tr class="text-text-dim"><th scope="col" class="pe-2 text-start">{{ t('scoreStudio.cluster.time') }}</th><th scope="col" class="pe-2 text-start">{{ t('scoreStudio.cluster.cls') }}</th><th scope="col" class="pe-2 text-start">{{ t('scoreStudio.cluster.state') }}</th><th scope="col" class="pe-2 text-start">{{ t('scoreStudio.cluster.role') }}</th><th scope="col" class="text-start">{{ t('scoreStudio.cluster.error') }}</th></tr></thead>
             <tbody><tr v-for="m in v.members" :key="m.id" :data-hit="m.id">
               <td class="pe-2 font-mono tabular-nums">{{ m.timeText }}</td><td class="pe-2">{{ m.clsText }}</td><td class="pe-2">{{ m.stText }}</td>
@@ -166,5 +171,6 @@ const onPick = (id: string, v: string) => emit('select', id, v === '' ? null : (
         <p class="text-xs" role="status" data-testid="pending-line">{{ v.pendingText }}</p>
       </fieldset>
     </article>
+    </div>
   </section>
 </template>

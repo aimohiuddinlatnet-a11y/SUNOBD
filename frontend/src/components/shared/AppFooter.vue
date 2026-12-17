@@ -53,7 +53,7 @@ const rows: LicenseRow[] = [
        App.vue), so nothing in it wraps: a long translation is cut short. Under lg it ends the page and may wrap. -->
   <footer class="shrink-0 border-t border-border bg-bg lg:sticky lg:bottom-0 lg:z-30 lg:h-[var(--footer-h)]">
     <div class="flex w-full flex-wrap items-center gap-x-6 gap-y-1 py-2 text-xs text-text-dim lg:h-full lg:flex-nowrap lg:py-0 lg:whitespace-nowrap" :class="PAGE_EDGES">
-      <div class="flex shrink-0 items-center gap-2">
+      <div class="flex max-w-full items-center gap-2 lg:shrink-0">
         <span class="accent-gradient flex h-5 w-5 shrink-0 items-center justify-center rounded-md">
           <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M7 19V5h5.5a3.75 3.75 0 0 1 0 7.5H7M12.5 12.5 17 19" />

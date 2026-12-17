@@ -46,7 +46,7 @@ const acceptance = computed(() => Object.entries(a.value?.acceptance ?? {}).map(
       <div data-testid="m-median"><dt :class="LABEL">{{ t('scoreStudio.metrics.median') }}</dt><dd class="text-sm font-semibold tabular-nums">{{ median ?? t('scoreStudio.metrics.notMeasured') }}</dd><dd class="text-xs text-text-dim">{{ t('scoreStudio.metrics.medianNote') }}</dd></div>
       <div data-testid="m-max"><dt :class="LABEL">{{ t('scoreStudio.metrics.maxMandatory') }}</dt><dd class="text-sm font-semibold tabular-nums">{{ maxMand ?? t('scoreStudio.metrics.notMeasured') }}</dd><dd class="text-xs text-text-dim">{{ t('scoreStudio.metrics.maxNote') }}</dd></div>
       <div data-testid="m-missing"><dt :class="LABEL">{{ t('scoreStudio.metrics.missing') }}</dt><dd class="text-sm font-semibold tabular-nums">{{ missing ?? t('scoreStudio.metrics.notMeasured') }}</dd>
-        <dd class="text-xs text-text-dim">{{ t('scoreStudio.metrics.missingNote') }}<template v-if="missingList"> {{ t('scoreStudio.metrics.missingList', { list: missingList }) }}</template></dd></div>
+        <dd class="text-xs text-text-dim">{{ t('scoreStudio.metrics.missingNote') }}<template v-if="missingList">{{ ' ' + t('scoreStudio.metrics.missingList', { list: missingList }) }}</template></dd></div>
       <div data-testid="m-disagree"><dt :class="LABEL">{{ t('scoreStudio.metrics.disagree') }}</dt><dd class="text-sm font-semibold tabular-nums">{{ disText ?? t('scoreStudio.metrics.notMeasured') }}</dd>
         <dd v-if="verifierOnly" class="text-xs text-status-queued">{{ t('scoreStudio.metrics.verifierOnly', { n: verifierOnly }) }}</dd>
         <dd v-if="disText === null" class="text-xs text-text-dim">{{ t('scoreStudio.metrics.disagreeNote') }}</dd></div>

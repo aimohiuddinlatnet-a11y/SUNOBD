@@ -26,6 +26,7 @@ import VideoTimeline from '../components/score/studio/VideoTimeline.vue'
 import UndoIcon from '../components/shared/icons/UndoIcon.vue'
 import RedoIcon from '../components/shared/icons/RedoIcon.vue'
 import { BTN, BTN_PRIMARY, CARD, FIELD } from '../components/score/studio/studioUi'
+import { classFreezeState } from '../components/score/studio/studioHits'
 import { PAGE_EDGES } from '../composables/pageEdges'
 
 const { t } = useI18n()
@@ -100,12 +101,14 @@ async function openProject(e: Event) {
 
       <p v-if="!store.asset && !busy" class="rounded-xl border border-dashed border-border p-8 text-center text-sm text-text-dim">{{ t('scoreStudio.empty') }}</p>
 
-      <div v-if="store.asset && store.asset.status === 'ready' && store.scenes" class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]">
+      <div v-if="store.asset && store.asset.status === 'ready' && store.scenes" class="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]">
         <div class="min-w-0 space-y-4">
           <VideoTimeline ref="timeline" :asset="store.asset" :scenes="store.scenes.scenes" :dialogue="store.scenes.dialogue_regions" :cuesheet="store.cuesheet" :selected-cue-id="store.selectedCueId" :playhead-us="store.playheadUs" :heuristic="store.scenes.scenes.every((s) => !s.vlm_model || s.vlm_model === 'none')" :hit-info="hitInfo" @time="store.setPlayhead($event)" @select="store.select($event)" @move-hit="(id, us) => store.updateHit(id, { target_us: us })" @add-hit="addHitAtPlayhead" />
           <IntensityOverview v-if="ready" :visual="store.scenes.visual_curve" :target="store.targetCurve" :music="null" :rows="store.hitRows" :duration-us="store.durationUs" />
           <CurveEditor v-if="ready" :target="store.targetCurve" :visual="store.scenes.visual_curve" :duration-us="store.durationUs" :playhead-us="store.playheadUs" :disabled="busy" @commit="(v, hz) => store.setTargetCurve(v, hz)" />
           <CueTable v-if="store.cuesheet" :cuesheet="store.cuesheet" :selected-id="store.selectedCueId" :playhead-us="store.playheadUs" :video-duration-us="store.asset.duration_us" :busy="busy" @select="store.select($event); " @update="(id, p) => store.updateCue(id, p)" @move="(id, s, e) => store.moveCue(id, s, e)" @split="(id, at) => store.splitCue(id, at)" @merge="(id, w) => store.mergeCue(id, w)" @add="(s, e) => store.addCue(s, e)" @remove="store.deleteCue($event)" @regenerate="(id) => { store.select(id); store.regenerate(id) }" />
+          <ArrangePanel v-if="ready" :project-id="store.project!.id" :mode="store.mode" :busy="busy" :planning="store.planning" :preflight="store.preflight" :preflight-current="store.preflightCurrent" :opts="store.arrangeOpts" :job="store.arrangeJob" :rec="store.arrangementRec" :gate="store.arrangementGate" :gpu="store.gpuUse" :accent="store.accentSource" :refused="store.arrangeRefused" :available="store.arrangement" :hit-times="hitTimes" @plan="store.planArrangement()" @arrange="store.startArrange($event)" @dismiss="store.dismissArrangeJob()" />
+          <MetricsPanel v-if="store.arrangementRec" :aggregates="store.arrangementRec.report.aggregates ?? null" :hit-times="hitTimes" />
         </div>
         <div v-if="ready" class="min-w-0 space-y-4">
           <CreativeControls :mode="store.mode" :settings="store.project!.settings" :busy="busy" @mode="store.switchMode($event)" @settings="store.updateSettings($event)" @draft="(p, l) => store.draft(p, l)" />
@@ -114,13 +117,11 @@ async function openProject(e: Event) {
             <TakePanel :project-id="store.project!.id" :cue="cue" :takes="store.takesOf(cue.id)" :video="videoEl" :busy="busy" :generating="store.generating" @generate="store.generate('cues', [cue.id])" @regenerate="store.regenerate(cue.id, $event)" @select="store.chooseTake($event, cue.id)" />
           </template>
           <p v-else :class="[CARD, 'text-sm text-text-dim']">{{ t('scoreStudio.inspector.pick') }}</p>
-          <ArrangePanel :project-id="store.project!.id" :mode="store.mode" :busy="busy" :planning="store.planning" :preflight="store.preflight" :preflight-current="store.preflightCurrent" :opts="store.arrangeOpts" :job="store.arrangeJob" :rec="store.arrangementRec" :gate="store.arrangementGate" :gpu="store.gpuUse" :accent="store.accentSource" :refused="store.arrangeRefused" :available="store.arrangement" :hit-times="hitTimes" @plan="store.planArrangement()" @arrange="store.startArrange($event)" @dismiss="store.dismissArrangeJob()" />
-          <MetricsPanel v-if="store.arrangementRec" :aggregates="store.arrangementRec.report.aggregates ?? null" :hit-times="hitTimes" />
-          <ClusterPanel v-if="store.arrangementRec" :clusters="store.arrangementRec.report.clusters" :freeze="store.arrangementRec.report.class_freeze" :policy="store.arrangementRec.report.cluster_policy" :pending="store.arrangeOpts.cluster_treatments ?? {}" :busy="busy" @select="(id, tr) => store.setClusterTreatment(id, tr)" />
-          <ExportPanel :capabilities="store.capabilities" :export-state="store.exportState" :busy="busy" :ready="ready" :has-takes="hasTakes" :conflict="store.exportConflict" :fallback-ids="fallbackIds" :hit-times="hitTimes" :gate="store.arrangementGate" @export="store.exportAll($event)" @accept="(ids, author) => store.exportAcceptingUnresolved(ids, author)" @cancel-gate="store.dismissExportConflict()" />
+          <ExportPanel :capabilities="store.capabilities" :export-state="store.exportState" :busy="busy" :ready="ready" :has-takes="hasTakes" :conflict="store.exportConflict" :fallback-ids="fallbackIds" :hit-times="hitTimes" :gate="store.arrangementGate" :freeze-bad="classFreezeState(store.arrangementRec?.report.class_freeze) === 'bad' || !!store.arrangementGate?.class_freeze_violation?.length" @export="store.exportAll($event)" @accept="(ids, author) => store.exportAcceptingUnresolved(ids, author)" @cancel-gate="store.dismissExportConflict()" />
         </div>
       </div>
-      <div v-if="ready && store.asset && store.asset.status === 'ready' && store.scenes" class="grid items-start gap-4 xl:grid-cols-2">
+      <div v-if="ready && store.asset && store.asset.status === 'ready' && store.scenes" class="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <ClusterPanel class="xl:col-span-2" v-if="store.arrangementRec" :clusters="store.arrangementRec.report.clusters" :freeze="store.arrangementRec.report.class_freeze" :policy="store.arrangementRec.report.cluster_policy" :pending="store.arrangeOpts.cluster_treatments ?? {}" :busy="busy" @select="(id, tr) => store.setClusterTreatment(id, tr)" />
         <HitPanel :rows="store.hitRows" :band="store.band" :selected-id="selectedHitId" :busy="busy" :correction="store.correction" :arrangement="store.arrangement" :mode="store.mode" @select="selectedHitId = $event" @classify="(id, c) => store.setHitClass(id, c)" @correct="(id, st) => store.requestCorrection(id, st)" @dismiss="store.dismissCorrection()" />
         <SyncSummary :rule="store.arrangementRec?.report.aggregates?.honoured_rule ?? null" :chance="chanceView(store.arrangementRec?.report.chance_level)" :report="store.syncReport" :summary="store.syncSummary" :band="store.band" :has-baseline="!!store.baselineReport" :busy="busy" @load="store.refreshMeasured()" @pin="store.pinBaseline()" @unpin="store.clearBaseline()" />
         <SyncCompare :cmp="cmp" :same="sameReport" />

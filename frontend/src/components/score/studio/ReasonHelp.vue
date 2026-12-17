@@ -15,8 +15,8 @@ const uid = `vs-rh-${Math.random().toString(36).slice(2, 8)}`
 </script>
 
 <template>
-  <span v-if="tip || action" class="inline-block align-baseline">
-    <button v-if="tip" type="button" :class="[BTN_ICON, '!h-6 !w-6 text-xs']" :title="tip" :aria-label="t('scoreStudio.hits.whatMeans')" :aria-expanded="open" :aria-controls="uid" data-testid="reason-help-btn" @click="open = !open" @keydown.esc="open = false">?</button>
+  <span v-if="tip || action" class="contents">
+    <button v-if="tip" type="button" :class="[BTN_ICON, 'ms-1 !h-6 !w-6 border border-border !text-text text-xs font-semibold']" :title="tip" :aria-label="t('scoreStudio.hits.whatMeans')" :aria-expanded="open" :aria-controls="uid" data-testid="reason-help-btn" @click="open = !open" @keydown.esc="open = false">?</button>
     <span v-if="tip" :id="uid" class="block text-xs text-text-dim" :hidden="!open" data-testid="reason-tip">{{ tip }}</span>
     <span v-if="action" class="block text-xs" data-testid="reason-action"><span :class="LABEL">{{ t('scoreStudio.hits.actionLabel') }}: </span>{{ action }}</span>
   </span>

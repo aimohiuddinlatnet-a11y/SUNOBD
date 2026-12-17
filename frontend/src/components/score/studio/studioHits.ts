@@ -374,3 +374,13 @@ export function barEditFacts(attempts: ArrangeAttempt[] | undefined | null): { g
   }
   return null
 }
+
+/** The after-generation class check: 'bad' when the backend says not ok, the pre/post fingerprints differ, or a frozen hit has no report row. */
+export function classFreezeState(f: { sha256?: string; post_check?: { ok?: boolean; sha256_pre?: string; sha256_post?: string; frozen_hits_without_report_row?: string[] } } | null | undefined): 'none' | 'ok' | 'bad' {
+  const pc = f?.post_check
+  if (!pc) return 'none'
+  if (pc.ok === false) return 'bad'
+  if (pc.sha256_pre && pc.sha256_post && pc.sha256_pre !== pc.sha256_post) return 'bad'
+  if ((pc.frozen_hits_without_report_row?.length ?? 0) > 0) return 'bad'
+  return 'ok'
+}

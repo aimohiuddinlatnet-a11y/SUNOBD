@@ -33,7 +33,7 @@ const num = (v: number | null) => (v === null ? '-' : v.toFixed(1))
           <tr><th scope="row" class="text-start font-normal">{{ t('scoreStudio.sum.maxMandatory') }}</th><td class="text-end">{{ t('scoreStudio.hits.ms', { ms: num(cmp.before.maxMandatoryAbsMs) }) }}</td><td class="text-end">{{ t('scoreStudio.hits.ms', { ms: num(cmp.after.maxMandatoryAbsMs) }) }}</td></tr>
         </tbody>
       </table>
-      <div class="max-h-60 overflow-auto rounded-lg border border-border">
+      <div class="relative max-h-60 overflow-auto rounded-lg border border-border">
         <table class="w-full text-sm">
           <thead class="sticky top-0 bg-panel text-xs text-text-dim"><tr>
             <th scope="col" class="px-2 py-1 text-start font-medium">{{ t('scoreStudio.cmp.hit') }}</th>

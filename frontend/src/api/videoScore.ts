@@ -597,7 +597,7 @@ export interface Arrangement {
 }
 /** One unresolved mandatory hit of the export gate (409 body or GET /arrangement). */
 export interface UnresolvedMandatory { hit_id: string; cue_id?: string; target_us?: number; reason_code?: string | null; status?: string; alternatives?: ReportAlternative[] }
-export interface ExportGateInfo { blocked: boolean; applied?: boolean; arrangement_id: string | null; unresolved_mandatory: UnresolvedMandatory[]; mandatory_total?: number; detail?: string }
+export interface ExportGateInfo { blocked: boolean; class_freeze_violation?: unknown[]; applied?: boolean; arrangement_id: string | null; unresolved_mandatory: UnresolvedMandatory[]; mandatory_total?: number; detail?: string }
 
 export interface ArrangeBody {
   generate: 'missing' | 'all' | 'none'
