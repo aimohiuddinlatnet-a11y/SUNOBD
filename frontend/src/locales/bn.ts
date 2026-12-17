@@ -3,6 +3,7 @@
 // (see fallbackLocale in ../i18n). Music and DAW terms that Bengali musicians use in English (BPM, MIDI, WAV) stay as they are.
 
 import scoreStudio from './bn.scoreStudio'
+import voiceLab from './voiceLab.bn'
 
 export default {
   common: {
@@ -20,6 +21,7 @@ export default {
     theme: { auto: 'স্বয়ংক্রিয় (সিস্টেম)', dark: 'ডার্ক', light: 'লাইট', title: 'থিম: {mode}। বদলাতে ক্লিক করুন' },
     models: 'মডেল ও সেটিংস',
     scoreStudio: 'স্কোর',
+    voiceLab: 'ভয়েস',
     editor: 'এডিটর',
     home: 'হোম',
     create: 'তৈরি করুন',
@@ -29,6 +31,7 @@ export default {
       library: 'প্রতিটি গান: তৈরি, আপলোড করা ও এডিটর থেকে আনা',
       create: 'গান, ইনস্ট্রুমেন্টাল ও সাউন্ড',
       editor: 'মিক্সিং ও অ্যারেঞ্জিং',
+      voiceLab: 'শিল্পী নথিভুক্ত করুন, রেকর্ড করুন, উৎস-তথ্যসহ এক্সপোর্ট',
     },
     navLabel: 'বিভাগসমূহ',
     language: 'ইন্টারফেসের ভাষা',
@@ -47,4 +50,5 @@ export default {
     responsibility: 'আপনি যা প্রকাশ করেন এবং যে মডেল গানটি তৈরি করেছে তার লাইসেন্স যাচাই করা, তার দায়িত্ব আপনারই।',
   },
   scoreStudio,
+  voiceLab,
 }

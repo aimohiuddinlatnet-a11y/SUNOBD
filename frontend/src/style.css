@@ -271,3 +271,6 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 /* Bangla conjuncts and vowel signs stack above and below the baseline: the compact Tailwind leading (1.33 at text-xs) makes them touch. */
 html:lang(bn) .text-xs { line-height: 1.65; }
 html:lang(bn) .text-sm { line-height: 1.7; }
+
+/* Clips of a multi-selection (composables/useClipTools.ts): the primary one has its own selected look */
+[data-clip-id][data-multi="1"] { outline: 2px solid var(--color-accent1); outline-offset: -2px; }
