@@ -1,26 +1,28 @@
 /**
  * A MIDI keyboard through Web MIDI (as the Notes page's piano, components/score/PianoInput.vue): access is asked for
- * only when `start()` is called (the user turned it on), every input is listened to, note on / off go to the
- * callbacks with the velocity. `state` is the device names, or why there is none. Cleans up on unmount.
+ * only when `start()` is called (the user turned it on), every input is listened to. Messages go through
+ * audio/midiInput.ts: note on / off (with the channel; a note released under the sustain pedal is held until it is
+ * lifted), pitch bend, mod wheel, sustain and other controllers reach the optional callbacks, and `capture` records the
+ * wheels and controllers with their time while a take runs. `state` is the device names, or why there is none.
+ * Cleans up on unmount.
  */
 import { getCurrentInstance, onBeforeUnmount, ref } from 'vue'
+import { createMidiPerformance } from '../audio/midiInput.ts'
+import type { MidiHandlers } from '../audio/midiInput.ts'
 
 export type MidiState = 'off' | 'asking' | 'unsupported' | 'denied' | 'none' | 'on'
 
-export function useMidiInput(on: { noteOn: (note: number, vel: number) => void; noteOff: (note: number) => void }) {
+export function useMidiInput(on: MidiHandlers) {
   const state = ref<MidiState>('off')
   /** The connected inputs' names, joined. */
   const deviceName = ref('')
   let access: MIDIAccess | null = null
   /** Bumped by stop() and unmount: a late permission answer binds nothing. */
   let gen = 0
+  const perf = createMidiPerformance(on)
 
   function onMessage(e: MIDIMessageEvent): void {
-    const d = e.data
-    if (!d || d.length < 3) return
-    const kind = d[0] & 0xf0
-    if (kind === 0x90 && d[2] > 0) on.noteOn(d[1], d[2])
-    else if (kind === 0x80 || kind === 0x90) on.noteOff(d[1])
+    if (e.data) perf.handle(e.data)
   }
   function bind(): void {
     if (!access) return
@@ -46,6 +48,7 @@ export function useMidiInput(on: { noteOn: (note: number, vel: number) => void; 
   }
   function stop(): void {
     gen++
+    perf.releaseAll()
     if (access) {
       access.onstatechange = null
       access.inputs.forEach((i) => { i.onmidimessage = null })
@@ -55,5 +58,11 @@ export function useMidiInput(on: { noteOn: (note: number, vel: number) => void; 
     state.value = 'off'
   }
   if (getCurrentInstance()) onBeforeUnmount(stop)
-  return { state, deviceName, start, stop }
+  return {
+    state, deviceName, start, stop,
+    /** Pitch-bend / mod-wheel / sustain / channel state, and the controller capture of a take. */
+    performance: perf.state,
+    startCapture: perf.startCapture,
+    stopCapture: perf.stopCapture,
+  }
 }

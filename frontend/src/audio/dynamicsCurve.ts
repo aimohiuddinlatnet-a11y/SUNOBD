@@ -11,9 +11,13 @@
  *  - follows the limiter with a gain of 1 / its makeup, so below its threshold the master is unity gain.
  */
 
-/** The knee a strip compressor gets: none when it is neutral (ratio <= 1), the node's default 30 dB otherwise. */
-export function stripKnee(ratio: number): number {
-  return ratio <= 1 ? 0 : 30
+/**
+ * The knee a strip compressor gets: always a hard one (E-01). With the node's default 30 dB knee a ratio-4 strip raised
+ * a -60 dBFS signal by +2.4 dB and never reached its nominal ratio; with none the curve is the identity below the
+ * threshold and the exact ratio above it, and the mixer takes the (exactly known, hardKneeMakeup) makeup gain off.
+ */
+export function stripKnee(_ratio: number): number {
+  return 0
 }
 
 const dbToLin = (db: number): number => Math.pow(10, db / 20)

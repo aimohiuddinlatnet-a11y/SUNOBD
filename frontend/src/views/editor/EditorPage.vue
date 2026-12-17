@@ -9,13 +9,15 @@ import { useTimelineEngine } from '../../composables/useTimelineEngine'
 import { getSharedAudioCtx } from '../../composables/audioPlayback'
 import { decodeStem, defaultMasterSettings, defaultChannelSettings } from '../../audio/mixerEngine'
 import type { ChannelSettings } from '../../audio/mixerEngine'
-import { audibleDuration, clipDuration, stretchFactor, warpKey } from '../../audio/timelineTypes'
+import { audibleDuration, clipDuration, processedKey } from '../../audio/timelineTypes'
 import type { Clip, EditorTool, SnapResolution, TimelineLane as Lane } from '../../audio/timelineTypes'
 import { encodeWav } from '../../audio/wavEncoder'
 import { encodeMp3 } from '../../audio/mp3Encoder'
 import { exportForDaw, renderLaneAlone } from '../../utils/dawExport'
 import { safeFileBase } from '../../utils/downloadName'
-import { timeStretchBuffer } from '../../audio/timeStretchEngine'
+import { buildClipBuffer, staleKeys } from '../../audio/clipProcessingBuffer'
+import { useClipTools } from '../../composables/useClipTools'
+import ClipInfoPanel from '../../components/editor/ClipInfoPanel.vue'
 import { detectBpm } from '../../audio/bpmDetector'
 import * as tracksApi from '../../api/tracks'
 import ChannelStrip from '../../components/shared/ChannelStrip.vue'
@@ -26,6 +28,13 @@ import EmptyStart from '../../components/editor/EmptyStart.vue'
 import FileImportDialog from '../../components/editor/FileImportDialog.vue'
 import FileImportProgress from '../../components/editor/FileImportProgress.vue'
 import AiPartPanel from '../../components/editor/AiPartPanel.vue'
+import StudioDock from '../../components/editor/StudioDock.vue'
+import MarkerRuler from '../../components/editor/MarkerRuler.vue'
+import { useStudioTools } from '../../composables/useStudioTools'
+import { graphLatencyFrames } from '../../audio/timelineEngine'
+import { clampCountIn } from '../../audio/recordingMath'
+import type { CountInBars } from '../../audio/recordingMath'
+import type { RecTransport } from '../../composables/useRecordingSession'
 import SfxPanel from '../../components/editor/SfxPanel.vue'
 import * as stemsApi from '../../api/stems'
 import AiArrangerGuide from '../../components/editor/AiArrangerGuide.vue'
@@ -431,7 +440,7 @@ function onEnded(): void {
  * effects are applied live and need no reschedule.
  */
 function scheduleKeyOf(p: typeof store.project): string {
-  return JSON.stringify([p.bpm, p.lanes.map((l) => [l.id, l.kind, l.sound, l.clips])])
+  return JSON.stringify([p.bpm, p.lanes.map((l) => [l.id, l.kind, l.sound, l.clips, l.automation])])
 }
 /** The key of what is playing now. */
 let scheduledKey = ''
@@ -516,11 +525,56 @@ async function recordWithCountIn(): Promise<void> {
   recordingTake = true
   // from the playhead, even past the song's end: the recording makes the song longer
   const from = store.playheadSec
-  const startsAt = engine.countIn(store.project.bpm || 120, ctx.currentTime + 0.1)
+  const startsAt = engine.countIn(store.project.bpm || 120, ctx.currentTime + 0.1, 4, recCountIn.value || 1)
   store.playing = true
   await startEngine(from, startsAt)
   if (store.playing) startTicking()
 }
+// ---- the studio dock: audio recording, markers, automation (components/editor/StudioDock.vue) ----
+const COUNTIN_KEY = 'remiqora_editor_countin'
+/** The count-in before a recording, in bars (1, 2 or 4; 0 = none for audio). The piano roll's Record uses it too. */
+const recCountIn = ref<CountInBars>((() => { try { return clampCountIn(localStorage.getItem(COUNTIN_KEY) ?? 1) } catch { return 1 as CountInBars } })())
+function setRecCountIn(v: CountInBars): void {
+  recCountIn.value = v
+  try { localStorage.setItem(COUNTIN_KEY, String(v)) } catch { /* storage blocked */ }
+}
+const studio = useStudioTools()
+const studioOpen = ref(false)
+const studioMounted = ref(false)
+let chainLatencySec = 0
+function toggleStudio(): void {
+  studioOpen.value = !studioOpen.value
+  if (!studioOpen.value) return
+  studioMounted.value = true
+  const sr = getSharedAudioCtx().sampleRate
+  void graphLatencyFrames(sr).then((f) => { chainLatencySec = f / sr }).catch(() => {})
+}
+/** What the recording session needs from the transport above. */
+const recTransport: RecTransport = {
+  ctx: () => getSharedAudioCtx() as AudioContext,
+  countIn: (bars, bpm, at) => engine.countIn(bpm, at, 4, bars),
+  async start(from, notBefore) {
+    engine.stop()
+    stopTicking()
+    store.playing = true
+    recordingTake = true
+    await getSharedAudioCtx().resume()
+    if (!store.playing) return null
+    await startEngine(from, notBefore)
+    if (!store.playing) return null
+    startTicking()
+    return Number.isFinite(playStartCtxTime) ? playStartCtxTime : null
+  },
+  stop: () => pause(),
+  playheadSec: () => store.playheadSec,
+  chainLatencySec: () => chainLatencySec,
+}
+async function saveRecording(file: File, title: string): Promise<{ url: string; title: string }> {
+  const up = await tracksApi.uploadTrack(file)
+  return { url: up.audio_url, title: up.title || title }
+}
+function registerRecording(url: string, buffer: AudioBuffer): void { buffers.value.set(url, buffer) }
+
 /** A key held on the computer or a MIDI keyboard: the lane's sound until it is let go. */
 function holdLaneNote(laneId: string, note: number, vel: number): (() => void) | null {
   const lane = store.project.lanes.find((l) => l.id === laneId)
@@ -1354,8 +1408,10 @@ async function doExport(): Promise<void> {
       .map((c) => `«${c.sourceLabel || t('library.trackFallback')}»`))]
     if (missing.length) throw new Error(t('editor.exportMissing', { names: missing.join(', ') }, missing.length))
     const bpm = store.project.bpm || 120
-    const unstretched = clips.some((c) => c.sourceUrl && buffers.value.has(c.sourceUrl)
-      && stretchFactor(c, bpm) !== 1 && !buffers.value.has(warpKey(c, bpm)))
+    const unstretched = clips.some((c) => {
+      const key = processedKey(c, bpm)
+      return !!c.sourceUrl && buffers.value.has(c.sourceUrl) && !!key && !buffers.value.has(key)
+    })
     if (unstretched) throw new Error(t('editor.exportStretchFailed'))
     // everything muted or silenced: the file would be empty
     if (audibleDuration(store.project) < 0.01) throw new Error(t('editor.exportSilent'))
@@ -1668,27 +1724,25 @@ const pendingStretches = new Map<string, { map: Map<string, AudioBuffer>; job: P
 
 function ensureStretched(clip: Clip): Promise<void> {
   const bpm = store.project.bpm || 120
-  if (!clip.sourceUrl || !clip.warpEnabled || !clip.originalBpm || clip.originalBpm === bpm) return Promise.resolve()
-  const key = warpKey(clip, bpm)
+  // the tempo stretch, reverse and warp markers of a clip share one processed buffer (audio/clipProcessingBuffer.ts)
+  const key = clip.sourceUrl ? processedKey(clip, bpm) : null
+  if (!clip.sourceUrl || !key) return Promise.resolve()
   if (buffers.value.has(key)) return Promise.resolve()
   const pending = pendingStretches.get(key)
   if (pending && pending.map === buffers.value) return pending.job
   const map = buffers.value
   const baseBuf = map.get(clip.sourceUrl)
   if (!baseBuf) return Promise.resolve()
-  const job = timeStretchBuffer(baseBuf, bpm / clip.originalBpm)
+  const job = buildClipBuffer(baseBuf, clip, bpm)
     .then((stretched) => {
       // A project loaded in the meantime has its own map; leave it alone.
       if (map !== buffers.value) return
-      // The tempo changed again while this was built: it is not needed any more.
-      if (bpm !== (store.project.bpm || 120)) return
+      // The tempo or the clip changed again while this was built: it is not needed any more.
+      if (!store.project.lanes.some((l) => l.clips.some((c) => processedKey(c, store.project.bpm || 120) === key))) return
       map.set(key, stretched)
-      // Stretches of this source for other tempos are dropped now that this one is ready (one per BPM typed would
-      // pile up); going back to an earlier tempo builds its stretch again.
-      const prefix = `${clip.sourceUrl}_warp_`
-      for (const k of [...map.keys()]) {
-        if (k.startsWith(prefix) && k.slice(k.lastIndexOf('_') + 1) !== String(bpm)) map.delete(k)
-      }
+      // Stretches and processed buffers nothing uses any more are dropped now that this one is ready (one per BPM typed or
+      // marker move would pile up); going back to an earlier tempo builds its stretch again.
+      for (const k of staleKeys(map, store.project)) map.delete(k)
       // Playback scheduled the source stand-in; switch to the stretched buffer now.
       requestReschedule()
     })
@@ -1722,6 +1776,22 @@ function duplicateSelected(linked = false): void {
   store.duplicateClip(id, { linked, step: store.project.snapEnabled ? gridStepSec.value : 0 })
   requestReschedule()
 }
+
+// ---- Clip tools: multi-select, clipboard, reverse, quantize, warp markers, clip info (composables/useClipTools.ts) ----
+const clipTools = useClipTools({
+  buffers,
+  gridStepSec: () => gridStepSec.value,
+  reschedule: () => requestReschedule(),
+  say: (text) => { store.error = null; notice.value = text },
+})
+const infoClip = computed(() => {
+  if (!clipTools.info.open) return null
+  for (const lane of store.project.lanes) {
+    const clip = lane.clips.find((c) => c.id === clipTools.info.clipId)
+    if (clip) return clip
+  }
+  return null
+})
 
 // ---- A clip's menu (right-click, its "⋯" button, Shift+F10) ----
 const singFrom = useSingFromNotes()
@@ -1803,6 +1873,7 @@ const clipMenuEntries = computed<ClipMenuEntry[]>(() => {
   } else if (!note && lane.frozen) {
     out.push({ kind: 'separator' }, { kind: 'action', id: 'unfreeze', label: t('sampler.editor.freeze.unfreezeTrack'), hint: t('sampler.editor.freeze.unfreezeTip') })
   }
+  out.push(...clipTools.menuEntries(lane, clip))
   out.push({ kind: 'separator' }, { kind: 'action', id: 'delete', label: t('editor.clipMenu.delete'), keys: 'Del', danger: true })
   return out
 })
@@ -1822,6 +1893,7 @@ async function onClipMenuPick(id: string): Promise<void> {
     return
   }
   closeClipMenu()
+  if (clipTools.handlePick(id, clipId)) return
   if (id === 'split') {
     if (store.splitClip(clipId, store.playheadSec)) store.commitSnapshot()
   } else if (id === 'duplicate' || id === 'linked') {
@@ -2611,6 +2683,21 @@ onBeforeRouteLeave((_to, _from, next) => {
           <ScoreIcon name="metro" class="h-3.5 w-3.5 shrink-0" />
           {{ t('sampler.comforts.click') }}
         </button>
+        <label class="flex items-center gap-1 text-xs text-text-dim" title="Count-in before a recording">
+          Count-in
+          <select class="rounded border border-border bg-panel-2 px-1 py-0.5" aria-label="Count-in bars" :value="recCountIn" data-testid="toolbar-countin" @change="setRecCountIn(clampCountIn(Number(($event.target as HTMLSelectElement).value)))">
+            <option :value="1">1 bar</option>
+            <option :value="2">2 bars</option>
+            <option :value="4">4 bars</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          class="flex items-center gap-1.5 rounded border px-2 py-1 text-xs font-medium"
+          :class="studioOpen ? 'border-accent1 text-accent1 bg-accent1/10' : 'border-border text-text-dim hover:bg-panel'"
+          :aria-pressed="studioOpen" title="Record audio, markers, automation, MIDI learn" data-testid="studio-toggle"
+          @click="toggleStudio"
+        >Record &amp; automate</button>
 
         <div class="ml-auto flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
           <!-- Stereo Master Meter -->
@@ -2783,6 +2870,7 @@ onBeforeRouteLeave((_to, _from, next) => {
                   >
                     {{ mark.label }}
                   </div>
+                  <MarkerRuler :markers="studio.markers.value" :px-per-second="store.project.pxPerSecond" @seek="seek" @move="(id, t, commit) => studio.moveMarkerTo(id, t, commit)" @rename="studio.renameMarkerTo" @remove="studio.removeMarkerById" />
                   <div
                     v-if="store.project.loopRegion?.enabled"
                     class="absolute top-0 bottom-0 z-10 bg-status-done/20 group cursor-grab"
@@ -2856,7 +2944,7 @@ onBeforeRouteLeave((_to, _from, next) => {
                 @drag-end="store.commitSnapshot()"
                 @drop-audio="(p) => onDropAudio(lane.id, p)"
                 @select-lane="store.selectedLaneId = lane.id"
-                @select-clip="(id) => { store.selectedClipId = id; store.selectedLaneId = lane.id; }"
+                @select-clip="(id) => { store.selectedClipId = id; store.selectedLaneId = lane.id; clipTools.onSelect(id) }"
                 @remove-clip="(id) => store.removeClip(id)"
                 @cut-clip="onCutClip"
                 @erase-clip="(p) => store.eraseClipRange(p.clipId, p.from, p.to)"
@@ -2947,6 +3035,9 @@ onBeforeRouteLeave((_to, _from, next) => {
           </template>
         </RollPanel>
       </Teleport>
+      <Teleport v-if="studioMounted" defer :to="`#editor-dock-${placeOf('mixer')}`">
+        <StudioDock v-show="studioOpen" :transport="recTransport" :save="saveRecording" :register="registerRecording" :count-in-bars="recCountIn" @update:count-in-bars="setRecCountIn" @seek="seek" @close="studioOpen = false" />
+      </Teleport>
       <Teleport defer :to="`#editor-dock-${placeOf('mixer')}`">
         <!-- Channel Strip Panel: the mixer with its effects -->
         <div
@@ -2955,7 +3046,7 @@ onBeforeRouteLeave((_to, _from, next) => {
           :class="placeOf('mixer') === 'right' ? 'shrink-0 flex-col' : 'items-start overflow-x-hidden lg:max-h-[42svh] lg:min-h-[7rem] lg:overflow-y-auto'"
         >
           <DockHandle class="self-start" :side="docks.mixer" :label="t('editor.dock.moveMixer')" @move="(side) => (docks.mixer = side)" @drag-start="(e) => onDockDragStart('mixer', e)" />
-          <div class="flex min-w-0 flex-1 gap-4" :class="placeOf('mixer') === 'right' ? 'flex-col' : 'items-start'">
+          <div class="flex min-w-0 flex-1 gap-4" :class="placeOf('mixer') === 'right' ? 'flex-col' : 'flex-col items-stretch md:flex-row md:items-start'">
             <!-- Left sidebar (Channel Strip) -->
             <div class="flex-1 min-w-0 flex flex-col gap-2">
               <ChannelStrip
@@ -2990,6 +3081,7 @@ onBeforeRouteLeave((_to, _from, next) => {
       </Teleport>
     </template>
 
+    <ClipInfoPanel v-if="infoClip" :clip="infoClip" :bpm="store.project.bpm || 120" :source-seconds="infoClip.sourceUrl ? buffers.get(infoClip.sourceUrl)?.duration ?? null : null" @close="clipTools.info.open = false" />
     <FileImportDialog v-if="fileImport.state.asking" :file="fileImport.state.asking" @pick="fileImport.start" @close="fileImport.state.asking = null" />
     <LibraryPicker v-if="pickerOpenForNewLane" @pick="onPickForNewLane" @close="pickerOpenForNewLane = false" />
     <EditorHelpModal

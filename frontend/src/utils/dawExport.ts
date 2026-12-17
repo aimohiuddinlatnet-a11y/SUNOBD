@@ -13,6 +13,8 @@ import type { TimelineLane, TimelineProject } from '../audio/timelineTypes'
 import { encodeWav } from '../audio/wavEncoder'
 import { TRACK_COLORS } from './trackColors'
 import { makeZip } from './zip'
+import { dawprojectNotes, noteTracks, projectToMidi } from './midiExport'
+import type { NoteTrack } from './midiExport'
 import type { ZipEntry } from './zip'
 
 type Render = (project: TimelineProject, buffers: Map<string, AudioBuffer>, totalDurationSec: number, opts?: { anyClipSolo?: boolean }) => Promise<AudioBuffer>
@@ -152,7 +154,7 @@ function reaperProject(stems: Stem[], bpm: number): string {
   ].join('\n')
 }
 
-function dawProjectXml(stems: Stem[], bpm: number): string {
+function dawProjectXml(stems: Stem[], bpm: number, notes: NoteTrack[] = []): string {
   let n = 0
   const id = () => `id${n++}`
   const f = (v: number) => v.toFixed(6)
@@ -162,6 +164,7 @@ function dawProjectXml(stems: Stem[], bpm: number): string {
     s, track: id(), channel: id(), mute: id(), pan: id(), vol: id(),
     lanes: id(), clips: id(), inner: id(), warps: id(), audio: id(),
   }))
+  const noteXml = dawprojectNotes(notes, id, master.channel, (i) => TRACK_COLORS[i % TRACK_COLORS.length]?.baseHex ?? '#e66b30')
   const channel = (role: string, cid: string, mute: string, pan: string, vol: string, dest?: string) => [
     `      <Channel audioChannels="2"${dest ? ` destination="${dest}"` : ''} role="${role}" solo="false" id="${cid}">`,
     `        <Mute value="false" id="${mute}" name="Mute"/>`,
@@ -206,6 +209,7 @@ function dawProjectXml(stems: Stem[], bpm: number): string {
     '  </Transport>',
     '  <Structure>',
     ...structure,
+    ...noteXml.structure,
     `    <Track contentType="audio notes" loaded="true" id="${master.track}" name="Master">`,
     channel('master', master.channel, master.mute, master.pan, master.vol),
     '    </Track>',
@@ -213,6 +217,7 @@ function dawProjectXml(stems: Stem[], bpm: number): string {
     `  <Arrangement id="${id()}">`,
     `    <Lanes timeUnit="beats" id="${id()}">`,
     ...lanes,
+    ...noteXml.lanes,
     `      <Lanes track="${master.track}" id="${master.lanes}">`,
     `        <Clips id="${master.clips}"/>`,
     '      </Lanes>',
@@ -252,15 +257,19 @@ export async function exportForDaw(
 ): Promise<{ blob: Blob; fileName: string; stems: { name: string; wav: Uint8Array }[] }> {
   const stems = await renderStems(project, buffers, render, onProgress)
   if (stems.length === 0) throw new Error('nothing to export')
+  // the notes of instrument and drum lanes travel as notes too (a DAW can edit them), next to the rendered audio
+  const notes = noteTracks(project)
+  const midi = projectToMidi(project, projectName || 'Remiqora')
   const bpm = project.bpm || 120
   const enc = new TextEncoder()
   const name = safeFileName(projectName || 'Remiqora')
   const base = stamp ? `${name} · ${safeFileName(stamp)}` : name
   if (kind === 'dawproject') {
     const entries: ZipEntry[] = [
-      { name: 'project.xml', data: enc.encode(dawProjectXml(stems, bpm)) },
+      { name: 'project.xml', data: enc.encode(dawProjectXml(stems, bpm, notes)) },
       { name: 'metadata.xml', data: enc.encode(metadataXml(projectName || name)) },
       ...stems.map((s) => ({ name: `audio/${s.file}`, data: s.wav })),
+      ...(midi ? [{ name: 'midi/notes.mid', data: midi }] : []),
     ]
     return { blob: makeZip(entries), fileName: `${base}.dawproject`, stems: stems.map((s) => ({ name: s.name, wav: s.wav })) }
   }
@@ -268,6 +277,7 @@ export async function exportForDaw(
     ...stems.map((s) => ({ name: `stems/${s.file}`, data: s.wav })),
     { name: `${name}.RPP`, data: enc.encode(reaperProject(stems, bpm)) },
     { name: 'README.txt', data: enc.encode(readme(bpm, stems.map((s) => `stems/${s.file}`))) },
+    ...(midi ? [{ name: 'midi/notes.mid', data: midi }] : []),
   ]
   return { blob: makeZip(entries), fileName: `${base} · stems.zip`, stems: stems.map((s) => ({ name: s.name, wav: s.wav })) }
 }

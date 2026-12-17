@@ -1,8 +1,18 @@
 import type { ChannelSettings, MasterSettings } from './mixerEngine'
 import type { MidiNote } from './miniMidiPlayer'
 import type { LaneSound } from './noteClips'
+import type { AutomationLane } from './automation'
+import type { Marker } from './markers'
+import type { MidiMapping } from './midiLearn'
+import type { TakeSet } from './takes'
 
 export type ClipType = 'audio' | 'midi'
+
+/** A recorded wheel or controller move: cc 'bend' value -1..1, 'cc' value 0..127. */
+export interface ClipController { kind: 'cc' | 'bend'; cc?: number; value: number; t: number; channel?: number }
+
+/** One warp marker (audio/clipProcessing.ts): source second `src` lands `dst` seconds into the processed buffer. */
+export interface WarpMarker { src: number; dst: number }
 
 export interface Clip {
   id: string
@@ -19,6 +29,15 @@ export interface Clip {
   fadeOutDuration?: number
   warpEnabled?: boolean
   originalBpm?: number
+  /** STU-005: the clip plays its audio backwards (trims are then offsets into the reversed source). */
+  reversed?: boolean
+  /**
+   * STU-004 / STU-006: warp markers, sorted: the source second `src` plays at `dst` seconds into the clip's stretched
+   * buffer (the buffer keeps its length; the audio between markers is stretched or squeezed). See audio/clipProcessing.ts.
+   */
+  warpMarkers?: WarpMarker[]
+  /** Pitch bend / controller events recorded with a note clip (B-D1), seconds from the clip's start on the timeline. */
+  controllers?: ClipController[]
   notes?: MidiNote[]
   /**
    * A note clip's length in bars at `originalBpm` (4/4): what its right edge can be trimmed out to. Notes are kept
@@ -61,6 +80,10 @@ export interface TimelineLane {
    * this keeps the note clips (and where the audio started, and its clip's id) for "Unfreeze".
    */
   frozen?: { clips: Clip[]; at: number; clipId?: string }
+  /** Drawn, recorded or learned parameter curves (audio/automation.ts). */
+  automation?: AutomationLane[]
+  /** The takes of a loop recording and the comp that makes this lane's clips (audio/takes.ts). */
+  takeSet?: TakeSet
 }
 
 export interface TimelineProject {
@@ -78,6 +101,10 @@ export interface TimelineProject {
    * chords are built from it, "Keep notes in key" snaps to it. Missing = found from the notes (abcWriter.detectKey).
    */
   key?: string
+  /** Named points on the ruler (audio/markers.ts). */
+  markers?: Marker[]
+  /** MIDI controllers tied to mixer parameters (audio/midiLearn.ts). */
+  midiMap?: MidiMapping[]
 }
 
 /** The magnet's grid: from the zoom, or a fixed note value of the project tempo (4/4). */
@@ -103,6 +130,31 @@ export function warpKey(clip: Pick<Clip, 'sourceUrl' | 'originalBpm'>, projectBp
   return `${clip.sourceUrl}_warp_${clip.originalBpm}_${projectBpm || 120}`
 }
 
+/** A short stable text for a clip's markers (part of its processed buffer's key). */
+export function markersKey(markers: readonly WarpMarker[] | undefined): string {
+  if (!markers?.length) return ''
+  let h = 5381
+  const s = markers.map((m) => `${m.src.toFixed(4)}:${m.dst.toFixed(4)}`).join(',')
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0
+  return h.toString(36)
+}
+
+/** Whether the clip's buffer is more than the source or its plain tempo stretch: reversed, or with warp markers. */
+export function needsProcessing(clip: Pick<Clip, 'reversed' | 'warpMarkers' | 'type'>): boolean {
+  return clip.type !== 'midi' && (!!clip.reversed || !!clip.warpMarkers?.length)
+}
+
+/**
+ * Key of a clip's processed buffer (reversed and/or with markers, and tempo stretched when warped) in the buffer map.
+ * Plain warp keeps its warpKey; a clip with no processing has none (the source buffer).
+ */
+export function processedKey(clip: Pick<Clip, 'sourceUrl' | 'originalBpm' | 'warpEnabled' | 'reversed' | 'warpMarkers' | 'type'>, projectBpm: number = 120): string | null {
+  if (!clip.sourceUrl) return null
+  if (!needsProcessing(clip)) return clip.warpEnabled && clip.originalBpm && stretchFactor(clip, projectBpm) !== 1 ? warpKey(clip, projectBpm) : null
+  const sf = stretchFactor(clip, projectBpm)
+  return `${clip.sourceUrl}_proc_${clip.reversed ? 'r' : 'f'}_${sf === 1 ? 1 : `${clip.originalBpm}@${projectBpm || 120}`}_${markersKey(clip.warpMarkers)}`
+}
+
 /**
  * The buffer to play or draw for an audio clip, with the stretch factor that
  * buffer actually carries. Offsets into it are `source seconds * sf`.
@@ -113,13 +165,17 @@ export function warpKey(clip: Pick<Clip, 'sourceUrl' | 'originalBpm'>, projectBp
  * time instead of applying the new ratio to a buffer that was never stretched.
  */
 export function clipBuffer(
-  clip: Pick<Clip, 'sourceUrl' | 'warpEnabled' | 'originalBpm'>,
+  clip: Pick<Clip, 'sourceUrl' | 'warpEnabled' | 'originalBpm'> & Partial<Pick<Clip, 'reversed' | 'warpMarkers' | 'type'>>,
   projectBpm: number,
   buffers: Map<string, AudioBuffer>,
 ): { buffer: AudioBuffer; sf: number } | null {
   if (!clip.sourceUrl) return null
   const sf = stretchFactor(clip, projectBpm)
-  if (sf !== 1) {
+  if (needsProcessing(clip)) {
+    const key = processedKey(clip, projectBpm)
+    const processed = key ? buffers.get(key) : undefined
+    if (processed) return { buffer: processed, sf }
+  } else if (sf !== 1) {
     const stretched = buffers.get(warpKey(clip, projectBpm))
     if (stretched) return { buffer: stretched, sf }
   }

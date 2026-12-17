@@ -18,6 +18,9 @@
  */
 import { getSharedAudioCtx } from '../composables/audioPlayback'
 import { hardKneeMakeup, stripKnee } from './dynamicsCurve'
+import { createPanStage } from './panLaw'
+import type { PanStage } from './panLaw'
+import { seededReverbData } from './reverbImpulse'
 
 export interface EqSettings {
   low: number
@@ -156,7 +159,10 @@ export interface BuiltChannel {
   eqMid: BiquadFilterNode
   eqHigh: BiquadFilterNode
   comp: DynamicsCompressorNode
-  panner: StereoPannerNode | null
+  /** After the compressor: takes its automatic makeup gain off (hard knee), so below the threshold the strip is unity gain (E-01). */
+  compTrim: GainNode
+  /** Constant-power pan (panLaw.ts) instead of the StereoPannerNode, which made hard pan +6 dB (E-03 / A-D03). */
+  panner: PanStage | null
   reverbSend: GainNode
   dryGain: GainNode
   wetGain: GainNode
@@ -297,7 +303,8 @@ export function buildChannel(ctx: BaseAudioContext, isMaster: boolean, impulse: 
   // neutral until its settings come (applyChannelSettings): a hard knee at ratio 1 passes the signal unchanged
   comp.ratio.value = 1
   comp.knee.value = stripKnee(1)
-  const panner = isMaster ? null : ctx.createStereoPanner()
+  const compTrim = ctx.createGain()
+  const panner = isMaster ? null : createPanStage(ctx)
   const reverbSend = ctx.createGain()
   const dryGain = ctx.createGain()
   const wetGain = ctx.createGain()
@@ -364,7 +371,8 @@ export function buildChannel(ctx: BaseAudioContext, isMaster: boolean, impulse: 
     eqLow.connect(eqMid)
     eqMid.connect(eqHigh)
     eqHigh.connect(comp)
-    preReverb = comp
+    comp.connect(compTrim)
+    preReverb = compTrim
 
     // Initialize Mastering Limiter nodes
     limiterComp = ctx.createDynamicsCompressor()
@@ -385,8 +393,9 @@ export function buildChannel(ctx: BaseAudioContext, isMaster: boolean, impulse: 
     eqLow.connect(eqMid)
     eqMid.connect(eqHigh)
     eqHigh.connect(comp)
-    comp.connect(panner!)
-    preReverb = panner!
+    comp.connect(compTrim)
+    compTrim.connect(panner!.input)
+    preReverb = panner!.output
   }
 
   preReverb.connect(dryGain)
@@ -460,6 +469,7 @@ export function buildChannel(ctx: BaseAudioContext, isMaster: boolean, impulse: 
     eqMid,
     eqHigh,
     comp,
+    compTrim,
     panner,
     reverbSend,
     dryGain,
@@ -526,6 +536,8 @@ export function applyChannelSettings(ch: BuiltChannel, s: ChannelSettings | Mast
   ch.comp.ratio.value = s.comp.ratio
   // a neutral compressor (ratio 1) gets a hard knee: then it is exactly unity gain (no knee bend, no makeup)
   ch.comp.knee.value = stripKnee(s.comp.ratio)
+  // the node's automatic makeup gain is taken off again: below the threshold the compressor is unity, above it the set ratio holds
+  ch.compTrim.gain.value = 1 / hardKneeMakeup(s.comp.threshold, s.comp.ratio)
   if (ch.panner && 'pan' in s) set(ch.panner.pan, (s as ChannelSettings).pan)
 
   const rMix = Math.max(0, Math.min(1, s.reverb.mix))
@@ -646,6 +658,7 @@ export function disconnectChannel(ch: BuiltChannel): void {
   ch.eqMid.disconnect()
   ch.eqHigh.disconnect()
   ch.comp.disconnect()
+  ch.compTrim.disconnect()
   ch.panner?.disconnect()
   ch.dryGain.disconnect()
   ch.wetGain.disconnect()
@@ -756,12 +769,8 @@ export function effectTailSeconds(s: ChannelSettings | MasterSettings): number {
 function generateImpulse(sampleRate: number, durationSec: number, decay: number): AudioBuffer {
   const length = Math.floor(sampleRate * durationSec)
   const buffer = new AudioBuffer({ numberOfChannels: 2, length, sampleRate })
-  for (let channel = 0; channel < 2; channel++) {
-    const data = buffer.getChannelData(channel)
-    for (let i = 0; i < length; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay)
-    }
-  }
+  // seeded (reverbImpulse.ts): the same project renders the same reverb tail in every session (E-02)
+  for (let channel = 0; channel < 2; channel++) buffer.getChannelData(channel).set(seededReverbData(length, decay, channel))
   return buffer
 }
 

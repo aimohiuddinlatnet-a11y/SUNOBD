@@ -29,6 +29,8 @@ import type { TimelineProject } from '../audio/timelineTypes'
 import { laneVoice } from '../audio/noteClipEngine'
 import { clipLoopSec, holdsIn, laneSoundUrl } from '../audio/noteClips'
 import { clickTimes, findJoins } from '../audio/timelineMath'
+import { automationSets, hasAutomation, paramInfo, scheduleGraphAutomation, settingValue } from '../audio/automation'
+import type { AutoParamId } from '../audio/automation'
 import { projectDuration } from '../audio/timelineTypes'
 
 /** Options of a schedule or a render. */
@@ -67,6 +69,9 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
   let clickBus: GainNode | null = null
   /** Clicks not tied to a pass (the count-in before a recording). */
   let looseClicks: OscillatorNode[] = []
+  /** Where each scheduled pass starts (for re-putting the parameter curves after a setting was moved by hand). */
+  let autoOrigins: { ctxStart: number; fromSec: number; untilSec: number }[] = []
+  let lastProject: TimelineProject | null = null
 
   /** Clicks at the given context times, straight to the speakers (not through the master: no compressor pumping). */
   function scheduleClicks(ctx: BaseAudioContext, at: { when: number; accent: boolean }[]): OscillatorNode[] {
@@ -122,12 +127,13 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
    * One bar of clicks (the count-in before a recording) from context time `at`; returns when the bar ends. Stopped by
    * stop().
    */
-  function countIn(bpm: number, at: number, beatsPerBar = 4): number {
+  function countIn(bpm: number, at: number, beatsPerBar = 4, bars = 1): number {
     const ctx = getSharedAudioCtx()
     const beat = 60 / (bpm || 120)
+    const n = Math.max(1, Math.floor(bars)) * beatsPerBar
     stopClicks(looseClicks)
-    looseClicks = scheduleClicks(ctx, Array.from({ length: beatsPerBar }, (_, i) => ({ when: at + i * beat, accent: i === 0 })))
-    return at + beatsPerBar * beat
+    looseClicks = scheduleClicks(ctx, Array.from({ length: n }, (_, i) => ({ when: at + i * beat, accent: i % beatsPerBar === 0 })))
+    return at + n * beat
   }
 
   function settle(g: TimelineGraph, channels: BuiltChannel[]): void {
@@ -172,11 +178,50 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
     return g
   }
 
+  /** The curves of the project's lanes go on the graph (every pass and render reads them from there). */
+  function loadAutomation(project: TimelineProject): void {
+    if (!graph) return
+    lastProject = project
+    graph.automation = automationSets(project.lanes, effectiveLaneGain)
+  }
+
+  /** Puts the curves back on their parameters from where the transport is now (a slider moved by hand cancelled them). */
+  function reapplyAutomation(): void {
+    if (!graph || !hasAutomation(graph.automation) || !autoOrigins.length) return
+    const now = graph.ctx.currentTime
+    const o = [...autoOrigins].reverse().find((x) => x.ctxStart <= now) ?? autoOrigins[0]
+    const sec = o.fromSec + Math.max(0, now - o.ctxStart)
+    scheduleGraphAutomation(graph.lanes, graph.automation, sec, o.untilSec, now + 0.005)
+  }
+
+  /** After a stop: every automated parameter returns to the lane's own setting. */
+  function restoreAutomated(): void {
+    if (!graph || !lastProject || !hasAutomation(graph.automation)) return
+    const now = graph.ctx.currentTime
+    const anySolo = lastProject.lanes.some((l) => l.settings.solo)
+    lastProject.lanes.forEach((lane, i) => {
+      const ch = graph!.lanes[i]
+      if (!ch) return
+      for (const c of lane.automation ?? []) {
+        const p = c.param as AutoParamId
+        const param = p === 'volume' ? ch.volumeGain.gain : p === 'pan' ? ch.panner?.pan : p === 'eqLow' ? ch.eqLow.gain : p === 'eqMid' ? ch.eqMid.gain : p === 'eqHigh' ? ch.eqHigh.gain : ch.filterNode.frequency
+        if (!param) continue
+        const v = p === 'volume' ? effectiveLaneGain(lane.settings, anySolo) : p === 'filterFreq' && !lane.settings.filter.enabled ? paramInfo('filterFreq').default : settingValue(lane.settings, p)
+        try { param.cancelScheduledValues(now); param.setTargetAtTime(v, now, 0.01) } catch { /* gone */ }
+      }
+    })
+  }
+
   function applySettings(project: TimelineProject): void {
     if (!graph) return
     const anySolo = project.lanes.some((l) => l.settings.solo)
     project.lanes.forEach((lane, i) => applyLaneSettings(graph!, i, lane.settings, effectiveLaneGain(lane.settings, anySolo)))
     applyMasterSettings(graph, project.master)
+    if (passes.length) {
+      // a mute or solo changes whether a volume curve sounds
+      graph.automation = automationSets(project.lanes, effectiveLaneGain)
+      reapplyAutomation()
+    }
   }
 
   /**
@@ -309,9 +354,11 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
     await Promise.all([(g.ctx as AudioContext).resume(), loadLaneSounds(project)])
     if (token !== seekToken || !graph) return null // superseded by a newer play/seek, or torn down meanwhile
     stopPasses()
+    loadAutomation(project)
     applySettings(project)
     // a graph that has only just started processing waits for its compressors (else the first ~200 ms fade in)
     const startAt = Math.max((graph.ctx as AudioContext).currentTime + 0.05, settledAt, notBefore)
+    autoOrigins = [{ ctxStart: startAt, fromSec, untilSec }]
     passes = [withClicks(scheduleTimeline(graph, toScheduledClips(project, buffers), fromSec, startAt, onEnded, untilSec), project, fromSec, untilSec, startAt)]
     return startAt
   }
@@ -323,6 +370,8 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
    */
   function queuePass(project: TimelineProject, buffers: Map<string, AudioBuffer>, fromSec: number, untilSec: number, ctxStartTime: number): void {
     if (!graph) return
+    autoOrigins.push({ ctxStart: ctxStartTime, fromSec, untilSec })
+    if (autoOrigins.length > 4) autoOrigins.shift()
     passes.push(withClicks(scheduleTimeline(graph, toScheduledClips(project, buffers), fromSec, ctxStartTime, () => {}, untilSec), project, fromSec, untilSec, ctxStartTime))
     while (passes.length > 2) passes.shift()!.stop()
   }
@@ -330,6 +379,8 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
   function stopPasses(): void {
     for (const p of passes) p.stop()
     passes = []
+    restoreAutomated()
+    autoOrigins = []
   }
 
   function stop(): void {
@@ -353,7 +404,9 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
     await loadLaneSounds(project)
     const clips = toScheduledClips(project, buffers, opts)
     const laneSettings = project.lanes.map((l) => l.settings)
-    return renderTimeline(clips, laneSettings, project.master, totalDurationSec, sampleRate)
+    const anySolo = project.lanes.some((l) => l.settings.solo)
+    const curves = project.lanes.some((l) => l.automation?.length) ? automationSets(project.lanes, (s) => effectiveLaneGain(s, anySolo)) : undefined
+    return renderTimeline(clips, laneSettings, project.master, totalDurationSec, sampleRate, curves)
   }
 
   /** A lane's channel input (for an audition through the lane's own strip), building the graph if needed. */

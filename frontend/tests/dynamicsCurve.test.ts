@@ -20,7 +20,7 @@ test('a neutral strip compressor (ratio 1, hard knee) is unity at every level an
       assert.ok(Math.abs(g) < 1e-6, `thr ${thr} level ${level}: ${g} dB`)
     }
   }
-  assert.equal(stripKnee(4), 30)
+  assert.equal(stripKnee(4), 0) // E-01: always a hard knee now
 })
 
 test('the master limiter adds +1.14 dB of makeup; its trim makes it unity below the threshold', () => {
