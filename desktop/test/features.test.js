@@ -59,7 +59,10 @@ test('what is installed is read from disk', () => {
   const put = (file) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, ''); };
   put(path.join(L.yue2Bin, IS_WINDOWS ? 'audiocpp_server.exe' : 'audiocpp_server'));
   put(path.join(L.yue2, 'models', 'Yue2-3B-GGUF', 'yue2-3b-q4_0.gguf'));
+  // D2: an empty .venv folder is not an install; the interpreter must exist
   fs.mkdirSync(path.join(L.demucs, '.venv'), { recursive: true });
+  assert.equal(detectInstalled(L, manifest, 'win32-x64').demucs, false);
+  put(path.join(L.demucs, '.venv', IS_WINDOWS ? 'Scripts' : 'bin', IS_WINDOWS ? 'python.exe' : 'python'));
   fs.mkdirSync(path.join(L.stableAudio, '.venv'), { recursive: true });
   assert.deepEqual(detectInstalled(L, manifest, 'win32-x64'), { yue2: true, yue2Precisions: ['q4_0'], demucs: true, aceBase: false, aceXl: false, stableAudio: true, sa3Models: [], assistant: false, cover: false, aceMusic: false, aceMusicLms: [], videoScore: false });
 });

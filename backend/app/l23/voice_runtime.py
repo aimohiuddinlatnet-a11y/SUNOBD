@@ -34,7 +34,18 @@ def venv_python() -> Path:
 
 
 def models_dir() -> Path:
-    return _env_path("L23_VOICE_MODELS_DIR", WORKSPACE_ROOT / "models" / "voice")
+    """Voice weights (RVC, aux packs). Order: env L23_VOICE_MODELS_DIR, then <ai_models storage role>/voice when the user
+    (env/settings) chose that role or the app is installed (L23_INSTALL_DIR), then the dev checkout's workspace models/voice."""
+    v = os.environ.get("L23_VOICE_MODELS_DIR")
+    if v:
+        return Path(v)
+    from .. import storage
+    chosen = storage.active_override("ai_models")
+    if chosen is not None:
+        return chosen / "voice"
+    if os.environ.get("L23_INSTALL_DIR"):
+        return storage.active()["ai_models"] / "voice"
+    return WORKSPACE_ROOT / "models" / "voice"
 
 
 def approvals_file() -> Path:

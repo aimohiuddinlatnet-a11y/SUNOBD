@@ -48,7 +48,7 @@ class InstallBody(BaseModel):
 
 @router.get("")
 def list_packs() -> dict:
-    return {"offline": egress.is_offline(), "packs": get_manager().list_packs()}
+    return {"offline": egress.is_offline(), "voice_models_dir": str(voice_models_dir()), "packs": get_manager().list_packs()}
 
 
 @router.get("/{pack_id}")

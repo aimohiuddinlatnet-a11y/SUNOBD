@@ -406,7 +406,7 @@ function buildComponents({ L, manifest, platform, resources, selection }) {
     id: 'demucs',
     weight: manifest.demucs.approxBytes,
     version: `demucs-${sha1(demucsProject(platform))}${fileHash(demucsLockFile(locksDir, platform)) ? `-${fileHash(demucsLockFile(locksDir, platform))}` : ''}`,
-    verify: () => exists(path.join(L.demucs, '.venv')),
+    verify: () => exists(path.join(L.demucs, '.venv', IS_WINDOWS ? 'Scripts' : 'bin', IS_WINDOWS ? 'python.exe' : 'python')),
     async install(ctx, report) {
       await fsp.mkdir(L.demucs, { recursive: true });
       await fsp.writeFile(path.join(L.demucs, 'pyproject.toml'), demucsProject(platform));

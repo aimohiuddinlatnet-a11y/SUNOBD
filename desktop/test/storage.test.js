@@ -96,6 +96,7 @@ test('the backend environment carries the chosen caches, the settings file and t
   assert.equal(env.L23_STORAGE_FILE, file);
   assert.equal(env.L23_INSTALL_DIR, 'C:\\Apps\\L23');
   assert.equal(env.VS_VLM_MODEL_DIR, L.videoScoreVlm);
+  if (!process.env.L23_VOICE_MODELS_DIR) assert.equal(env.L23_VOICE_MODELS_DIR, path.join(L.models, 'voice'));
   assert.equal(env.REMIQORA_DATA_DIR, L.data);
 });
 

@@ -409,6 +409,8 @@ def _role_state(role: str, ctx: Context, startup: Optional[dict[str, Path]]) -> 
         "active_path": str(startup[role]) if startup else str(path),
         "restart_required": bool(startup) and _snapshot_key(startup[role]) != _snapshot_key(path),
         "managed_items": list(MANAGED_ITEMS.get(role) or []) or None,
+        # sub-folders of this role that hold weights the app resolves (voice/RVC + aux packs follow ai_models)
+        "subpaths": ({"voice_models": str(path / "voice")} if role == "ai_models" else None),
         "pending_migration": ({"from": prev, "to": str(path)} if prev and _snapshot_key(Path(prev)) != _snapshot_key(path) else None),
     }
 

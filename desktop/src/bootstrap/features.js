@@ -165,7 +165,7 @@ function detectInstalled(L, manifest = MANIFEST, platform = PLATFORM) {
   return {
     yue2: fs.existsSync(server) && precisions.length > 0,
     yue2Precisions: precisions,
-    demucs: fs.existsSync(path.join(L.demucs, '.venv')),
+    demucs: fs.existsSync(path.join(L.demucs, '.venv', IS_WINDOWS ? 'Scripts' : 'bin', IS_WINDOWS ? 'python.exe' : 'python')),
     aceBase: fs.existsSync(path.join(L.aceStep, 'checkpoints', 'acestep-v15-base', 'model.safetensors')),
     aceXl: fs.existsSync(path.join(L.aceStep, 'checkpoints', 'acestep-v15-xl-base', 'model-00004-of-00004.safetensors')),
     stableAudio: fs.existsSync(path.join(L.stableAudio, '.venv')),

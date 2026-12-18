@@ -90,6 +90,8 @@ function backendEnv({ L, manifest, platform, storageFile, installDir, setupCompl
     ...(storageFile ? backendStorageEnv({ file: storageFile, installDir }) : {}),
     // the video-scoring VLM where the installer put it (the AI-models location when one was chosen)
     VS_VLM_MODEL_DIR: L.videoScoreVlm,
+    // RVC / voice-conversion weights and the optional aux packs live under the AI-models location, never the install folder
+    L23_VOICE_MODELS_DIR: process.env.L23_VOICE_MODELS_DIR || path.join(L.models, 'voice'),
   });
 }
 
