@@ -58,6 +58,7 @@ export function disconnectTimelineGraph(graph: TimelineGraph): void {
 }
 
 import type { MidiNote } from './miniMidiPlayer'
+import { alignCopyPhases } from './copyPhase'
 import { legacyVoice, prepareNoteClip } from './noteClipEngine'
 import type { LaneVoice, NotePump } from './noteClipEngine'
 import type { Voice } from './samplerEngine'
@@ -479,7 +480,7 @@ export async function renderTimeline(
   graph.automation = automation
   pro?.attach(graph)
   // the same scheduling as live playback, the start of the song after the pre-roll
-  const pass = scheduleTimeline(graph, clips, 0, pre / sampleRate, () => {})
+  const pass = scheduleTimeline(graph, alignCopyPhases(clips, pre + latency, sampleRate), 0, pre / sampleRate, () => {})
   if (typeof ctx.suspend === 'function') {
     pass.advance(2 * RENDER_STEP_SEC)
     for (let t = RENDER_STEP_SEC; t < ctx.length / sampleRate; t += RENDER_STEP_SEC) {

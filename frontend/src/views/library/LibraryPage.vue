@@ -485,14 +485,21 @@ async function fromTrash(ids: number[], action: 'restore' | 'purge'): Promise<vo
   }
 }
 async function onEmptyTrash(): Promise<void> {
-  if (!(await confirmTrackDeletion(trashTracks.value.map((x) => x.id), t, true))) return
+  if (!(await confirmTrackDeletion(trashTracks.value.map((x) => x.id), t, true, true))) return
+  let kept = 0
   try {
-    await tracksApi.emptyTrash()
+    kept = (await tracksApi.emptyTrashDetail()).kept_in_use
   } catch (err) {
     actionError.value = t('libraryPage.deleteFailed', { error: err instanceof Error ? err.message : String(err) })
     return
   }
   actionError.value = ''
+  if (kept > 0) {  // tracks a saved project still plays stay in the trash: show what is left, say why
+    await loadTrash()
+    marks.trashCount = trashTracks.value.length
+    announce(t('libraryPage.trash.keptInUse', { n: kept }, kept))
+    return
+  }
   if (playingOneOf(trashTracks.value.map((x) => x.id))) player.close()
   trashTracks.value = []
   marks.trashCount = 0

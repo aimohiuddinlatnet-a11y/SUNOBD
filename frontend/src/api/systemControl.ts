@@ -11,7 +11,7 @@ export interface OfflineStatus {
 }
 export interface GpuAssessment { supported: boolean; message: string; refusal: string | null; cpu_fallback: boolean; probe_status: string }
 export interface GpuRow { index: string; name: string; uuid: string; compute_cap: string; vram_mib: number | null; driver: string; assessment: GpuAssessment }
-export interface GpuReport { detected: boolean; gpus: GpuRow[]; preference: string; message?: string; any_supported?: boolean }
+export interface GpuReport { detected: boolean; gpus: GpuRow[]; preference: string; fallback?: string; active_fallbacks?: Record<string, { wanted: string; used: string; reason: string }>; message?: string; any_supported?: boolean }
 export interface PackFile { path: string; download_bytes: number; expanded_bytes: number; actual_bytes: number; optional: boolean }
 export interface PackProgress { status?: string; bytes_done?: number; bytes_total?: number; error?: string | null }
 export interface ModelPack {
@@ -26,8 +26,8 @@ export async function setOffline(offline: boolean): Promise<OfflineStatus> {
   return apiFetch<OfflineStatus>('/api/system/offline', { method: 'PUT', headers: { ...J, ...(await trustHeaders()) }, body: JSON.stringify({ offline }) })
 }
 export const getGpus = () => apiFetch<GpuReport>('/api/system/gpus')
-export async function setGpuDevice(device: string): Promise<{ ok: boolean; device: string; restart_required: boolean }> {
-  return apiFetch('/api/system/gpu-device', { method: 'PUT', headers: { ...J, ...(await trustHeaders()) }, body: JSON.stringify({ device }) })
+export async function setGpuDevice(device: string, fallback?: string): Promise<{ ok: boolean; device: string; fallback?: string; restart_required: boolean }> {
+  return apiFetch('/api/system/gpu-device', { method: 'PUT', headers: { ...J, ...(await trustHeaders()) }, body: JSON.stringify(fallback === undefined ? { device } : { device, fallback }) })
 }
 export const getModelPacks = () => apiFetch<{ offline: boolean; packs: ModelPack[] }>('/api/model-packs')
 export async function installPack(id: string, approvedBy: string): Promise<PackProgress> {

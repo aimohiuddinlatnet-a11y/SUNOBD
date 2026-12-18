@@ -9,7 +9,7 @@ interface Analysis {
   status?: string
   tempo?: { estimated_bpm?: number; requested_bpm?: number | null; octave_folded_bpm?: number; variance_bpm?: number; within_tolerance?: boolean }
   key?: { estimated?: string | null; requested?: string | null; relation?: string; uncertain?: boolean; agrees?: boolean }
-  meter?: { estimated?: string | null; requested?: string | null; uncertain?: boolean; agrees?: boolean }
+  meter?: { estimated?: string | null; requested?: string | null; uncertain?: boolean; agrees?: boolean; confidence?: number; uncertain_reasons?: string[] }
   structure?: { requested_sections?: string[]; detected_sections?: number; expected_sections?: number; status?: string }
 }
 
@@ -33,7 +33,9 @@ export function takeMeasured(params: Record<string, unknown> | null | undefined)
   const m = a.meter
   if (m?.estimated) {
     parts.push(`${m.estimated}${m.uncertain ? '?' : ''}`)
-    tips.push(`Meter ${m.estimated}${m.uncertain ? ' (uncertain)' : ''}` + (m.requested ? `, requested ${m.requested}` : ''))
+    const why = m.uncertain && m.uncertain_reasons?.length ? `: ${m.uncertain_reasons.join('; ')}` : ''
+    const conf = typeof m.confidence === 'number' ? ` [confidence ${m.confidence}]` : ''
+    tips.push(`Meter ${m.estimated}${m.uncertain ? ' (uncertain' + why + ')' : ''}${conf}` + (m.requested ? `, requested ${m.requested}${m.agrees === false ? ' (does not match)' : ''}` : ''))
   }
   const s = a.structure
   if (s && s.requested_sections?.length) {

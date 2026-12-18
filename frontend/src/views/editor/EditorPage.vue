@@ -2824,12 +2824,11 @@ onBeforeRouteLeave((_to, _from, next) => {
           type="button"
           class="flex items-center overflow-hidden rounded border border-border text-xs font-medium tabular-nums"
           :title="t('editor.rulerTitle')"
-          :aria-label="t('editor.rulerTitle')"
+          :aria-label="`${t('editor.rulerSeconds')} ${t('editor.rulerBars')}: ${t('editor.rulerTitle')}`"
           :aria-pressed="rulerMode === 'bars'"
           @click="toggleRulerMode"
         >
-          <span class="px-2 py-1" :class="rulerMode === 'time' ? 'bg-accent1/10 text-accent1' : 'text-text-dim'">{{ t('editor.rulerSeconds') }}</span>
-          <span class="border-l border-border px-2 py-1" :class="rulerMode === 'bars' ? 'bg-accent1/10 text-accent1' : 'text-text-dim'">{{ t('editor.rulerBars') }}</span>
+          <span class="px-2 py-1" :class="rulerMode === 'time' ? 'bg-accent1/10 text-accent1' : 'text-text-dim'">{{ t('editor.rulerSeconds') }}</span> <span class="border-l border-border px-2 py-1" :class="rulerMode === 'bars' ? 'bg-accent1/10 text-accent1' : 'text-text-dim'">{{ t('editor.rulerBars') }}</span>
         </button>
         <!-- the magnet and its step stay together on one line -->
         <div class="flex shrink-0 items-center gap-1 whitespace-nowrap">

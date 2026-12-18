@@ -14,7 +14,7 @@ function nameList(projects: ProjectRef[], t: Translate, quote: boolean): string 
  * Before tracks go to the trash (or for good): asks, with a confirm, when editor projects play them. A failed
  * usage check never blocks the deletion - the warning is just skipped.
  */
-export async function confirmTrackDeletion(ids: number[], t: Translate, forGood = false): Promise<boolean> {
+export async function confirmTrackDeletion(ids: number[], t: Translate, forGood = false, keepUsed = false): Promise<boolean> {
   if (!ids.length) return true
   let projects: ProjectRef[] = []
   let used = 0
@@ -33,6 +33,7 @@ export async function confirmTrackDeletion(ids: number[], t: Translate, forGood 
     return true
   }
   if (!projects.length) return true
+  if (forGood && keepUsed) return window.confirm(t('libraryPage.usage.emptyKeeps', { names: nameList(projects, t, true) }))
   if (forGood) return window.confirm(t('libraryPage.usage.purge', { names: nameList(projects, t, true) }))
   if (ids.length === 1) {
     const more = projects.length > 1 ? t('libraryPage.usage.more', { n: projects.length - 1 }) : ''

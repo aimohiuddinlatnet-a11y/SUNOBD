@@ -24,6 +24,9 @@ const ROLL_KEYS = [
   { id: 'octave', keys: 'Z / X' },
   { id: 'inKey', keys: '↑ ↓' },
   { id: 'record', keys: '● / Space' },
+  { id: 'entry', keys: '← → ↑ ↓' },
+  { id: 'entryWrite', keys: 'Enter' },
+  { id: 'tools', keys: 'B / V' },
 ] as const
 
 const dialogEl = ref<HTMLElement | null>(null)

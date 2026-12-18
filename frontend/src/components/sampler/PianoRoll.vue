@@ -92,6 +92,62 @@ const snapP = (p: number): number => (props.snapPitch ? Math.max(0, Math.min(127
 /** Where a paste goes: the last place clicked in the grid. */
 let pasteAt = 0
 
+// STU-039: keyboard note entry. With the roll focused and no note selected, the arrows move an entry cursor (left/right one grid
+// step, Shift: a bar; up/down one semitone or one step of the key, Shift: an octave) and Enter writes a note of one grid step there.
+const entry = ref<{ tick: number; pitch: number } | null>(null)
+const focused = ref(false)
+const entryText = ref('')
+function entryNow(): { tick: number; pitch: number } {
+  return entry.value ?? { tick: 0, pitch: snapP(props.register) }
+}
+function announceEntry(): void {
+  const e = entry.value
+  if (!e) return
+  const inBar = e.tick % props.ticksPerBar
+  entryText.value = t('sampler.roll.entry', { note: pitchName(e.pitch, props.keyName), bar: Math.floor(e.tick / props.ticksPerBar) + 1, beat: Math.floor(inBar / props.ticksPerBeat) + 1 })
+}
+function showEntry(): void {
+  const e = entry.value
+  const s = scroller.value
+  if (e && s) {
+    const x = e.tick * ppt.value
+    if (x < s.scrollLeft + 8) s.scrollLeft = Math.max(0, x - 40)
+    else if (x + props.step * ppt.value > s.scrollLeft + view.value.w - 8) s.scrollLeft = x - view.value.w + props.step * ppt.value + 40
+    const y = (127 - e.pitch) * ROW
+    if (y < s.scrollTop + 4) s.scrollTop = Math.max(0, y - 40)
+    else if (y + ROW > s.scrollTop + view.value.h - 4) s.scrollTop = y - view.value.h + ROW + 40
+  }
+  announceEntry()
+  invalidate()
+}
+function entryTick(dir: 1 | -1, bar: boolean): void {
+  const e = entryNow()
+  const by = bar ? props.ticksPerBar : props.step
+  const max = Math.max(0, Math.floor((props.totalTicks - props.step) / props.step) * props.step)
+  entry.value = { ...e, tick: Math.max(0, Math.min(max, snapFloor(e.tick + dir * by, props.step))) }
+  showEntry()
+}
+function entryPitch(dir: 1 | -1, octave: boolean): void {
+  const e = entryNow()
+  const to = octave ? e.pitch + 12 * dir : props.stepPitch ? props.stepPitch(e.pitch, dir) : e.pitch + dir
+  const pitch = Math.max(0, Math.min(127, to))
+  entry.value = { ...e, pitch }
+  emit('audition', pitch, 100)
+  showEntry()
+}
+function entryWrite(): void {
+  const e = entryNow()
+  const dur = Math.max(1, Math.min(props.step, props.totalTicks - e.tick))
+  const pitch = snapP(e.pitch)
+  const kept = props.notes.filter((n) => !(n.pitch === pitch && n.start === e.tick))
+  const note: NoteEvent = { id: newId('n'), pitch, start: e.tick, dur, vel: 100 }
+  editNow([...kept, note])
+  emit('audition', pitch, 100)
+  const next = e.tick + props.step
+  entry.value = { pitch, tick: next + props.step <= props.totalTicks ? next : e.tick }
+  showEntry()
+}
+
 const timeView = (): TimeView => ({
   ppt: ppt.value, scrollPx: view.value.x, width: view.value.w, ticksPerBar: props.ticksPerBar, ticksPerBeat: props.ticksPerBeat,
   step: props.step, totalTicks: props.totalTicks,
@@ -161,6 +217,11 @@ function draw(): void {
       g.fillRect(x, y, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0))
       g.strokeStyle = COLORS.bandEdge
       g.strokeRect(x + 0.5, y + 0.5, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0))
+    }
+    if (entry.value && focused.value && !selected.value.size) {
+      const ex = entry.value.tick * ppt.value - v.x, ey = (127 - entry.value.pitch) * ROW - v.y
+      g.setLineDash([3, 2]); g.strokeStyle = COLORS.sel; g.lineWidth = 1.5
+      g.strokeRect(ex + 0.5, ey + 1, Math.max(4, props.step * ppt.value - 1), ROW - 2); g.setLineDash([])
     }
     drawPlayhead(g, tv, v.h, props.playhead)
   }
@@ -281,6 +342,7 @@ watch(() => props.notes, (ns) => {
 // the theme changed: COLORS already hold the new values, draw again
 const themeRev = useThemeRevision()
 watch(themeRev, invalidate)
+watch([entry, focused], invalidate)
 watch(selected, (s) => { invalidate(); emit('selection', [...s]) })
 
 // ---- geometry ----
@@ -594,6 +656,7 @@ function onKey(e: KeyboardEvent): void {
     editNow(props.notes.filter((n) => !s.has(n.id)))
     return
   }
+  if (!mod && !e.altKey && e.key === 'Enter') { e.preventDefault(); entryWrite(); return }
   if (e.key === 'Escape') { if (selected.value.size) { e.preventDefault(); selected.value = new Set() } return }
   if (mod && code === 'KeyA') { e.preventDefault(); selected.value = new Set(props.notes.map((n) => n.id)); return }
   if (mod && code === 'KeyC') {
@@ -633,7 +696,7 @@ function onKey(e: KeyboardEvent): void {
   }
   if (!mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
     const sel = selectedNotes()
-    if (!sel.length) return
+    if (!sel.length) { e.preventDefault(); entryPitch(e.key === 'ArrowUp' ? 1 : -1, e.shiftKey); return }
     e.preventDefault()
     const dir: 1 | -1 = e.key === 'ArrowUp' ? 1 : -1
     // Shift: an octave; "Keep notes in key": one step of the key's scale; otherwise a semitone
@@ -646,7 +709,7 @@ function onKey(e: KeyboardEvent): void {
   }
   if (!mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
     const sel = selectedNotes()
-    if (!sel.length) return
+    if (!sel.length) { e.preventDefault(); entryTick(e.key === 'ArrowRight' ? 1 : -1, e.shiftKey); return }
     e.preventDefault()
     const by = (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? props.ticksPerBar : props.step)
     if (sel.some((n) => n.start + by < 0 || n.start + by >= props.totalTicks)) return
@@ -660,8 +723,9 @@ const cursor = computed(() => (props.tool === 'draw' ? 'crosshair' : 'default'))
 <template>
   <div
     ref="root" class="pr flex min-h-0 flex-1 flex-col outline-none" tabindex="0" role="application"
-    :aria-label="t('sampler.roll.label')" @keydown="onKey"
+    :aria-label="t('sampler.roll.label')" @keydown="onKey" @focus="focused = true" @blur="focused = false"
   >
+    <span class="sr-only" role="status" aria-live="polite" data-testid="roll-entry-status">{{ entryText }}</span>
     <div class="flex shrink-0" :style="{ height: `${RULER_H}px` }">
       <div class="shrink-0 border-b border-e border-border bg-panel" :style="{ width: `${KEYS_W}px` }"></div>
       <canvas ref="ruler" class="block min-w-0 flex-1 cursor-pointer" :title="t('sampler.roll.rulerTip')" @pointerdown="onRulerDown"></canvas>

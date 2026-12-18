@@ -20,3 +20,9 @@ test('flags a tempo outside tolerance in the tooltip', () => {
     assert.equal(m?.text, '~90 BPM (-30)')
     assert.ok(m?.tip.includes('outside tolerance'))
 })
+
+test('meter uncertainty shows confidence, reasons and a requested mismatch', () => {
+    const m = takeMeasured({ analysis: { status: 'ok', meter: { estimated: '2/4', requested: '3/4', agrees: false, uncertain: true, confidence: 0.61, uncertain_reasons: ['2/4 is commonly a mis-read of 4/4'] } } })
+    assert.equal(m?.text, '2/4?')
+    assert.ok(m?.tip.includes('confidence 0.61') && m?.tip.includes('mis-read') && m?.tip.includes('does not match'))
+})

@@ -98,7 +98,13 @@ export async function listTrash(): Promise<SavedTrack[]> {
 
 /** Deletes everything in the trash for good; how many tracks went. */
 export async function emptyTrash(): Promise<number> {
-  return (await apiJson<{ purged: number }>('/api/tracks/trash/empty', {})).purged
+  return (await emptyTrashDetail()).purged
+}
+
+/** Same, plus how many trashed tracks were KEPT because a saved editor project still plays them (GPU-011). */
+export async function emptyTrashDetail(): Promise<{ purged: number; kept_in_use: number }> {
+  const r = await apiJson<{ purged: number; kept_in_use?: number }>('/api/tracks/trash/empty', {})
+  return { purged: r.purged, kept_in_use: r.kept_in_use ?? 0 }
 }
 
 export type BulkAction = 'trash' | 'restore' | 'purge' | 'favorite' | 'unfavorite' | 'tag' | 'untag' | 'collect' | 'uncollect'

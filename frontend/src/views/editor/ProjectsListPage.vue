@@ -6,6 +6,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { dateLocaleTag } from '../../i18n'
 import * as projectsApi from '../../api/projects'
+import * as dsApi from '../../api/dataSafety'
 import type { ProjectSummary } from '../../api/projects'
 import { projectDuration, type TimelineProject } from '../../audio/timelineTypes'
 import PlusIcon from '../../components/shared/icons/PlusIcon.vue'
@@ -75,10 +76,47 @@ async function loadOverviews(list: ProjectSummary[]): Promise<void> {
   await Promise.all(Array.from({ length: 4 }, worker))
 }
 
+// Folders (LIB-003): filter chips, create / rename / delete, and a "move to folder" select on each card.
+const folders = ref<dsApi.Folder[]>([])
+/** 'all' | 'top' (not in any folder) | a folder id. */
+const folderFilter = ref<'all' | 'top' | number>('all')
+const newFolder = ref('')
+const renamingId = ref<number | null>(null)
+const renameText = ref('')
+const visible = computed(() => {
+  const f = folderFilter.value
+  if (f === 'all') return projects.value
+  if (f === 'top') return projects.value.filter((p) => p.folder_id == null)
+  return projects.value.filter((p) => p.folder_id === f)
+})
+const countIn = (id: number) => projects.value.filter((p) => p.folder_id === id).length
+async function reloadFolders(): Promise<void> {
+  try { folders.value = await dsApi.listFolders(); projects.value = await projectsApi.listProjects() } catch (e) { error.value = e instanceof Error ? e.message : String(e) }
+}
+async function addFolder(): Promise<void> {
+  if (!newFolder.value.trim()) return
+  try { await dsApi.createFolder(newFolder.value); newFolder.value = ''; await reloadFolders() } catch (e) { error.value = e instanceof Error ? e.message : String(e) }
+}
+async function saveRename(id: number): Promise<void> {
+  try { await dsApi.renameFolder(id, renameText.value); renamingId.value = null; await reloadFolders() } catch (e) { error.value = e instanceof Error ? e.message : String(e) }
+}
+async function dropFolder(id: number): Promise<void> {
+  try {
+    await dsApi.deleteFolder(id)
+    if (folderFilter.value === id) folderFilter.value = 'all'
+    await reloadFolders()
+  } catch (e) { error.value = e instanceof Error ? e.message : String(e) }
+}
+async function fileProject(p: ProjectSummary, ev: Event): Promise<void> {
+  const v = (ev.target as HTMLSelectElement).value
+  try { await dsApi.moveProject(p.id, v === '' ? null : Number(v)); await reloadFolders() } catch (e) { error.value = e instanceof Error ? e.message : String(e) }
+}
+
 async function load(): Promise<void> {
   loading.value = true
   error.value = null
   try {
+    try { folders.value = await dsApi.listFolders() } catch { folders.value = [] }
     projects.value = await projectsApi.listProjects()
     void loadOverviews(projects.value)
   } catch (e) {
@@ -158,6 +196,30 @@ onMounted(load)
 
     <p v-if="error" class="mb-4 rounded-lg border border-status-failed/40 bg-status-failed/10 px-3 py-2 text-sm text-status-failed">{{ error }}</p>
 
+    <!-- folders (LIB-003) -->
+    <section class="mb-5 rounded-xl border border-border bg-panel/50 p-3" data-testid="folder-bar" :aria-label="t('dataSafety.folders.title')">
+      <div class="flex flex-wrap items-center gap-2" role="group" :aria-label="t('dataSafety.folders.filter')">
+        <button type="button" class="rounded-full border px-3 py-1 text-xs" :class="folderFilter === 'all' ? 'border-accent1 bg-accent1/10 text-text' : 'border-border text-text-dim'" data-testid="folder-filter-all" @click="folderFilter = 'all'">{{ t('dataSafety.folders.all') }} ({{ projects.length }})</button>
+        <button type="button" class="rounded-full border px-3 py-1 text-xs" :class="folderFilter === 'top' ? 'border-accent1 bg-accent1/10 text-text' : 'border-border text-text-dim'" data-testid="folder-filter-top" @click="folderFilter = 'top'">{{ t('dataSafety.folders.unfiled') }} ({{ projects.filter((p) => p.folder_id == null).length }})</button>
+        <span v-for="f in folders" :key="f.id" class="inline-flex items-center gap-1" data-testid="folder-chip">
+          <template v-if="renamingId === f.id">
+            <input v-model="renameText" maxlength="80" class="w-32 rounded border border-border bg-panel-2 px-2 py-0.5 text-xs text-text" :aria-label="t('dataSafety.folders.renameLabel', { name: f.name })" data-testid="folder-rename-input" @keydown.enter.prevent="saveRename(f.id)" />
+            <button type="button" class="rounded border border-border px-2 py-0.5 text-xs text-text" data-testid="folder-rename-save" @click="saveRename(f.id)">{{ t('dataSafety.folders.save') }}</button>
+            <button type="button" class="px-1 text-xs text-text-dim" @click="renamingId = null">{{ t('common.cancel') }}</button>
+          </template>
+          <template v-else>
+            <button type="button" class="rounded-full border px-3 py-1 text-xs" :class="folderFilter === f.id ? 'border-accent1 bg-accent1/10 text-text' : 'border-border text-text-dim'" data-testid="folder-filter" @click="folderFilter = f.id">{{ f.name }} ({{ countIn(f.id) }})</button>
+            <button type="button" class="px-1 text-xs text-text-dim hover:text-text" :aria-label="`${t('dataSafety.folders.rename')} ${f.name}`" data-testid="folder-rename" @click="renamingId = f.id; renameText = f.name">{{ t('dataSafety.folders.rename') }}</button>
+            <button type="button" class="px-1 text-xs text-text-dim hover:text-status-failed" :aria-label="`${t('dataSafety.folders.deleteFolder')} ${f.name}`" data-testid="folder-delete" @click="dropFolder(f.id)">×</button>
+          </template>
+        </span>
+      </div>
+      <form class="mt-2 flex gap-2" @submit.prevent="addFolder">
+        <input v-model="newFolder" maxlength="80" class="rounded-lg border border-border bg-panel-2 px-2 py-1 text-sm text-text" :placeholder="t('dataSafety.folders.name')" :aria-label="t('dataSafety.folders.name')" data-testid="folder-name" />
+        <button type="submit" class="rounded-lg border border-border px-3 py-1 text-sm text-text hover:bg-accent1/10" data-testid="folder-add">{{ t('dataSafety.folders.add') }}</button>
+      </form>
+    </section>
+
     <!-- loading: the cards' outlines -->
     <div v-if="loading" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[150rem]:grid-cols-5 min-[200rem]:grid-cols-6" aria-hidden="true">
       <div v-for="i in 3" :key="i" class="h-[17rem] animate-pulse rounded-2xl border border-border bg-panel/60"></div>
@@ -178,7 +240,7 @@ onMounted(load)
     </div>
 
     <ul v-else class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[150rem]:grid-cols-5 min-[200rem]:grid-cols-6">
-      <li v-for="p in projects" :key="p.id" class="relative flex min-w-0 flex-col rounded-2xl border border-border bg-panel p-4 transition-colors hover:border-accent1/40">
+      <li v-for="p in visible" :key="p.id" data-testid="project-card" class="relative flex min-w-0 flex-col rounded-2xl border border-border bg-panel p-4 transition-colors hover:border-accent1/40">
         <div class="flex items-start gap-3">
           <div class="min-w-0 flex-1">
             <router-link :to="`/editor/${p.id}`" class="block truncate text-base font-semibold text-text hover:text-accent1">{{ p.name }}</router-link>
@@ -224,6 +286,10 @@ onMounted(load)
         </div>
         <div v-else class="my-4"></div>
 
+        <select v-if="folders.length" class="mb-2 rounded-lg border border-border bg-panel-2 px-2 py-1 text-xs text-text" :value="p.folder_id ?? ''" :aria-label="t('dataSafety.folders.fileIn', { name: p.name })" data-testid="card-folder" @change="fileProject(p, $event)">
+          <option value="">{{ t('dataSafety.folders.top') }}</option>
+          <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
+        </select>
         <div class="mt-auto flex items-center justify-between gap-3">
           <span class="min-w-0 truncate text-xs text-text-dim">
             <template v-if="overviewOf(p.id)?.source">{{ t('projectsPage.source', { name: overviewOf(p.id)!.source }) }}</template>

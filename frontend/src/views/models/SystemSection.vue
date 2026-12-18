@@ -31,6 +31,13 @@ async function load() {
 async function toggleOffline() {
   try { offline.value = await setOffline(!offline.value?.offline) } catch (e) { error.value = e instanceof Error ? e.message : String(e) }
 }
+async function pickFallback(ev: Event) {
+  try {
+    await setGpuDevice(gpus.value?.preference ?? '', (ev.target as HTMLSelectElement).value)
+    gpuSaved.value = true
+    await load()
+  } catch (e) { error.value = e instanceof Error ? e.message : String(e) }
+}
 async function pickGpu(ev: Event) {
   try {
     await setGpuDevice((ev.target as HTMLSelectElement).value)
@@ -92,6 +99,14 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer) })
             </select>
             <span role="status" class="text-xs text-status-done">{{ gpuSaved ? t('systemSettings.gpuSaved') : '' }}</span>
           </div>
+          <div v-if="gpus?.detected" class="mt-2 flex flex-wrap items-center gap-2">
+            <select id="sys-gpu-fallback" :value="gpus.fallback ?? ''" class="rounded-lg border border-border bg-panel-2 px-2.5 py-1.5 text-sm text-text" :aria-label="t('systemSettings.gpuFallbackPick')" data-testid="gpu-fallback" @change="pickFallback">
+              <option value="">{{ t('systemSettings.gpuFallbackNone') }}</option>
+              <option v-for="g in gpus.gpus" :key="g.uuid" :value="g.uuid" :disabled="g.uuid === gpus.preference">{{ g.index }}: {{ g.name }}</option>
+            </select>
+            <span class="text-xs text-text-dim">{{ t('systemSettings.gpuFallbackPick') }}</span>
+          </div>
+          <p v-for="(f, eng) in gpus?.active_fallbacks ?? {}" :key="eng" class="mt-1 text-xs text-status-failed" role="status">{{ t('systemSettings.gpuFallbackActive', { engine: eng, used: f.used, wanted: f.wanted || '-' }) }}</p>
         </div>
       </div>
 

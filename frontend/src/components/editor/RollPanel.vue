@@ -428,6 +428,12 @@ function swallow(e: KeyboardEvent): void {
       }
     }
   }
+  // STU-039: B = draw tool, V = select tool (when the computer keyboard is not playing and no text field has the focus)
+  if (!mod && !e.altKey && !drums.value && !kbOn.value && (e.code === 'KeyB' || e.code === 'KeyV')) {
+    const el = e.target as HTMLElement | null
+    const typing = keyTarget(el ? { tagName: el.tagName, type: (el as HTMLInputElement).type, isContentEditable: el.isContentEditable, role: el.getAttribute?.('role') } : null) === 'text'
+    if (!typing) { e.preventDefault(); e.stopPropagation(); tool.value = e.code === 'KeyB' ? 'draw' : 'select'; return }
+  }
   // Space plays the Editor's transport; undo, redo and save are the Editor's
   if (e.key === ' ' && !mod) return
   if (mod && (e.code === 'KeyZ' || e.code === 'KeyY' || e.code === 'KeyS')) return

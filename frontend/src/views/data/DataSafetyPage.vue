@@ -227,9 +227,9 @@ onMounted(async () => {
       <p class="mt-1 text-sm text-text-dim">{{ t('dataSafety.archives.hint') }}</p>
       <div class="mt-3 flex flex-wrap items-center gap-3">
         <a v-if="projectId != null" :href="api.projectExportUrl(projectId)" :class="BTN" data-testid="export-project" download>{{ t('dataSafety.archives.export') }}</a>
-        <label class="flex items-center gap-2 text-sm text-text-dim">
+        <label class="flex min-w-0 max-w-full flex-wrap items-center gap-2 text-sm text-text-dim">
           {{ t('dataSafety.archives.import') }}
-          <input type="file" accept=".zip,application/zip" data-testid="import-archive" @change="onArchive" />
+          <input type="file" accept=".zip,application/zip" class="min-w-0 max-w-full" data-testid="import-archive" @change="onArchive" />
         </label>
       </div>
       <p v-if="importMsg" role="status" class="mt-2 text-sm text-status-done" data-testid="import-msg">{{ importMsg }}</p>

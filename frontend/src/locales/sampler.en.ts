@@ -12,6 +12,7 @@ export default {
     velocity: 'Velocity', velTip: 'Drag up or down over the notes to set how hard they are played',
     tool: 'Tool', draw: 'Draw', drawTip: 'Draw notes: click, or drag to set the length (right-click deletes)', select: 'Select',
     selectTip: 'Select notes: click, Shift-click or drag a frame', grid: 'Grid', triplet: '{n} triplet',
+    entry: 'Entry cursor: {note}, bar {bar}, beat {beat}', entryTip: 'Arrows move the entry cursor, Enter writes a note, B draws, V selects',
     ghosts: 'Other tracks', ghostsTip: 'Show the other instrument tracks’ notes faintly', zoomIn: 'Zoom in', zoomOut: 'Zoom out',
   },
   drums: {
@@ -225,6 +226,8 @@ export default {
       play: 'Play notes from the computer keyboard (“Play from the keyboard” on, the roll focused)',
       octave: 'The keyboard an octave down or up',
       inKey: 'With “Keep notes in key”: one step of the key',
+      entry: 'No note selected: move the entry cursor (Shift: a bar or an octave)', entryWrite: 'Write a note of one grid step at the entry cursor',
+      tools: 'Draw tool / Select tool (when the computer keyboard is not playing)',
       record: 'Record: a bar of clicks, then what you play is written at the playhead; Stop or Space ends it',
     },
   },
