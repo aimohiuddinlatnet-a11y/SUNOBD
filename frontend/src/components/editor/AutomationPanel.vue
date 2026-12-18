@@ -81,7 +81,7 @@ function finishRecord(): void {
 }
 function toggleRecord(): void { if (recording.value) finishRecord(); else armRecord() }
 // the take ends with the transport
-watch(() => store.playing, (on) => { if (!on && recording.value && recorder?.count) finishRecord() })
+watch(() => store.playing, (on) => { if (!on && recording.value) finishRecord() }) // also an armed take nothing touched: the button must pop back
 watch([laneId, param], () => { if (recording.value) finishRecord() })
 
 // ---- MIDI learn ----

@@ -171,6 +171,7 @@ def test_remaster_and_loop_routes_create_tracks_with_provenance(env):
     lp = c.post("/api/remix/loop", json={"track_id": tid, "start_s": 1.0, "end_s": 4.0, "crossfade_ms": 40})
     assert lp.status_code == 200, lp.text
     assert lp.json()["report"]["after_wrap_db"] < lp.json()["report"]["before_wrap_db"]
+    assert lp.json()["report"]["tiled_seam"]["available"] is True and lp.json()["report"]["tiled_seam"]["click_ratio"] <= 1.0
 
 
 def test_remix_routes_blocked_for_unattested_upload(env):

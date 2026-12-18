@@ -8,6 +8,8 @@ from pathlib import Path
 
 backend, fixtures, tmp, port = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 sys.path.insert(0, backend)
+import os  # noqa: E402
+os.environ['REMIQORA_DATA_DIR'] = tmp  # isolate before app.config import
 import uvicorn  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
 

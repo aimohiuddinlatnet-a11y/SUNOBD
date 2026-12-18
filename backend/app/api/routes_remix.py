@@ -12,6 +12,8 @@ import hashlib
 from pathlib import Path
 from typing import Any, Optional
 
+import numpy as np
+
 from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -123,6 +125,8 @@ def _loop_run(body: LoopIn, row) -> tuple[int, dict[str, Any]]:
     loop, rep = rm.make_seamless_loop(y[:, a:b], sr, body.crossfade_ms)
     rep["wrap_ratio"] = rm.loop_wrap_ratio(loop)
     rep["wrap_ratio_before"] = rm.loop_wrap_ratio(rm.to_stereo(y[:, a:b]))
+    # REM-016: the join measured the way a looping player plays it (the loop twice, seam at the wrap) with the same click / spectral-jump metric as a repaint seam; the extrapolation-based wrap error above is very strict on percussive material
+    rep["tiled_seam"] = rm.seam_metric(np.concatenate([loop, loop], axis=1), sr, loop.shape[1] / sr)
     p, h = _save_wav("loop", loop, sr)
     rep.update({"source_track_id": int(row["id"]), "start_s": body.start_s, "end_s": b / sr, "sample_rate": sr, "sha256_float32": h,
                 "criterion": "wrap_error_dbfs <= -60 is inaudible; wrap_ratio <= 1 means the join is no larger than any "

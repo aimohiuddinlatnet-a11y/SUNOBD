@@ -150,3 +150,22 @@ async def client(backend, store):
 async def call(client, name: str, **args):
     res = await client.call_tool(name, args)
     return res.structured_content
+
+
+# ---- guard: the real backend data dir must not change during this suite (isolation of the spawned launchers) ----
+from pathlib import Path as _P  # noqa: E402
+
+REAL_DATA = _P(__file__).resolve().parents[2] / "backend" / "data"
+
+
+def snapshot_real_data() -> dict:
+    out = {}
+    for sub in ("files", "jobs"):
+        for f in (REAL_DATA / sub).rglob("*"):
+            if f.is_file():
+                st = f.stat()
+                out[str(f.relative_to(REAL_DATA))] = (st.st_size, st.st_mtime_ns)
+    return out
+
+
+REAL_DATA_BEFORE = snapshot_real_data()

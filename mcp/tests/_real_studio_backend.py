@@ -9,6 +9,8 @@ from pathlib import Path
 
 backend, tmp, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
 sys.path.insert(0, backend)
+import os  # noqa: E402
+os.environ['REMIQORA_DATA_DIR'] = tmp  # before app.config is imported: tracks/jobs go to the test's own tmp dir, never the real data dir
 import uvicorn  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
 
