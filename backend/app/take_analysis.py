@@ -153,6 +153,7 @@ def meter_report(y: np.ndarray, bpm_hint: Any = None, requested: Any = None) -> 
         return best
 
     cands = {2: contrast(2), 3: contrast(3), 4: contrast(4)}
+    raw_c = dict(cands)
     # a period is only a bar when it beats its divisor: 4 contains 2
     cands[4] -= 0.35 * max(cands[2], 0.0)
     cands[2] -= 0.35  # 2 beats a bar is rare in the music this app makes: it must clearly beat 3 and 4
@@ -176,7 +177,18 @@ def meter_report(y: np.ndarray, bpm_hint: Any = None, requested: Any = None) -> 
     else:
         meter = {2: "2/4", 3: "3/4", 4: "4/4"}[best_p]
     conf = float(max(0.0, min(1.0, 0.5 * (best_s - second) + 0.25 * best_s)))
-    out = {"estimated": meter, "requested": req, "confidence": round(conf, 2), "uncertain": bool(conf < 0.3),
+    # honest uncertainty (measured on 14 real ACE takes: wrong meters were often reported with confidence 0.5-0.9). A bar of
+    # 2 and a bar of 4 beats are not separable from accents alone, and 2/4 is the usual mis-read of 4/4: flag both.
+    raw2, raw4 = raw_c[2], raw_c[4]
+    reasons = []
+    if conf < 0.4:
+        reasons.append("low accent contrast")
+    if meter in ("2/4", "4/4", "12/8", "6/8") and raw2 >= 0.5 and raw4 >= 0.5:
+        reasons.append("2-beat and 4-beat accent periods both strong")
+    if meter == "2/4":
+        reasons.append("2/4 is commonly a mis-read of 4/4")
+    out = {"estimated": meter, "requested": req, "confidence": round(conf, 2), "uncertain": bool(reasons),
+           "uncertain_reasons": reasons,
            "accent_period_beats": best_p, "triple_subdivision": triple,
            "beat_bpm": round(float(np.atleast_1d(tempo)[0]), 1),
            "contrast": {str(k): round(v, 2) for k, v in cands.items()}}

@@ -606,3 +606,40 @@ def test_lyric_timing_edit_export_import(client):
                 {"lines": [{"t": "1", "text": "a"}]}, {"lines": [{"t": 1, "text": "a", "confidence": 2}]}):
         assert client.put(f"/api/tracks/{t}/lyrics-timing", json=bad).status_code == 422
     assert client.get("/api/tracks/999/lyrics-timing").status_code == 404
+
+
+# ------------------------------------------------------------------ LIB-007 audit chain (W3)
+def test_expiry_and_revision_restore_are_audited(client):
+    """The 30-day trash expiry and a project-revision restore are in the audit chain (they were not before W3)."""
+    t = mk("old")
+    assert client.delete(f"/api/tracks/{t}").status_code == 200
+    db.get_db().execute("UPDATE tracks SET deleted_at = '2020-01-01T00:00:00Z' WHERE id = ?", (t,))
+    db.get_db().commit()
+    client.get("/api/tracks/trash")  # listing runs the housekeeping
+    items = client.get("/api/local/audit?action_prefix=library.trash_expire").json()["items"]
+    assert len(items) == 1 and items[0]["actor"] == "system" and items[0]["details"]["ids"] == [t]
+    pid = client.post("/api/projects", json={"name": "P", "data": project_data()}).json()["id"]
+    client.put(f"/api/projects/{pid}", json={"data": project_data(t)})
+    revs = client.get(f"/api/projects/{pid}/revisions").json()["data"]
+    assert client.post(f"/api/projects/{pid}/revisions/{revs[-1]['id']}/restore").status_code == 200
+    got = client.get("/api/local/audit?action_prefix=library.project_revision_restore").json()
+    assert len(got["items"]) == 1 and got["items"][0]["subject"] == f"project:{pid}" and got["chain"]["ok"] is True
+
+
+def test_restore_keeps_collection_tag_and_project_references(client):
+    a, b = mk("a", tag=1), mk("b", tag=2)
+    cid = client.post("/api/collections", json={"name": "C"}).json()["id"]
+    for t in (a, b):
+        client.put(f"/api/collections/{cid}/tracks/{t}")
+    pid = client.post("/api/projects", json={"name": "P", "data": project_data(a)}).json()["id"]
+    client.put(f"/api/tracks/{a}", json={"tags": ["keep"], "favorite": True})
+    assert client.post("/api/tracks/bulk", json={"ids": [a, b], "action": "trash"}, headers={"X-L23-Actor": "mcp"}).status_code == 200
+    assert client.get(f"/api/tracks/{a}/usage").json()["projects"][0]["id"] == pid  # still referenced while trashed
+    assert client.post("/api/tracks/bulk", json={"ids": [a, b], "action": "restore"}).status_code == 200
+    col = next(c for c in client.get("/api/collections").json()["data"] if c["id"] == cid)
+    assert col["track_ids"] == [a, b]
+    row = next(t for t in client.get("/api/tracks").json()["data"] if t["id"] == a)
+    assert row["favorite"] is True and "keep" in json.dumps(row["tags"])
+    acts = {i["action"]: i for i in client.get("/api/local/audit?limit=50").json()["items"]}
+    assert acts["library.bulk_trash"]["actor"] == "mcp" and acts["library.bulk_restore"]["actor"] == "ui"
+    assert client.get("/api/local/audit?limit=1").json()["chain"]["ok"] is True

@@ -22,9 +22,13 @@ from . import db, features, storage, sysinfo
 from .config import LOG_DIR
 
 _SECRET_KEY = re.compile(r"token|secret|password|passwd|pin|api[_-]?key|authorization|hmac|signature|credential|cookie", re.I)
-_WIN_PATH = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/][^\s\"'<>|,;)]*")
-_UNIX_HOME = re.compile(r"/(?:Users|home)/[^\s\"'<>|,;)]*")
-_UNC = re.compile(r"\\\\[^\s\"'<>|,;)]+")
+# Path segments may contain spaces ("C:\\Users\\John Smith\\My Music\\a.wav"); only segments that are followed by a separator
+# are allowed to, so a path ends at the first whitespace after its last separator.
+_SEG = r"(?:[^\\/\r\n\"'<>|:*?]{1,80}[\\/]+)*"
+_END = r"[^\s\"'<>|,;)\\/]*"
+_WIN_PATH = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/]+" + _SEG + _END)
+_UNIX_HOME = re.compile(r"/(?:Users|home)/" + _SEG.replace("[^\\/", "[^/").replace("[\\/]+", "/+") + _END)
+_UNC = re.compile(r"\\\\[^\s\"'<>|\\]+(?:\\" + r"[^\\/\r\n\"'<>|:*?]{1,80})*(?:\\" + _END + r")?")
 _EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 _BEARER = re.compile(r"(?i)(bearer|token|api[_-]?key|authorization|x-l23-[a-z\-]*token)(\s*[=:]\s*|\s+)[A-Za-z0-9._\-~+/=]{8,}")
 _LONG_HEX = re.compile(r"\b[0-9a-fA-F]{40,}\b")
@@ -41,8 +45,8 @@ def redact(text: str) -> str:
         return text
     text = _BEARER.sub(lambda m: f"{m.group(1)}{m.group(2)}<redacted>", text)
     text = _EMAIL.sub("<email>", text)
-    text = _UNC.sub("<path>", text)
     text = _WIN_PATH.sub(_base, text)
+    text = _UNC.sub("<path>", text)
     text = _UNIX_HOME.sub(_base, text)
     return text
 
@@ -113,6 +117,11 @@ def collect(*, include_titles: bool = False, max_tracks: int = 50, log_lines: in
                 settings[r["key"]] = "<redacted>"
             else:
                 settings[r["key"]] = redact_obj(r["value"], r["key"])
+    try:  # SYS-011: engine versions / model revisions (same data as GET /api/system/engine-versions)
+        from .api.routes_system import _engine_versions
+        engine_versions = redact_obj(_engine_versions())
+    except Exception as exc:  # noqa: BLE001
+        engine_versions = {"error": redact(str(exc))}
     manifest = {
         "format": "remiqora-diagnostics", "version": 1, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "redaction": "paths reduced to <path>/name, tokens/keys/PINs/e-mails removed, no audio, no lyrics, no voice/consent data",
@@ -120,6 +129,7 @@ def collect(*, include_titles: bool = False, max_tracks: int = 50, log_lines: in
                    "gpu": ({"name": gpu["name"], "vram_total_mb": gpu["total"] // (1024 * 1024), "vram_used_mb": gpu["used"] // (1024 * 1024),
                             "driver": _gpu_driver()} if gpu else None),
                    "ram_total_mb": (ram["total"] // (1024 * 1024)) if ram else None},
+        "engine_versions": engine_versions,
         "packages": {n: _pkg(n) for n in ("fastapi", "uvicorn", "pydantic", "httpx", "numpy", "torch", "soundfile") if _pkg(n)},
         "features": feats, "storage_roles": roles, "settings": settings, "library_counts": counts,
         "queue": {"by_status": jobs_by_status}, "audit_chain": chain,

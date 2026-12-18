@@ -52,6 +52,10 @@ MAX_TIMELINE_OPS = 50
 LICENCE_FLAGS: dict[str, dict[str, Any]] = {
     "demucs": {"component": "Demucs pretrained weights", "state": "UNCLEAR", "bug": "B016", "release_blocker": True,
                "allowed_use": "internal qualification only", "bundling": False, "commercial_claims": False},
+    "ace_step": {"component": "ACE-Step 1.5 code and weights", "state": "MIT", "release_blocker": False,
+                 "allowed_use": "MIT (code LICENSE and model card); commercial use permitted by the licence; training-data "
+                                "provenance is the publisher's statement, not audited here",
+                 "bundling": False, "commercial_claims": False},
     "yue2": {"component": "YuE2", "state": "BLOCKED", "company_use_blocked": True, "release_blocker": True,
              "allowed_use": "company use blocked until written permission", "bundling": False},
 }

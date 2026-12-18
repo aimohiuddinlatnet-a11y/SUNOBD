@@ -257,8 +257,9 @@ async def tracks_usage(ids: str = Query(..., description="comma-separated track 
 async def empty_trash(request: Request, x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor")):
     local_perms.enforce(request, "library.purge")
     purged = await asyncio.to_thread(db.purge_trash)
-    l23_wiring.library_audit(x_l23_actor, "library.trash_empty", "trash", {"purged": purged})
-    return {"purged": purged}
+    kept = await asyncio.to_thread(db.trashed_in_use)  # GPU-011: referenced by a saved project -> kept, never purged
+    l23_wiring.library_audit(x_l23_actor, "library.trash_empty", "trash", {"purged": purged, "kept_in_use": kept})
+    return {"purged": purged, "kept_in_use": len(kept)} if kept else {"purged": purged}
 
 
 MAX_BULK_IDS = 1000

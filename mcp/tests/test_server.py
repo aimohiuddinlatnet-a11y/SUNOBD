@@ -202,3 +202,23 @@ def test_config_loopback_only(monkeypatch):
     assert Config.from_env().base_url == "http://127.0.0.1:9100"
     monkeypatch.delenv("L23_API_URL")
     assert Config.from_env().base_url == "http://127.0.0.1:9000"
+
+
+async def test_cover_and_reference_by_library_track(client, backend):
+    """MCP-003: cover/reference are reachable only by library track id; the audio never crosses the tool boundary."""
+    for use in ("cover", "reference"):
+        params = {**GEN, "request": {"prompt": "jazz", "lyrics": ""}, "source_track_id": 3, "source_use": use}
+        p = await call(client, "plan_job", task="generate", parameters=params)
+        assert p["ok"] and p["status"] == "planned"
+        r = await call(client, "submit_job", plan_id=p["plan_id"], idempotency_key=f"key-src-{use}-1")
+        assert r["ok"] and r["job_ids"]
+        assert backend.uploaded == "track-3.wav"
+        sent = backend.jobs[r["job_ids"][0]]["request"]
+        assert "audio" not in json.dumps(r)  # no bytes in the tool result
+    # a source task without a track id, a path, a non-ace engine and a bad use are all refused
+    for bad in ({**GEN, "request": {"task_type": "cover", "prompt": "x"}},
+                {**GEN, "request": {"prompt": "x", "src_audio_path": "C:/x.wav"}},
+                {**GEN, "engine": "yue2", "source_track_id": 3, "source_use": "cover"},
+                {**GEN, "source_track_id": 3, "source_use": "remix"}):
+        out = await call(client, "plan_job", task="generate", parameters=bad)
+        assert not out["ok"] and out["error"]["code"] == "INVALID_INPUT", bad

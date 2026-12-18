@@ -179,8 +179,11 @@ def processes_for(model_id: str, overrides: dict[str, str] | None = None) -> lis
     device_setting = {"ace_step": "ACE_STEP_DEVICE", "yue2": "YUE2_DEVICE", "stable_audio": "STABLE_AUDIO_DEVICE",
                       "ace_music": "ACE_MUSIC_DEVICE"}.get(model_id)
     if device_setting:  # D-007: an env-set GPU that nvidia-smi does not list is refused, not started
-        gpu_select.require_device(model_id, getattr(_config, device_setting, ""))
+        configured = getattr(_config, device_setting, "")
+        effective = gpu_compat.resolve_device(model_id, configured)  # refuses a missing GPU unless an explicit qualified fallback is saved
         gpu_compat.require_compatible(model_id)  # SYS-004: the installer's probe says this torch build / GPU cannot run kernels
+        if effective:  # GPU-021: every process of the engine gets exactly the resolved GPU (chosen one, or the explicit fallback)
+            specs = [dataclasses.replace(p, env={**p.env, "CUDA_VISIBLE_DEVICES": effective}) for p in specs]
     if model_id == "ace_step":
         s = {**get("ace_step"), **(overrides or {})}
         specs = [dataclasses.replace(p, cmd=_replace_arg(p.cmd, "--lm-model-path", s["lm_model"]),

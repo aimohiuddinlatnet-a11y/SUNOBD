@@ -46,6 +46,8 @@ class FakeBackend:
             return httpx.Response(200, json={"engines": {
                 "ace_step": {"status": "stopped", "ready": True, "on_disk": 5, "parts": [{"path": SECRET_PATH}]},
                 "demucs": {"ready": True}, "yue2": {"status": "stopped", "ready": False}}, "downloading": []})
+        if p.startswith("/api/tracks/") and p.endswith("/audio"):
+            return httpx.Response(200, content=b"RIFF....WAVEfmt ")
         if key == "GET /api/tracks":
             return httpx.Response(200, json={"data": self.tracks})
         if key == "GET /api/library/search":  # mirrors backend/app/api/routes_music_tools.py (tested there)
@@ -67,7 +69,12 @@ class FakeBackend:
             return httpx.Response(200, json={"schema_version": 1, "ok": True, "rights": {"checked": False},
                                               "idempotency": {"status": "none", "job_id": None}})
         if key == "POST /api/jobs":
-            spec = json.loads(parse_qs(body)["spec"][0])
+            if "multipart/form-data" in req.headers.get("content-type", ""):  # cover/reference: spec + the track audio
+                import re
+                spec = json.loads(re.search(r'name="spec"\r\n\r\n(.*?)\r\n--', body, re.S).group(1))
+                self.uploaded = re.search(r'filename="([^"]+)"', body).group(1)
+            else:
+                spec = json.loads(parse_qs(body)["spec"][0])
             k = req.headers.get("idempotency-key")
             if k in self.idem:
                 ids = self.idem[k]

@@ -930,6 +930,11 @@ def _purge_trash_rows(older_than_days: Optional[int]) -> list[sqlite3.Row]:
     else:
         cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - older_than_days * 86400))
         rows = db.execute("SELECT * FROM tracks WHERE deleted_at IS NOT NULL AND deleted_at < ?", (cutoff,)).fetchall()
+    # GPU-011: a trashed track that a saved editor project still plays stays in the trash (files + row) - emptying the trash
+    # or the 30-day expiry never removes audio that a project references. Only an explicit permanent delete of that one track does.
+    if rows:
+        in_use = {tid for tid, users in projects_using_tracks([r["id"] for r in rows]).items() if users}
+        rows = [r for r in rows if r["id"] not in in_use]
     try:
         for row in rows:
             db.execute("DELETE FROM tracks WHERE id = ?", (row["id"],))
@@ -938,6 +943,13 @@ def _purge_trash_rows(older_than_days: Optional[int]) -> list[sqlite3.Row]:
         db.rollback()
         raise
     return rows
+
+
+@_locked
+def trashed_in_use() -> list[int]:
+    """Ids of trashed tracks that a saved editor project still references (they are kept when the trash is emptied)."""
+    ids = [r["id"] for r in get_db().execute("SELECT id FROM tracks WHERE deleted_at IS NOT NULL").fetchall()]
+    return sorted(tid for tid, users in projects_using_tracks(ids).items() if users) if ids else []
 
 
 def purge_trash(older_than_days: Optional[int] = None) -> int:
@@ -951,7 +963,16 @@ def purge_trash(older_than_days: Optional[int] = None) -> int:
 
 def purge_expired_trash() -> int:
     """Startup / trash-listing housekeeping: what has been in the trash longer than TRASH_DAYS goes for good."""
-    return purge_trash(TRASH_DAYS)
+    rows = _purge_trash_rows(TRASH_DAYS)
+    _remove_files_of(rows)
+    if rows:  # LIB-007: the automatic expiry is a permanent deletion too, so it is in the audit chain (actor 'system')
+        try:
+            from .l23 import store as _l23_store
+            _l23_store.append_audit("system", "library.trash_expire", f"tracks:{len(rows)}",
+                                    {"ids": [r["id"] for r in rows], "older_than_days": TRASH_DAYS})
+        except Exception:  # the audit must not stop the housekeeping
+            pass
+    return len(rows)
 
 
 # ---------------------------------------------------------------- tags

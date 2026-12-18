@@ -76,3 +76,12 @@ def test_analyse_take_ok(tmp_path):
     out = ta.analyse_take(str(p), {"bpm": 100, "key_scale": "C major", "time_signature": "4"}, "[Verse]\nx")
     assert out["status"] == "ok" and out["tempo"]["requested_bpm"] == 100.0
     assert out["meter"]["requested"] == "4/4" and out["structure"]["requested_sections"] == ["verse"]
+
+
+def test_meter_uncertainty_reasons_and_fixture_estimates():
+    """GEN-011: every estimate carries confidence + reasons; a 2/4 read is always flagged uncertain."""
+    import numpy as np
+    r = ta.meter_report(_clicks(100, 3, triple=False), 100, "3/4")
+    assert r["estimated"] == "3/4" and "uncertain_reasons" in r and r["uncertain"] == bool(r["uncertain_reasons"])
+    r6 = ta.meter_report(_clicks(100, 2, triple=True), 100, "6/8")
+    assert r6["estimated"] == "6/8" and 0.0 <= r6["confidence"] <= 1.0

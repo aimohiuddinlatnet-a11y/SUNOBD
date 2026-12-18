@@ -121,6 +121,7 @@ class OfflineBody(BaseModel):
 
 class GpuDeviceBody(BaseModel):
     device: str = ""
+    fallback: Optional[str] = None  # explicit fallback GPU (index or GPU-uuid); None keeps the saved one, "" clears it
 
 
 @router.get("/offline")
@@ -146,7 +147,7 @@ async def gpus() -> dict:
 async def gpu_device(body: GpuDeviceBody, x_ui: Optional[str] = Header(None, alias=trust.UI_SESSION_HEADER)) -> dict:
     """Pick the local GPU by index or GPU-<uuid> (GPU-021). A device nvidia-smi does not list is refused (409)."""
     trust.require_trusted(x_ui, "choosing the GPU")
-    r = await asyncio.to_thread(gpu_compat.set_preference, body.device)
+    r = await asyncio.to_thread(gpu_compat.set_preference, body.device, None, body.fallback)
     if not r["ok"]:
         raise L23Error(ErrorCode.GPU_DEVICE_INVALID, r["error"])
     return r

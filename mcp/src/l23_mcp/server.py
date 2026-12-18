@@ -145,7 +145,8 @@ def build_server(api: Api, store: PlanStore | None = None, approvals: ApprovalSt
         """Create a short-lived local plan (10 min) for a job; nothing is submitted.
 
         task: generate | voice_render | train | export. For generate, parameters = {engine: yue2|ace_step|stable_audio|
-        ace_music, request: {engine-specific fields such as prompt/lyrics}, takes: 1-64, title}. Paths, files, URLs,
+        ace_music, request: {engine-specific fields such as prompt/lyrics}, takes: 1-64, title}. Cover / reference (ace_step
+        only): add source_track_id (a track of this library made in this app) and source_use = cover | reference. Paths, files, URLs,
         models and consent fields are refused. voice_render/train/export (or any voice or transfer parameter) produce
         a plan that needs_desktop_approval and can never be submitted from here."""
         params = parameters or {}
@@ -226,7 +227,15 @@ def build_server(api: Api, store: PlanStore | None = None, approvals: ApprovalSt
         if plan.submitted_key and plan.submitted_key != idempotency_key:
             raise PlanError("this plan was already submitted with a different idempotency_key",
                             "Reuse the original key to replay, or plan a new job.")
-        res = await api.post("/api/jobs", data={"spec": json.dumps(plan.spec)},
+        files = None
+        src_rights = ((plan.spec.get("batch") or [{}])[0].get("request") or {}).get("source_rights")
+        if isinstance(src_rights, dict) and src_rights.get("track_id"):
+            # cover / reference: the library track's audio goes from the backend back to the backend (loopback, in-process
+            # bytes, never returned to the caller); the backend verifies the rights declaration against the track
+            audio = await api.get(f"/api/tracks/{int(src_rights['track_id'])}/audio", raw=True)
+            ext = "wav" if audio[:4] == b"RIFF" else "flac" if audio[:4] == b"fLaC" else "mp3"
+            files = {"audio": (f"track-{int(src_rights['track_id'])}.{ext}", audio, "application/octet-stream")}
+        res = await api.post("/api/jobs", data={"spec": json.dumps(plan.spec)}, files=files,
                              headers={"Idempotency-Key": idempotency_key})
         jobs = [_job(j) for j in (res.get("jobs") or [])]
         plan.submitted_key, plan.job_ids = idempotency_key, [j["id"] for j in jobs]

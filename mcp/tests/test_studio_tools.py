@@ -356,6 +356,8 @@ async def test_capability_report_and_provenance(env):
     # features has no `cover` flag: the album-art engine is not ready even though /api/engines said so
     assert r["engines"]["cover"]["ready"] is False and r["engines"]["cover"]["ready_sources"]["features.cover"] is False
     assert r["engines"]["ace_step"]["ai_output"] is True and r["engines"]["demucs"]["licence"]["release_blocker"] is True
+    assert r["engines"]["ace_step"]["licence"]["state"] == "MIT" and r["engines"]["ace_step"]["licence"]["release_blocker"] is False
+    assert "ace_step" not in r["release_blockers"]
     assert SECRET not in json.dumps(r) and r["gaps"]
     pv = await t(c, "resource_provenance", track_id=2)
     assert pv["ai_output"] is False and pv["origin"] == "imported"

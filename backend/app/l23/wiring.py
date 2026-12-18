@@ -52,6 +52,7 @@ def submit_gate(key: Optional[str], engine: str, entries: list[dict], audio: Opt
                        {"code": exc.code.value, "engine": engine, "batch_index": i})
             raise
         try:
+            source_rights.refuse_own_claim_on_library_upload(req.get("source_rights"), audio)  # risk 3 hardening
             source_rights.resolve(req, audio is not None, trusted, e.get("save"))
         except L23Error as exc:
             _audit("job.submit_blocked", "source_rights", {"code": exc.code.value, "engine": engine, "batch_index": i,

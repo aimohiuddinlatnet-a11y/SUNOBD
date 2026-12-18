@@ -55,10 +55,12 @@ async def project_revision(project_id: int, revision_id: int):
 
 
 @router.post("/api/projects/{project_id}/revisions/{revision_id}/restore")
-async def restore_project_revision(project_id: int, revision_id: int):
+async def restore_project_revision(project_id: int, revision_id: int, x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor")):
     """Makes an earlier state current again; the state it replaces stays in the history, so a restore can be undone."""
     if not db.restore_project_revision(project_id, revision_id):
         raise HTTPException(status_code=404, detail="revision not found")
+    l23_wiring.library_audit(x_l23_actor, "library.project_revision_restore", f"project:{project_id}",
+                             {"project_id": project_id, "revision_id": revision_id})
     row = db.get_project(project_id)
     return {"id": row["id"], "name": row["name"], "updated_at": row["updated_at"], "data": json.loads(row["data_json"])}
 

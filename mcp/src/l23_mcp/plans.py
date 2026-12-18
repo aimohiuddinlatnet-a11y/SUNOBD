@@ -24,6 +24,8 @@ _FORBIDDEN_KEY = re.compile(
     r"(^|_)samples?($|_)|reference|ref_audio|token|secret|password|shell|cmd|command|exec|script|consent|grant|"
     r"rights|attest|holder|(^|_)(src|ctx|init|context|source|input)_?audio)")
 _ALLOWED_KEYS = {"audio_format"}
+SOURCE_USES = ("cover", "reference")
+SOURCE_TASK_TYPES = ("cover", "repaint", "lego", "extract", "complete")
 _VOICE_KEYS = {"voice_profile_id", "voice_profile", "voice", "purpose", "commercial"}
 _TRANSFER_KEY = re.compile(r"(?i)(export|upload|transfer|publish|share|send)")
 _PATHLIKE_VALUE = re.compile(r"(?i)(^[a-z]:[\\/]|^\\\\|^/(home|users|mnt|tmp|var|etc|root)/|^file://|^https?://)")
@@ -85,6 +87,18 @@ def build_spec(params: dict[str, Any], project_id: int | None) -> dict[str, Any]
     request = params.get("request", {})
     if not isinstance(request, dict):
         raise PlanError("parameters.request must be an object")
+    src_id = params.get("source_track_id")
+    src_use = params.get("source_use")
+    if src_id is not None or src_use is not None:
+        if engine != "ace_step":
+            raise PlanError("source_track_id / source_use are only supported for engine ace_step")
+        if isinstance(src_id, bool) or not isinstance(src_id, int) or src_id < 1:
+            raise PlanError("parameters.source_track_id must be a library track id")
+        if src_use not in SOURCE_USES:
+            raise PlanError(f"parameters.source_use must be one of {list(SOURCE_USES)}")
+    elif engine == "ace_step" and str(request.get("task_type") or "text2music").lower() in SOURCE_TASK_TYPES:
+        raise PlanError("this task needs source audio; give parameters.source_track_id (a library track) and source_use. "
+                        "Paths, uploads and URLs are not accepted over MCP.")
     takes = params.get("takes", 1)
     if isinstance(takes, bool) or not isinstance(takes, int) or not 1 <= takes <= MAX_TAKES:
         raise PlanError(f"parameters.takes must be a whole number from 1 to {MAX_TAKES}")
@@ -101,6 +115,15 @@ def build_spec(params: dict[str, Any], project_id: int | None) -> dict[str, Any]
         raise PlanError("request is too large")
     _scan({k: v for k, v in params.items() if k != "request"})
     _scan(request, "parameters.request")
+    if src_id is not None:
+        request = dict(request)
+        if src_use == "cover":
+            request["task_type"] = "cover"
+        elif str(request.get("task_type") or "text2music").lower() != "text2music":
+            raise PlanError("source_use=reference makes a new song in the style of the track: request.task_type must be text2music")
+        # server-side declaration: only a track made in this app can be declared own_generated; the backend re-checks it and
+        # refuses uploaded/external tracks (MCP can never attest rights)
+        request["source_rights"] = {"basis": "own_generated", "track_id": src_id}
     save: dict[str, Any] = {"title": title}
     if project_id is not None:
         save["project_id"] = project_id  # backend ignores unknown save keys; job_list filters on it

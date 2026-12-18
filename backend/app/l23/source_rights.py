@@ -198,6 +198,11 @@ def _require_track_usable(row, now: Optional[datetime] = None) -> str:
     raise _bad(f"track {row['id']} is an uploaded file with no source-rights attestation")
 
 
+def require_track_usable_dry(row, now: Optional[datetime] = None) -> str:
+    """Public, side-effect-free form of the library-track rights check (no audit record): for dry runs such as export-check."""
+    return _require_track_usable(row, now)
+
+
 def _validate_attested(decl: dict, trusted: bool, now: datetime, expected_holder: Optional[str] = None) -> dict:
     if not trusted:  # an attestation is a statement by the person at the desktop UI; MCP / bare API clients cannot make it
         raise _bad("a rights attestation can only be made from the trusted desktop UI (per-session header missing)")
@@ -242,6 +247,43 @@ def _validate_decl(decl: Any, trusted: bool, sources: list[int], now: datetime,
                     _require_track_usable(srow, now)
         return {"basis": "own_generated", "track_id": tid}
     return _validate_attested(decl, trusted, now, expected_holder)
+
+
+_EXT_HASH_CACHE: dict[tuple, str] = {}
+
+
+def _file_sha256(path: str) -> Optional[str]:
+    import hashlib
+    import os
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    key = (path, st.st_size, int(st.st_mtime_ns))
+    if key not in _EXT_HASH_CACHE:
+        h = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        _EXT_HASH_CACHE[key] = h.hexdigest()
+    return _EXT_HASH_CACHE[key]
+
+
+def refuse_own_claim_on_library_upload(decl: Any, audio: Optional[bytes]) -> None:
+    """Risk 3 (partial hardening). A job that sends an audio blob together with ``own_generated`` cannot be byte-verified
+    (the UI may send a trimmed / re-encoded render). What IS checked: a blob that is byte-identical to a file the user
+    UPLOADED into the library (an external track) can never claim to be own-generated. Novel foreign audio that is not in
+    the library still cannot be detected here (documented residual risk)."""
+    if not audio or not isinstance(decl, dict) or decl.get("basis") != "own_generated":
+        return
+    import hashlib
+    sha = hashlib.sha256(audio).hexdigest()
+    with db._lock:
+        rows = db.get_db().execute("SELECT id, audio_path FROM tracks WHERE model = 'upload'").fetchall()
+    for r in rows:
+        if r["audio_path"] and _file_sha256(r["audio_path"]) == sha:
+            raise _bad(f"this audio is the uploaded library file of track {r['id']}; it cannot be declared own_generated "
+                       "(attest it instead)")
 
 
 def resolve(request: dict, has_audio: bool, trusted: bool = True, save: Optional[dict] = None,

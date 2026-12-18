@@ -231,6 +231,7 @@ def export_check(track_id: int = Query(..., ge=1), project_id: Optional[str] = Q
     if row is None:
         raise L23Error(ErrorCode.INVALID_INPUT, "unknown track id", status=404)
     prov = voice.track_gate(row, "export", project_id, commercial)
+    source_rights.require_track_usable_dry(row)  # W4: an uploaded track with no valid attestation is NOT exportable (same answer as the real download)
     return _wrap(ok=True, track_id=track_id, voice=prov is not None, provenance=prov)
 
 
