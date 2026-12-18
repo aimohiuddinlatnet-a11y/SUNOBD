@@ -5,6 +5,8 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSynth } from '../../composables/useSynth'
+import { useEditorStore } from '../../stores/editor'
+import { MAX_USER_PATCHES, cleanName, deletePatch, fullPatch, readPatchLibrary, savePatch } from '../../audio/synth/synthPatchIO'
 import { MAX_MOD_SLOTS, MOD_DESTS, MOD_SOURCES } from '../../audio/synth/synthEngine'
 import type { ModDest, ModSource, OscWave } from '../../audio/synth/synthEngine'
 import { SYNTH_PRESETS } from '../../audio/synth/synthPresets'
@@ -12,6 +14,7 @@ import { SYNTH_PRESETS } from '../../audio/synth/synthPresets'
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const synth = useSynth()
+const store = useEditorStore()
 const { patch } = synth
 const presetName = ref(SYNTH_PRESETS[1].name)
 const baseNote = 48
@@ -20,6 +23,52 @@ const down = ref(new Set<number>())
 const WAVES: OscWave[] = ['saw', 'square', 'tri', 'sine', 'wt']
 
 function onPreset(): void { synth.setPreset(presetName.value) }
+
+// ---- STU-022: the user's patch library (kept in the project) and STU-019: a lane played by this synth ----
+const library = computed(() => readPatchLibrary(store.project.synthPatches))
+const patchName = ref('')
+const libNote = ref('')
+const selLane = computed(() => {
+  const l = store.project.lanes.find((x) => x.id === store.selectedLaneId)
+  return l && l.kind === 'instrument' && !l.frozen ? l : null
+})
+function saveToLibrary(): void {
+  try {
+    const name = cleanName(patchName.value, patch.value.name || 'Patch')
+    store.project.synthPatches = savePatch(library.value, name, { ...patch.value, name })
+    store.commitSnapshot()
+    libNote.value = t('synth.libSaved', { name })
+    patchName.value = ''
+  } catch { libNote.value = t('synth.libFull', { n: MAX_USER_PATCHES }) }
+}
+function recall(name: string): void {
+  const p = library.value.find((x) => x.name === name)
+  if (!p) return
+  patch.value = fullPatch(p)
+  synth.pushPatch()
+}
+function removeFromLibrary(name: string): void {
+  store.project.synthPatches = deletePatch(library.value, name)
+  store.commitSnapshot()
+}
+function useOnLane(): void {
+  const l = selLane.value
+  if (!l?.sound) return
+  store.setLaneSound(l.id, { ...l.sound, wt: JSON.parse(JSON.stringify(patch.value)) }, true)
+  libNote.value = t('synth.laneUsed', { name: l.name })
+}
+function loadFromLane(): void {
+  const wt = selLane.value?.sound?.wt
+  if (!wt) return
+  patch.value = fullPatch(wt)
+  synth.pushPatch()
+}
+function clearLane(): void {
+  const l = selLane.value
+  if (!l?.sound) return
+  const { wt: _wt, ...rest } = l.sound
+  store.setLaneSound(l.id, rest, true)
+}
 function changed(): void { synth.pushPatch() }
 function press(note: number): void { down.value.add(note); synth.noteOn(note, 100) }
 /** "C3" for MIDI 48: the keys carry a note name for screen readers (the number alone says nothing). */
@@ -167,6 +216,32 @@ void synth.start()
         </div>
         <button type="button" class="rounded border border-border/60 px-2 py-0.5 hover:bg-panel disabled:opacity-40" data-testid="synth-add-slot"
           :disabled="patch.mod.length >= MAX_MOD_SLOTS" @click="addSlot">{{ t('synth.addSlot') }}</button>
+      </fieldset>
+
+      <fieldset class="rounded border border-border/50 p-2 sm:col-span-2" data-testid="synth-library">
+        <legend class="px-1 font-medium">{{ t('synth.lib') }}</legend>
+        <div class="mb-2 flex flex-wrap items-center gap-2">
+          <input v-model="patchName" type="text" maxlength="40" class="min-w-0 flex-1 rounded border border-border bg-panel px-2 py-0.5" :placeholder="t('synth.libName')" :aria-label="t('synth.libName')" data-testid="synth-patch-name" @keydown.enter.prevent="saveToLibrary">
+          <button type="button" class="rounded border border-border/60 px-2 py-0.5 hover:bg-panel" data-testid="synth-patch-save" @click="saveToLibrary">{{ t('synth.libSave') }}</button>
+        </div>
+        <p v-if="!library.length" class="text-text-dim">{{ t('synth.libEmpty') }}</p>
+        <ul class="mb-2 flex flex-col gap-1" data-testid="synth-patch-list">
+          <li v-for="p in library" :key="p.name" class="flex items-center gap-2" :data-patch="p.name">
+            <span class="min-w-0 flex-1 truncate">{{ p.name }}</span>
+            <button type="button" class="rounded border border-border/60 px-2 py-0.5 hover:bg-panel" data-testid="synth-patch-recall" @click="recall(p.name)">{{ t('synth.libRecall') }}</button>
+            <button type="button" class="rounded border border-border/60 px-2 py-0.5 hover:bg-panel" :aria-label="`${t('synth.libDelete')} ${p.name}`" @click="removeFromLibrary(p.name)">{{ t('synth.libDelete') }}</button>
+          </li>
+        </ul>
+        <p v-if="libNote" class="mb-1 text-text-dim" role="status" data-testid="synth-lib-note">{{ libNote }}</p>
+        <div class="flex flex-wrap items-center gap-2 border-t border-border/40 pt-2" data-testid="synth-lane">
+          <span v-if="!selLane" class="text-text-dim">{{ t('synth.laneNone') }}</span>
+          <template v-else>
+            <button type="button" class="rounded border border-border/60 px-2 py-0.5 hover:bg-panel" data-testid="synth-use-lane" @click="useOnLane">{{ t('synth.laneUse', { name: selLane.name }) }}</button>
+            <button v-if="selLane.sound?.wt" type="button" class="rounded border border-border/60 px-2 py-0.5 hover:bg-panel" data-testid="synth-load-lane" @click="loadFromLane">{{ t('synth.laneLoad', { name: selLane.name }) }}</button>
+            <button v-if="selLane.sound?.wt" type="button" class="rounded border border-border/60 px-2 py-0.5 hover:bg-panel" @click="clearLane">{{ t('synth.laneClear') }}</button>
+            <span v-if="selLane.sound?.wt" class="text-text-dim">{{ t('synth.laneBounce') }}</span>
+          </template>
+        </div>
       </fieldset>
 
       <fieldset class="rounded border border-border/50 p-2 sm:col-span-2">

@@ -70,6 +70,19 @@ describe('RuntimePanel', () => {
   })
 })
 
+describe('RuntimePanel disabled gate (VOX-006..010)', () => {
+  it('states weights not installed/approved and offers no way to start conversion or training', async () => {
+    const items = [{ runtime: 'rvc', licence: 'MIT', available: false, state: 'weights_not_installed', state_label: 'x', tasks: ['voice_train', 'voice_infer'], missing: ['owner approval for the MIT runtime', 'weight hubert_base (MIT, 189507909 bytes, not approved/downloaded)'] }]
+    const w = mountWith(RuntimePanel, { items, taskRuntime: { voice_train: 'rvc' }, error: '' })
+    expect(w.text()).toContain('Weights not installed/approved')
+    expect(w.text()).toContain('cannot be started')
+    expect(w.findAll('button')).toHaveLength(0)
+    const { voiceApi } = await import('../../src/api/voice')
+    expect(Object.keys(voiceApi).filter((k) => /job|train|convert|infer|submit/i.test(k))).toEqual([])
+    await expectNoAxe(w.element)
+  })
+})
+
 describe('EnrolWizard', () => {
   it('records a pending consent, lets a named reviewer approve (trusted header from l23Trust only), then creates the profile', async () => {
     routes = [

@@ -53,6 +53,8 @@ const lanePitches = computed(() => props.lane.clips.flatMap((c) => (c.notes ?? [
  *  content it repeats it: EditorPage turns "Repeat the content" on). */
 function capOf(clip: Clip): number | undefined {
   if (clip.type === 'midi') return MAX_CLIP_BARS * barSecAt(clipBpm(clip))
+  // STU-009: a looping audio clip can be drawn out past its source: it repeats its loop markers range
+  if (clip.loop) return undefined
   return clip.sourceUrl ? props.buffers.get(clip.sourceUrl)?.duration : undefined
 }
 function onSound(v: InstrumentSound | DrumSound): void {
@@ -95,6 +97,8 @@ const emit = defineEmits<{
   eraseClip: [payload: { clipId: string; from: number; to: number }]
   removeLane: []
   dropAudio: [payload: { file: File; timelineStart: number }]
+  /** STU-001: a library track dragged from the docked library panel. */
+  dropTrack: [payload: { sourceUrl: string; sourceLabel: string; bpm?: number | null; timelineStart: number }]
   selectLane: []
   splitStems: []
   cancelSplit: []
@@ -120,10 +124,18 @@ const isDragOver = ref(false)
 function onDrop(e: DragEvent) {
   isDragOver.value = false
   const file = e.dataTransfer?.files?.[0]
-  if (!file) return
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
   const x = Math.max(0, e.clientX - rect.left)
   const timelineStart = Math.max(0, x / props.pxPerSecond)
+  if (!file) {
+    // a track dragged from the docked library
+    try {
+      const raw = e.dataTransfer?.getData('application/x-remiqora-track')
+      const o = raw ? JSON.parse(raw) : null
+      if (o && typeof o.sourceUrl === 'string' && typeof o.sourceLabel === 'string') emit('dropTrack', { sourceUrl: o.sourceUrl, sourceLabel: o.sourceLabel, bpm: typeof o.bpm === 'number' ? o.bpm : null, timelineStart })
+    } catch { /* not ours */ }
+    return
+  }
   emit('dropAudio', { file, timelineStart })
 }
 

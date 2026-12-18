@@ -35,6 +35,7 @@ import ScoreIcon from '../../components/score/ScoreIcon.vue'
 import { createEngineOf, engineChosen, hasNotes, useNotesView } from '../../composables/useNotesView'
 import { useScoreWorkspace } from '../../stores/scoreWorkspace'
 import StyleProfilePanel from '../../components/style/StyleProfilePanel.vue'
+import ReferenceStudioPanel from '../../components/style/ReferenceStudioPanel.vue'
 import { useStyleConditioningStore } from '../../stores/styleConditioning'
 
 /**
@@ -348,6 +349,7 @@ watch([takes, loaded], ([list, ready]) => {
        The side columns stick under the header (its real height, --header-h) and end above the player; dvh, not vh,
        so a phone's or a tablet's browser bars are not counted in. They never get shorter than 30rem: on a low
        window the page scrolls rather than the form shrinking to a sliver. -->
+  <h1 class="sr-only">{{ t('create.pageTitle') }}</h1>
   <div
     class="grid grid-cols-1 items-start gap-3 lg:-mb-5 lg:gap-6"
     :class="loraMode || formAside
@@ -552,6 +554,7 @@ watch([takes, loaded], ([list, ready]) => {
         </summary>
         <div class="p-2">
           <StyleProfilePanel @apply="styleCond.set($event)" />
+          <ReferenceStudioPanel />
           <button v-if="styleCond.applied" type="button" class="mt-2 rounded border border-border px-3 py-1 text-xs text-text-dim hover:text-text" @click="styleCond.clear()">{{ t('sourceRights.style.clear') }}</button>
         </div>
       </details>

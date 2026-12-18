@@ -8,7 +8,10 @@ interface Trust { header: string; secret: string }
 let cached: Promise<Trust> | null = null
 
 async function loadTrust(): Promise<Trust> {
-  const resp = await fetch('/api/l23/ui-session', { method: 'POST' })
+  // packaged app: the Electron preload hands the window a per-launch token over a private IPC channel (SYS-007)
+  const bridge = (window as unknown as { remiqora?: { l23Bootstrap?: () => string } }).remiqora
+  const token = bridge?.l23Bootstrap?.() || ''
+  const resp = await fetch('/api/l23/ui-session', { method: 'POST', headers: token ? { 'X-L23-Bootstrap': token } : {} })
   if (!resp.ok) throw new Error(`ui-session ${resp.status}`)
   const body = await resp.json() as Partial<Trust>
   if (typeof body.header !== 'string' || typeof body.secret !== 'string' || !body.header || !body.secret) throw new Error('ui-session: bad answer')

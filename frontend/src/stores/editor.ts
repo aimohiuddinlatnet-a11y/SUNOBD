@@ -652,8 +652,28 @@ export const useEditorStore = defineStore('editor', {
     /** "Repeat the content" on or off for a note clip (and its linked copies). One undo step. */
     setClipLoop(clipId: string, on: boolean) {
       const clip = this.project.lanes.flatMap((l) => l.clips).find((c) => c.id === clipId)
-      if (!clip || clip.type !== 'midi') return
+      if (!clip) return
+      if (clip.type !== 'midi') {
+        // STU-009: an audio clip repeats the window it has now (its loop markers) over a longer window
+        if (on) this.updateClip(clipId, { loop: true, loopStart: clip.loopStart ?? clip.trimStart, loopEnd: clip.loopEnd ?? clip.trimEnd }, true)
+        else {
+          const lo = clip.loopEnd ?? clip.trimEnd
+          const patch: Partial<Clip> = { loop: false }
+          if (clip.trimEnd > lo + 1e-6) patch.trimEnd = lo // back to one pass: the window ends where the loop did
+          this.updateClip(clipId, patch, true)
+        }
+        return
+      }
       this.updateClip(clipId, loopPatch(clip, on), true)
+    },
+    /** STU-009: the loop markers of an audio clip (source seconds); the loop turns on. One undo step. */
+    setClipLoopMarkers(clipId: string, start: number, end: number, srcDur = Infinity) {
+      const clip = this.project.lanes.flatMap((l) => l.clips).find((c) => c.id === clipId)
+      if (!clip || clip.type === 'midi') return
+      const lo = Math.max(0, Math.min(start, end))
+      const hi = Math.min(srcDur, Math.max(start, end))
+      if (hi - lo < 0.02) return
+      this.updateClip(clipId, { loop: true, loopStart: lo, loopEnd: hi }, true)
     },
     /**
      * `commit = false` applies a slider's intermediate value without an undo
@@ -692,6 +712,11 @@ export const useEditorStore = defineStore('editor', {
     },
     toggleSnap() {
       this.project.snapEnabled = !this.project.snapEnabled
+      this.snapshot()
+    },
+    setMeter(meter: { beats: number; unit: 2 | 4 | 8 | 16 }) {
+      if (meter.beats === 4 && meter.unit === 4) delete this.project.meter
+      else this.project.meter = { beats: Math.max(1, Math.min(32, Math.round(meter.beats))), unit: meter.unit }
       this.snapshot()
     },
     setSnapResolution(resolution: SnapResolution) {

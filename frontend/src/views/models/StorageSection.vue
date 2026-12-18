@@ -276,6 +276,7 @@ onBeforeUnmount(() => {
 
     <div class="px-4 pb-4">
       <p class="mt-3 text-sm leading-relaxed text-text-dim">{{ t('storageLocations.lead') }}</p>
+      <router-link to="/data-safety" class="mt-2 inline-block text-sm text-accent1-text underline underline-offset-2 hover:no-underline">{{ t('dataSafety.title') }}</router-link>
 
       <p v-if="restartPending(state)" role="status" class="mt-4 rounded-lg border border-status-queued/50 bg-status-queued/10 p-3 text-sm text-text">
         {{ t('storageLocations.restartBanner') }}

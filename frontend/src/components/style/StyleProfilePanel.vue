@@ -81,9 +81,10 @@ async function removeRecording(id: string) {
 async function createFromRecording() {
   if (!chosenRecording.value || !(form.name.trim() && form.holder.trim() && form.confirmed && (!needsDoc() || form.doc.trim()))) return
   const att = { rights_holder: form.holder.trim(), basis: form.basis, document_ref: form.doc.trim() || null, confirmed: form.confirmed }
-  const r = await run(async () => apiFetch('/api/style/profiles/from-recording', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await trustHeaders()) }, body: JSON.stringify({ recording_id: chosenRecording.value, name: form.name.trim(), attestation: att }) }))
+  const r = await run(async () => apiFetch('/api/style/profiles/from-recording', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await trustHeaders()) }, body: JSON.stringify({ recording_id: chosenRecording.value, name: form.name.trim(), attestation: att, start_sec: trim.start === '' ? null : Number(trim.start), end_sec: trim.end === '' ? null : Number(trim.end) }) }))
   if (r) { form.name = ''; form.confirmed = false; await refreshProfiles() }
 }
+const trim = reactive({ start: '' as string, end: '' as string })  // REF-002: optional trim of the chosen take, in seconds
 const form = reactive({ name: '', holder: '', basis: 'own_recording', doc: '', confirmed: false })
 
 const needsDoc = () => BASES.find((b) => b.value === form.basis)?.needsDoc ?? false
@@ -122,8 +123,9 @@ async function build() {
   if (r) { result.value = r.conditioning; emit('apply', r.conditioning) }
 }
 const pct = (id: string) => { const t = Object.values(picked).reduce((a, b) => a + b, 0); return t > 0 ? Math.round((picked[id] / t) * 100) : 0 }
-onMounted(refresh)
-onBeforeUnmount(discardRecording)
+const onProfilesChanged = () => { void refreshProfiles() }  // the reference studio below creates / edits profiles too
+onMounted(() => { void refresh(); window.addEventListener('l23:style-profiles', onProfilesChanged) })
+onBeforeUnmount(() => { window.removeEventListener('l23:style-profiles', onProfilesChanged); discardRecording() })
 </script>
 
 <template>
@@ -183,6 +185,14 @@ onBeforeUnmount(discardRecording)
             <button type="button" class="ml-auto rounded border border-border px-2 py-0.5" :disabled="busy" @click="removeRecording(r.id)">Delete</button>
           </li>
         </ul>
+        <div v-if="chosenRecording" class="mt-2 space-y-1" data-testid="style-audition">
+          <audio :key="chosenRecording" controls preload="metadata" :src="`/api/style/recordings/${chosenRecording}/audio`" aria-label="Listen to the chosen recording" class="w-full" />
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <label>Use from (s) <input v-model="trim.start" type="number" min="0" step="0.5" class="w-20 rounded border border-border bg-panel px-1" aria-label="Trim start seconds" /></label>
+            <label>to (s) <input v-model="trim.end" type="number" min="0" step="0.5" class="w-20 rounded border border-border bg-panel px-1" aria-label="Trim end seconds" /></label>
+            <span class="opacity-70">Leave empty to use the whole take.</span>
+          </div>
+        </div>
       </div>
       <label class="block">Profile name (not an artist's name)
         <input v-model="form.name" type="text" maxlength="120" class="block w-full rounded border border-border bg-panel px-2 py-1" />

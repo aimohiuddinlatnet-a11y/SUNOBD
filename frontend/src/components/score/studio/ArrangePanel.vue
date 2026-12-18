@@ -138,7 +138,7 @@ const methods = computed(() => Object.entries(aggr.value?.methods ?? {}))
         <div><dt class="text-xs text-text-dim">{{ t('scoreStudio.arr.refusedCalls') }}</dt><dd class="font-semibold tabular-nums">{{ gpu.refused_calls ?? 0 }}</dd></div>
         <div v-if="gpu.exceeded || gpu.code"><dt class="text-xs text-text-dim">{{ t('scoreStudio.arr.exceeded') }}</dt><dd class="font-semibold text-status-failed"><CodeText v-if="gpu.code" family="gpuCode" :code="gpu.code" /><template v-else>{{ t('scoreStudio.arr.exceededYes') }}</template></dd></div>
       </template>
-      <div v-else class="col-span-2 sm:col-span-4 text-xs text-text-dim">{{ t('scoreStudio.arr.gpuNone') }}</div>
+      <div v-else class="col-span-2 sm:col-span-4"><dd class="text-xs text-text-dim">{{ t('scoreStudio.arr.gpuNone') }}</dd></div>
     </dl>
 
     <div v-if="rec" class="space-y-2 border-t border-border pt-3">

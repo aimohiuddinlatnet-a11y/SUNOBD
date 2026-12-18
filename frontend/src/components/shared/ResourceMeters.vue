@@ -97,7 +97,8 @@ const meter = computed(() => {
   return null
 })
 const buttonLabel = computed(() => (meter.value
-  ? `${statusLine.value}. ${t(meter.value.of, { used: gb(meter.value.used), total: gbTotal(meter.value.total) })}`
+  // starts with the words the button shows (engine name, then "used / total GB") so the accessible name contains the visible text
+  ? `${engineName.value} ${gb(meter.value.used)} / ${gbTotal(meter.value.total)} ${t('resources.unit')}. ${statusLine.value}. ${t(meter.value.of, { used: gb(meter.value.used), total: gbTotal(meter.value.total) })}`
   : statusLine.value))
 
 const vramHolders = computed(() =>
@@ -133,6 +134,7 @@ const ramHolders = computed(() =>
     >
       <span class="h-2 w-2 shrink-0 rounded-full" :class="LED_CLASSES[gpuStatus]" aria-hidden="true"></span>
       <span class="hidden min-w-0 max-w-[10rem] truncate lg:block" :class="engineOn ? 'font-semibold text-text' : 'font-medium'">{{ engineName }}</span>
+      {{ ' ' }}
       <span v-if="meter" class="flex h-1 w-8 shrink-0 overflow-hidden rounded-full bg-text-dim/30 sm:w-14" aria-hidden="true">
         <span class="block h-full rounded-full" :class="level(meter.used, meter.total)" :style="{ width: pct(meter.used, meter.total) + '%' }"></span>
       </span>

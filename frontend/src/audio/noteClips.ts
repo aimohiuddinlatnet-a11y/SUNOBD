@@ -4,6 +4,8 @@ import type { DrumSound, Hit, InstrumentSound, NoteEvent, SamplerProject, Shapin
 import { stretchFactor } from './timelineTypes.ts'
 import type { Clip } from './timelineTypes.ts'
 import type { MidiNote } from './miniMidiPlayer.ts'
+import type { SynthPatch } from './synth/synthEngine.ts'
+import { readPatch } from './synth/synthPatchIO.ts'
 
 /**
  * The Sampler inside the Editor: instrument and drum lanes whose clips are note clips (`type: 'midi'`). The pure part:
@@ -34,6 +36,8 @@ export interface LaneSound {
   shaping: Shaping
   /** Drum lanes: per pad, dB. */
   padGains?: number[]
+  /** STU-019: instrument lanes: the wavetable synth's patch (audio/synth). When set, the lane's notes are played by it instead of `sound`. */
+  wt?: SynthPatch
 }
 
 export function newLaneSound(kind: NoteLaneKind): LaneSound {
@@ -46,6 +50,8 @@ export function readLaneSound(v: unknown, kind: NoteLaneKind): LaneSound {
   const o = v && typeof v === 'object' ? v as Record<string, unknown> : {}
   const sound = kind === 'drums' ? readDrumSound(o.sound) : readInstrumentSound(o.sound)
   const out: LaneSound = { version: LANE_SOUND_VERSION, sound, shaping: readShaping(o.shaping, sound) }
+  const wt = kind === 'instrument' ? readPatch(o.wt) : null
+  if (wt) out.wt = wt
   if (kind === 'drums') {
     const g = Array.isArray(o.padGains) ? o.padGains : []
     out.padGains = Array.from({ length: MAX_PADS }, (_, i) => (Number.isFinite(g[i]) ? Math.max(-60, Math.min(6, Number(g[i]))) : 0))
@@ -199,7 +205,7 @@ export interface PlannedNote {
  * clip repeats its content [0, loopSec) across the window; `holdIn` when a note begun before the window sounds from
  * its edge (a MIDI clip of an older project, see holdsIn).
  */
-export type PlanClip = Pick<Clip, 'timelineStart' | 'trimStart' | 'trimEnd' | 'notes'> & { stretch: number; loopSec?: number; holdIn?: boolean }
+export type PlanClip = Pick<Clip, 'timelineStart' | 'trimStart' | 'trimEnd' | 'notes'> & { stretch: number; loopSec?: number; holdIn?: boolean; controllers?: Clip['controllers'] }
 
 /**
  * The notes a note clip plays from `playFromSec` up to `untilSec` (timeline seconds), sorted by start. A note

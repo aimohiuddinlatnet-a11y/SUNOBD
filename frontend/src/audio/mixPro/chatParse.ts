@@ -129,6 +129,47 @@ function sentence(s: string, ctx: ChatContext): Op[] | Fail {
   }
   const isFail = (x: unknown): x is Fail => !!x && typeof x === 'object' && 'key' in x
 
+  // ---- note lanes and note clips (DAW-027 / STU-035): "add a drum lane called Beat", "add chords on Keys for 4 bars in A minor" ----
+  const laneWord = /\b(lane|track)\b/.test(low)
+  if (/\b(add|create|new)\b/.test(low) && laneWord && !/\b(mute|volume|gain|louder|quieter|reverb|send)\b/.test(low) && /\b(drums?|instrument|keys|synth|piano|bass)\b/.test(low) && !/\b(chords?|arpeggio|beat|bassline|bass line)\b/.test(low)) {
+    const drums = /\bdrums?\b/.test(low)
+    const nm = s.match(/(?:called|named)\s+["']?([^"']+?)["']?\s*$/i)?.[1]?.trim() ?? (drums ? 'Drums' : 'Instrument')
+    return [{ op: 'add_lane', lane_id: 'l' + ctx.newId(), name: nm.slice(0, 60), kind: drums ? 'drums' : 'instrument' }]
+  }
+  const pat = /\bchord(?:s| progression)?\b/.test(low) ? 'chords' : /\barpeggio\b/.test(low) ? 'arpeggio' : /\bbass\s?line\b/.test(low) ? 'bass'
+    : /\b(four on the floor|four-on-the-floor)\b/.test(low) ? 'drums_four' : /\b(drum beat|drum pattern|beat|drums)\b/.test(low) ? 'drums_basic' : null
+  if (pat && /\b(add|create|write|generate|make|put)\b/.test(low) && !/\b(volume|gain|reverb|eq|pan|mute)\b/.test(low)) {
+    const drums = pat.startsWith('drums_')
+    const noteLane = (l: TimelineLane | null | undefined): l is TimelineLane => !!l && l.kind === (drums ? 'drums' : 'instrument') && !l.frozen
+    const found = hits.map((h) => h.lane).find(noteLane) ?? (noteLane(lane0) ? lane0 : null) ?? p.lanes.find(noteLane) ?? null
+    const out: Op[] = []
+    let laneId = found?.id ?? ''
+    if (!found) {
+      laneId = 'l' + ctx.newId()
+      out.push({ op: 'add_lane', lane_id: laneId, name: drums ? 'Drums' : pat === 'bass' ? 'Bass' : 'Keys', kind: drums ? 'drums' : 'instrument' })
+    }
+    const bars = Math.min(32, Math.max(1, Math.round(Number(low.match(/\b(\d{1,2})\s*bars?\b/)?.[1] ?? 4))))
+    const at = low.match(/\bat\s+bar\s+(\d{1,3})\b/) ? (Number(low.match(/\bat\s+bar\s+(\d{1,3})\b/)![1]) - 1) * 4 * 60 / (p.bpm || 120) : secondsFrom(low.replace(/\b\d+\s*bars?\b/, ''), p.bpm) ?? 0
+    const keyM = s.match(/\bin\s+([A-Ga-g])\s*(#|sharp|b|flat)?\s*(major|minor|min|maj)?\b/)
+    const op: Op = { op: 'add_note_clip', lane_id: laneId, new_clip_id: 'c' + ctx.newId(), timeline_start: round(Math.max(0, at)), bars, pattern: pat }
+    if (keyM && !drums) {
+      const semis: Record<string, number> = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }
+      const acc = keyM[2] ? (/^(#|sharp)/i.test(keyM[2]) ? 1 : -1) : 0
+      op.root = (pat === 'bass' ? 36 : 60) + semis[keyM[1].toLowerCase()] + acc
+      op.mode = /^min/i.test(keyM[3] ?? '') ? 'minor' : 'major'
+    }
+    return [...out, op]
+  }
+  if (/\brepeat\b/.test(low) && /\bclip\b/.test(low)) {
+    const c = clipRef()
+    if (isFail(c)) return c
+    const n = Math.min(16, Math.max(1, Math.round(Number(low.match(/\b(\d{1,2})\s*(?:times|x|more times)\b/)?.[1] ?? 1))))
+    const dur = (c.clip.trimEnd - c.clip.trimStart) * (c.clip.warpEnabled && c.clip.originalBpm ? c.clip.originalBpm / (p.bpm || 120) : 1)
+    const outs: Op[] = []
+    for (let i = 1; i <= n; i++) outs.push({ op: 'duplicate_clip', lane_id: c.lane.id, clip_id: c.clip.id, timeline_start: round(c.clip.timelineStart + i * dur), new_clip_id: 'c' + ctx.newId() })
+    return outs
+  }
+
   // ---- mixer ----
   if (/\blimiter\b|\bceiling\b/.test(low)) {
     const off = /\b(off|disable|turn off|bypass)\b/.test(low)
@@ -230,6 +271,48 @@ function sentence(s: string, ctx: ChatContext): Op[] | Fail {
     if (!th || !rt) return { key: 'needAmount', params: { what: 'compressor' } }
     return [{ op: 'set_lane_comp', lane_id: lane0.id, threshold: toNum(th[1]), ratio: toNum(rt[1]) }]
   }
+
+  // ---- bounded effect design (DAW-026 / STU-034): named recipes and single effects with typed parameters, each a set_lane_effect ----
+  const fxRecipe = ((): Op[] | null | Fail => {
+    const wantsFx = /\b(telephone|lo-?fi|slap(?:back)?|wide chorus|chorus|delay|echo|distort\w*|overdrive|bit-?crush\w*|low-?pass|high-?pass|filter)\b/.test(low)
+    if (!wantsFx) return null
+    if (!lane0) return needLane()
+    const lid = lane0.id
+    const off = /\b(off|disable|remove|turn off)\b/.test(low)
+    const fx = (effect: string, enabled: boolean, extra: Record<string, number | string> = {}): Op => ({ op: 'set_lane_effect', lane_id: lid, effect, enabled, ...extra })
+    const pct = (re: RegExp): number | null => { const m = low.match(re); return m ? toNum(m[1]) / 100 : null }
+    const hz = low.match(new RegExp(String.raw`(${NUM})\s*(k)?hz\b`))
+    const freq = hz ? Math.round(toNum(hz[1]) * (hz[2] ? 1000 : 1)) : null
+    if (/\btelephone\b/.test(low)) return [fx('filter', true, { filter_type: 'lowpass', frequency: 3000, resonance: 1.5 }), fx('distortion', true, { amount: 0.25, mix: 0.35 })]
+    if (/\blo-?fi\b/.test(low)) return [fx('bitcrusher', true, { bits: 8, mix: 0.6 }), fx('filter', true, { filter_type: 'lowpass', frequency: 6000, resonance: 1 })]
+    if (/\bslap/.test(low)) return [fx('delay', true, { time: 0.12, feedback: 0.15, mix: 0.3 })]
+    if (/\b(low-?pass|high-?pass)\b/.test(low) || (/\bfilter\b/.test(low) && freq !== null)) {
+      if (off) return [fx('filter', false)]
+      if (freq === null) return { key: 'needAmount', params: { what: 'filter frequency' } }
+      return [fx('filter', true, { filter_type: /high-?pass/.test(low) ? 'highpass' : 'lowpass', frequency: Math.min(20000, Math.max(20, freq)) })]
+    }
+    if (/\b(delay|echo)\b/.test(low)) {
+      if (off) return [fx('delay', false)]
+      const ms = low.match(new RegExp(String.raw`(${NUM})\s*ms\b`))
+      const extra: Record<string, number> = { time: ms ? Math.min(1.5, Math.max(0.01, toNum(ms[1]) / 1000)) : 0.3 }
+      const fb = pct(new RegExp(String.raw`feedback\s*(?:of|at|to)?\s*(${NUM})\s*%`)), mx = pct(new RegExp(String.raw`mix\s*(?:of|at|to)?\s*(${NUM})\s*%`))
+      if (fb !== null) extra.feedback = Math.min(0.9, fb)
+      if (mx !== null) extra.mix = Math.min(1, mx)
+      return [fx('delay', true, extra)]
+    }
+    if (/\bchorus\b/.test(low)) return off ? [fx('chorus', false)] : [fx('chorus', true, { rate: 0.8, depth: 0.004, mix: pct(new RegExp(String.raw`(${NUM})\s*%`)) ?? 0.5 })]
+    if (/\bbit-?crush\w*\b/.test(low)) {
+      if (off) return [fx('bitcrusher', false)]
+      const b = low.match(new RegExp(String.raw`(${NUM})\s*-?\s*bits?\b`))
+      return [fx('bitcrusher', true, { bits: b ? Math.min(16, Math.max(1, Math.round(toNum(b[1])))) : 8 })]
+    }
+    if (/\b(distort\w*|overdrive)\b/.test(low)) {
+      if (off) return [fx('distortion', false)]
+      return [fx('distortion', true, { amount: pct(new RegExp(String.raw`(${NUM})\s*%`)) ?? 0.5 })]
+    }
+    return null
+  })()
+  if (fxRecipe) return fxRecipe
 
   // ---- timeline ----
   if (/\b(unmute|mute)\b/.test(low) && !/\bclip\b/.test(low)) {

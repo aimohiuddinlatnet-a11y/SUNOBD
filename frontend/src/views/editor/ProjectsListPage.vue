@@ -190,6 +190,7 @@ onMounted(load)
               <time :datetime="p.updated_at" :title="t('projectsPage.modifiedTitle')">{{ formatModified(p.updated_at) }}</time>
             </p>
           </div>
+          <router-link :to="`/data-safety?project=${p.id}`" class="shrink-0 rounded-lg px-1.5 py-1 text-xs text-text-dim hover:bg-panel-2 hover:text-text" data-testid="project-history-link">{{ t('dataSafety.history.title') }}</router-link>
           <button
             type="button"
             class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-dim transition-colors hover:bg-status-failed/10 hover:text-status-failed"

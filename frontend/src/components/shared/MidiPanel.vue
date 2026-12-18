@@ -87,6 +87,21 @@ async function start(source: MidiSource, force = false) {
   schedulePoll()
 }
 
+/** The quick local transcriber: no YuE2, runs here, quality limited (the note under the row says so). */
+async function startLocal(source: MidiSource) {
+  if (launching.value) return
+  actionError.value = null
+  launching.value = source
+  try {
+    status.value = await midiApi.startLocalTranscription(props.trackId, source)
+    midiCache.value = {}
+  } catch (e) {
+    actionError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    launching.value = null
+  }
+}
+
 async function cancel(source: MidiSource) {
   clearPoll()
   status.value = await midiApi.cancelTranscription(props.trackId, source)
@@ -304,6 +319,18 @@ onBeforeUnmount(() => {
           </button>
           <span v-if="status?.sources[source].status === 'cancelled'" class="text-xs text-text-dim">{{ t('midiPanel.cancelled') }}</span>
         </template>
+
+        <button
+          v-if="source !== 'drums' && !isBusy(source) && launching !== source"
+          type="button"
+          :data-testid="`midi-local-${source}`"
+          class="rounded border border-border bg-panel px-2 py-0.5 text-xs text-text hover:bg-panel-2"
+          :title="t('midiPanel.localHint')"
+          @click="startLocal(source)"
+        >
+          {{ t('midiPanel.local') }}
+        </button>
+        <span v-if="status?.local?.[source]" class="w-full text-[11px] text-text-dim" :data-testid="`midi-local-note-${source}`">{{ t('midiPanel.localMade', { count: status.local[source]!.notes }) }} {{ status.local[source]!.quality_note }}</span>
 
         <span
           v-if="status?.sources[source].status === 'failed' && status.sources[source].error"

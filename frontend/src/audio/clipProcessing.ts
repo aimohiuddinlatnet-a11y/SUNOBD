@@ -10,7 +10,8 @@
  */
 import { detectOnsets, stretchPcm } from './wsolaStretch.ts'
 import type { WarpMarker } from './timelineTypes.ts'
-import { enforceRatios } from './warpMarkers.ts'
+import { enforceRatios, LEAD_CUT_MAX_SEC } from './warpMarkers.ts'
+import { shiftPcm } from './formantShift.ts'
 
 export function reversePcm(channels: Float32Array[]): Float32Array[] {
   return channels.map((c) => {
@@ -26,8 +27,10 @@ export function normalizeMarkers(markers: readonly WarpMarker[] | undefined, src
   const sorted = [...(markers ?? [])].filter((m) => Number.isFinite(m.src) && Number.isFinite(m.dst)).sort((a, b) => a.src - b.src)
   let ps = 0, pd = 0
   for (const m of sorted) {
-    if (m.src <= ps + minGap || m.src >= srcLen - minGap || m.dst <= pd + minGap || m.dst >= dstLen - minGap) continue
-    out.push({ src: m.src, dst: m.dst })
+    // STU-006: the first hit may land on the clip's very start (dst 0): the quiet lead-in before it is cut, not stretched
+    const leadCut = out.length === 0 && m.dst >= 0 && m.dst <= minGap && m.src <= LEAD_CUT_MAX_SEC
+    if (m.src <= ps + minGap || m.src >= srcLen - minGap || (!leadCut && m.dst <= pd + minGap) || m.dst >= dstLen - minGap) continue
+    out.push({ src: m.src, dst: leadCut ? 0 : m.dst })
     ps = m.src; pd = m.dst
   }
   return out
@@ -40,6 +43,14 @@ export function normalizeMarkers(markers: readonly WarpMarker[] | undefined, src
  * sustained note does not click; a marker on an attack keeps the attack (the segment starts on its first sample).
  */
 export function processPcm(
+  channels: Float32Array[], sampleRate: number, o: { reversed?: boolean; markers?: readonly WarpMarker[]; dstSeconds: number; pitchSemitones?: number; formantSemitones?: number },
+): Float32Array[] {
+  const timed = processTiming(channels, sampleRate, o)
+  // DAW-010 / STU-007: the pitch / formant shift runs last, on the retimed audio: the length stays dstSeconds
+  return o.pitchSemitones || o.formantSemitones ? shiftPcm(timed, sampleRate, o.pitchSemitones ?? 0, o.formantSemitones ?? 0) : timed
+}
+
+function processTiming(
   channels: Float32Array[], sampleRate: number, o: { reversed?: boolean; markers?: readonly WarpMarker[]; dstSeconds: number },
 ): Float32Array[] {
   const srcN = channels[0]?.length ?? 0
@@ -143,7 +154,9 @@ export function quantizeMarkers(o: {
     if (src <= 0.002) continue
     const pos = o.timelineStart + (src - o.trimStart) * o.sf
     const snapped = Math.round(pos / o.gridSec) * o.gridSec
-    raw.push({ src, dst: src * o.sf + (snapped - pos) * strength })
+    // a hit whose grid line is at or before the clip's start lands on the start (dst 0; normalizeMarkers cuts the lead-in)
+    const dst = Math.max(0, src * o.sf + (snapped - pos) * strength)
+    raw.push({ src, dst })
   }
   return normalizeMarkers(raw, o.srcLen, dstLen)
 }

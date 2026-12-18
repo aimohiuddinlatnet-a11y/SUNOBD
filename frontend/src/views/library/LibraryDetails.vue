@@ -19,8 +19,10 @@ import EditableTitle from '../../components/shared/EditableTitle.vue'
 import TrackDetails from '../../components/shared/TrackDetails.vue'
 import StemsPanel from '../../components/shared/StemsPanel.vue'
 import MashupDialog from '../../components/library/MashupDialog.vue'
+import RemixToolsPanel from '../../components/library/RemixToolsPanel.vue'
 import MidiPanel from '../../components/shared/MidiPanel.vue'
 import TrackRightsPanel from '../../components/shared/TrackRightsPanel.vue'
+import TrackMetaPanel from '../../components/library/TrackMetaPanel.vue'
 import PlayIcon from '../../components/shared/icons/PlayIcon.vue'
 import PauseIcon from '../../components/shared/icons/PauseIcon.vue'
 import ReuseIcon from '../../components/shared/icons/ReuseIcon.vue'
@@ -529,6 +531,7 @@ const ITEM = 'flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-s
       <div v-if="tab === 'about'" class="space-y-4">
         <TrackDetails v-if="track.style" :style-text="track.style" icon-copy />
         <TrackRightsPanel v-if="track.origin === 'upload'" :key="`r${track.id}`" :track-id="track.id" :title="track.title" />
+        <TrackMetaPanel :key="`m${track.id}`" :track-id="track.id" :description="track.description" :readonly="trashed" />
         <section v-if="facts.length" :aria-labelledby="`${uid}-made`">
           <h4 :id="`${uid}-made`" class="mb-2 flex items-center gap-1.5 text-xs font-semibold text-text-dim"><SlidersIcon class="h-3 w-3" />{{ t('libraryPage.howMade') }}</h4>
           <dl class="grid gap-x-4 gap-y-3" :class="narrow ? 'grid-cols-2' : 'grid-cols-3'">
@@ -591,6 +594,7 @@ const ITEM = 'flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-s
           <p v-if="scoreError" class="mt-1.5 text-xs text-status-failed" role="alert">{{ scoreError }}</p>
         </section>
         <StemsPanel :key="`s${track.id}`" :track-id="track.id" :title="track.title" :lyrics="track.lyrics" :model="isEngine(track.origin) ? track.origin : 'ace_step'" :bpm="trackBpm(track.params, track.style, track.title)" />
+        <RemixToolsPanel :key="`r${track.id}`" :track-id="track.id" />
         <MidiPanel :key="`m${track.id}`" :track-id="track.id" :bpm="trackBpm(track.params, track.style, track.title)" />
       </div>
     </div>

@@ -54,8 +54,14 @@ function setParams(node: AudioWorkletNode, values: Record<string, number>): void
 
 const appliedOrder = new WeakMap<BuiltChannel, string>()
 
-/** Mute-ramp length around an insert-order rewire: long enough to stay below an audible click, short enough not to be heard as a dip. */
-export const REORDER_RAMP_SEC = 0.008
+/**
+ * Mute-ramp length around an insert-order rewire. It must outlast the strip's own signal delay (three compressor look-aheads,
+ * chorus and delay lines: about 20 ms), or the new order's start-up transient is let through by the gate: measured with an
+ * offline render of the live path (qa/evidence/5090/audit/batchU_fx/t6_reorder_offline.mjs, active stages swapped under a
+ * 440 Hz tone) the largest second difference was 0.0345 with 8 ms (a click), 0.0009 with 60 ms and 0.0005 with 75 ms
+ * (the tone's own curvature is 0.0002). 75 ms each way: a 150 ms dip on a deliberate edit.
+ */
+export const REORDER_RAMP_SEC = 0.075
 
 export interface InsertOrderOptions {
   /** Rewire at once, no fade (teardown, an idle graph). */

@@ -13,6 +13,8 @@ import type { TempoPoint } from './tempoMap.ts'
 export const MIN_SEGMENT_RATIO = 0.25
 export const MAX_SEGMENT_RATIO = 4
 const MIN_GAP = 0.005
+/** The most lead-in (source seconds) a first marker at dst 0 may cut off (STU-006: a hit whose grid line is the clip start). */
+export const LEAD_CUT_MAX_SEC = 0.5
 
 export interface WarpSegment { src0: number; src1: number; dst0: number; dst1: number; /** dst length / src length */ ratio: number }
 
@@ -30,7 +32,7 @@ export function ratioOk(ratio: number): boolean { return ratio >= MIN_SEGMENT_RA
 
 /** True when every segment is increasing in both axes and inside the ratio limits. */
 export function markersValid(markers: readonly WarpMarker[], srcLen: number, dstLen: number): boolean {
-  return warpSegments(markers, srcLen, dstLen).every((s) => s.src1 - s.src0 > MIN_GAP / 2 && s.dst1 - s.dst0 > MIN_GAP / 2 && ratioOk(s.ratio))
+  return warpSegments(markers, srcLen, dstLen).every((s, i) => (i === 0 && markers[0]?.dst === 0 && s.src1 <= LEAD_CUT_MAX_SEC) || (s.src1 - s.src0 > MIN_GAP / 2 && s.dst1 - s.dst0 > MIN_GAP / 2 && ratioOk(s.ratio)))
 }
 
 /** Keeps markers in order and drops the ones that would make a segment break the ratio limits (greedy, left to right). */
@@ -39,7 +41,8 @@ export function enforceRatios(markers: readonly WarpMarker[], srcLen: number, ds
   let p: WarpMarker = { src: 0, dst: 0 }
   for (const m of [...markers].sort((a, b) => a.src - b.src)) {
     const dS = m.src - p.src, dD = m.dst - p.dst
-    if (dS <= MIN_GAP || dD <= MIN_GAP || !ratioOk(dD / dS)) continue
+    const leadCut = out.length === 0 && m.dst <= MIN_GAP && m.src <= LEAD_CUT_MAX_SEC
+    if (dS <= MIN_GAP || (!leadCut && (dD <= MIN_GAP || !ratioOk(dD / dS)))) continue
     const tS = srcLen - m.src, tD = dstLen - m.dst
     if (tS <= MIN_GAP || tD <= MIN_GAP || !ratioOk(tD / tS)) continue
     out.push({ src: m.src, dst: m.dst })

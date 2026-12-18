@@ -130,16 +130,21 @@ export function clipGainPoints(s: GainSpan): { t: number; v: number }[] {
 export const SNAP_RESOLUTIONS: readonly SnapResolution[] = ['auto', 'bar', 'beat', '1/8', '1/16']
 
 /** Seconds per 4/4 bar at a tempo (a missing tempo counts as 120). */
-export function barSeconds(bpm: number): number {
-  return (60 / (bpm || 120)) * 4
+export function barSeconds(bpm: number, meter?: { beats: number; unit: number }): number {
+  return meter ? meterBeatSec(bpm, meter) * meter.beats : (60 / (bpm || 120)) * 4
+}
+
+/** One beat of the time signature in seconds; the tempo counts quarter notes (6/8 at 120: eighth = 0.25 s). */
+export function meterBeatSec(bpm: number, meter?: { unit: number }): number {
+  return (60 / (bpm || 120)) * (4 / (meter?.unit || 4))
 }
 
 /**
  * The metronome's beats in [fromSec, untilSec) of the timeline (beat 0 at 0:00), each with whether it starts a bar
  * (the accented click). At most `max` of them, so an open-ended pass does not make thousands at once.
  */
-export function clickTimes(fromSec: number, untilSec: number, bpm: number, beatsPerBar = 4, max = 4000): { sec: number; accent: boolean }[] {
-  const beat = 60 / (bpm || 120)
+export function clickTimes(fromSec: number, untilSec: number, bpm: number, beatsPerBar = 4, max = 4000, unit = 4): { sec: number; accent: boolean }[] {
+  const beat = meterBeatSec(bpm, { unit })
   const out: { sec: number; accent: boolean }[] = []
   if (!(untilSec > fromSec)) return out
   for (let k = Math.max(0, Math.ceil(fromSec / beat - 1e-9)); out.length < max; k++) {
@@ -154,10 +159,10 @@ export function clickTimes(fromSec: number, untilSec: number, bpm: number, beats
  * The step clips snap to: a fixed note value of the project tempo, or ("auto") one that follows the zoom, in
  * seconds or in bars and beats as the ruler counts.
  */
-export function snapStepSec(o: { resolution?: SnapResolution; rulerMode: 'time' | 'bars'; pxPerSecond: number; bpm: number }): number {
-  const beat = barSeconds(o.bpm) / 4
+export function snapStepSec(o: { resolution?: SnapResolution; rulerMode: 'time' | 'bars'; pxPerSecond: number; bpm: number; meter?: { beats: number; unit: number } }): number {
+  const beat = meterBeatSec(o.bpm, o.meter)
   switch (o.resolution) {
-    case 'bar': return beat * 4
+    case 'bar': return beat * (o.meter?.beats ?? 4)
     case 'beat': return beat
     case '1/8': return beat / 2
     case '1/16': return beat / 4
@@ -172,7 +177,7 @@ export function snapStepSec(o: { resolution?: SnapResolution; rulerMode: 'time' 
   if (beatPx >= 80) return beat / 4
   if (beatPx >= 40) return beat / 2
   if (beatPx >= 20) return beat
-  return beat * 4
+  return beat * (o.meter?.beats ?? 4)
 }
 
 /** The step the grid lines are drawn at: the snap step, doubled until the lines are at least `minPx` apart. */
@@ -259,10 +264,11 @@ export function numberedName(base: string, taken: readonly string[]): string {
 }
 
 /** "bar.beat" (both from 1) of a timeline second in 4/4. */
-export function barBeat(sec: number, bpm: number): string {
-  const beat = barSeconds(bpm) / 4
+export function barBeat(sec: number, bpm: number, meter?: { beats: number; unit: number }): string {
+  const beat = meterBeatSec(bpm, meter)
+  const per = meter?.beats ?? 4
   const beats = Math.floor(Math.max(0, sec) / beat + 1e-6)
-  return `${Math.floor(beats / 4) + 1}.${(beats % 4) + 1}`
+  return `${Math.floor(beats / per) + 1}.${(beats % per) + 1}`
 }
 
 /** The loop a first click on "Loop" sets: from 0 over the whole project in whole bars (4 bars when empty). */

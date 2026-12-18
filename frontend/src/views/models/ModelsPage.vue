@@ -24,6 +24,7 @@ import PartRow from '../../components/shared/PartRow.vue'
 import AssistantSection from './AssistantSection.vue'
 import GeneralSection from './GeneralSection.vue'
 import StorageSection from './StorageSection.vue'
+import SystemSection from './SystemSection.vue'
 import SaveIcon from '../../components/shared/icons/SaveIcon.vue'
 import GearIcon from '../../components/shared/icons/GearIcon.vue'
 import SparklesIcon from '../../components/shared/icons/SparklesIcon.vue'
@@ -43,7 +44,7 @@ const features = useFeaturesStore()
 const route = useRoute()
 const router = useRouter()
 
-type SectionId = 'general' | 'storage' | 'ace-step' | 'yue2' | 'stable-audio' | 'ace-music' | 'samples-cpu' | 'demucs' | 'covers' | 'assistant'
+type SectionId = 'general' | 'storage' | 'system' | 'ace-step' | 'yue2' | 'stable-audio' | 'ace-music' | 'samples-cpu' | 'demucs' | 'covers' | 'assistant'
 /** The same icons as the header's engine tabs, so the list reads as the same things. Colours: the disk bar. */
 /** `settings`: no engine and nothing on disk (General). The engines in the app's one order: YuE2, ACE-Step, Stable Audio. */
 const SECTIONS: { id: SectionId; engine: EngineId; icon: Component; bar: string; sub?: boolean; settings?: boolean }[] = [
@@ -51,6 +52,8 @@ const SECTIONS: { id: SectionId; engine: EngineId; icon: Component; bar: string;
   { id: 'general', engine: 'demucs', icon: GearIcon, bar: '', settings: true },
   // where the models, projects, voices, music, caches and backups live (Storage locations, api/storage.ts)
   { id: 'storage', engine: 'demucs', icon: SaveIcon, bar: '', settings: true },
+  // Offline mode, the detected GPUs and the verified model packs (SystemSection.vue)
+  { id: 'system', engine: 'demucs', icon: PulseIcon, bar: '', settings: true },
   { id: 'yue2', engine: 'yue2', icon: MicIcon, bar: 'bg-accent2' },
   { id: 'ace-step', engine: 'ace_step', icon: WaveIcon, bar: 'bg-accent1' },
   { id: 'stable-audio', engine: 'stable_audio', icon: PulseIcon, bar: 'bg-accent' },
@@ -110,7 +113,7 @@ function dotFor(id: EngineId, section?: SectionId): string {
   return STATUS_DOT[engines.value?.[id]?.status ?? 'stopped']
 }
 function bytesFor(s: { id: SectionId; engine: EngineId }): number {
-  if (s.id === 'general' || s.id === 'storage') return 0
+  if (s.id === 'general' || s.id === 'storage' || s.id === 'system') return 0
   return s.id === 'assistant' ? assistantBytes.value : engines.value?.[s.engine]?.on_disk ?? 0
 }
 function navTitle(s: { id: SectionId; engine: EngineId }): string {
@@ -119,6 +122,7 @@ function navTitle(s: { id: SectionId; engine: EngineId }): string {
   if (s.id === 'assistant') return t('models.assistant.navTitle')
   if (s.id === 'general') return t('models.general.nav')
   if (s.id === 'storage') return t('storageLocations.nav')
+  if (s.id === 'system') return t('systemSettings.nav')
   if (s.id === 'covers') return t('covers.title')
   return MODEL_LABELS[s.engine as 'ace_step' | 'yue2' | 'stable_audio' | 'ace_music']
 }
@@ -271,6 +275,7 @@ onBeforeUnmount(() => store.unwatch())
       <GeneralSection v-if="current === 'general'" />
       <AssistantSection v-else-if="current === 'assistant'" />
       <StorageSection v-else-if="current === 'storage'" />
+      <SystemSection v-else-if="current === 'system'" />
       <!-- the chosen engine: one card with a header strip and sections inside -->
       <section v-else class="min-w-0 overflow-hidden rounded-xl border border-border bg-panel">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-panel-2/60 px-4 py-3">

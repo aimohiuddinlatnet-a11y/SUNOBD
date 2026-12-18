@@ -176,6 +176,7 @@ defineExpose({ input, rec, cal })
           Offset: <b class="text-text">{{ input.latencyMs.value != null ? input.latencyMs.value.toFixed(1) + ' ms' : 'not calibrated' }}</b>
           <template v-if="input.latencyMs.value == null"> (the browser's own estimate is used: {{ (rec.latencySec() * 1000).toFixed(0) }} ms)</template>
         </span>
+        <span class="text-text-dim" data-testid="latency-applied">Applied to takes: <b class="text-text">{{ (rec.latencySec() * 1000).toFixed(1) }} ms</b> (offset + the mixer strips' own delay)</span>
         <p class="w-full text-text-dim">
           Connect the output to the input with a cable (or hold the microphone to the speaker); clicks are played and their arrival is measured.
           Takes are moved earlier by this offset.

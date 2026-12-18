@@ -23,7 +23,7 @@ import { keyTarget, keyboardNote, octaveKey } from '../../utils/editorKeys'
 import { useMidiInput } from '../../composables/useMidiInput'
 import ScorePopover from '../score/ScorePopover.vue'
 import type { LaneSound } from '../../audio/noteClips'
-import type { Clip } from '../../audio/timelineTypes'
+import type { Clip, ClipController } from '../../audio/timelineTypes'
 import type { DockSide } from '../../utils/dock'
 import PianoRoll from '../sampler/PianoRoll.vue'
 import DrumGrid from '../sampler/DrumGrid.vue'
@@ -298,9 +298,20 @@ function kbNote(code: string): number | null {
   }
   return keyboardNote(code, kbOctaveC.value)
 }
+// STU-017 / STU-018: a take also records the wheels and controllers (pitch bend, mod wheel, sustain pedal, any CC) with the
+// transport's time and the channel the notes arrived on; Stop writes them into the clip (`controllers`, the note channel)
+let ctrlTake: ClipController[] = []
+let takeChannel: number | null = null
+function logCtrl(c: Omit<ClipController, 't'>): void {
+  const clipStart = clip.value?.timelineStart
+  if (!rec.value || clipStart == null) return
+  ctrlTake.push({ ...c, t: Math.round(((props.transportSec?.() ?? store.playheadSec) - clipStart) * 1e6) / 1e6 })
+}
 const midi = useMidiInput({
-  noteOn: (n, v) => noteOn(`m:${n}`, n, v),
+  noteOn: (n, v, ch) => { if (rec.value && takeChannel == null) takeChannel = ch; noteOn(`m:${n}`, n, v) },
   noteOff: (n) => noteOff(`m:${n}`),
+  pitchBend: (value, channel) => logCtrl({ kind: 'bend', value, channel }),
+  controller: (cc, value, channel) => logCtrl({ kind: 'cc', cc, value, channel }),
 })
 watch(midiWanted, (on) => { if (on) void midi.start(); else { releaseAll('m:'); midi.stop() } })
 const midiText = computed(() => {
@@ -338,6 +349,8 @@ function previewTake(): void {
 function startRecord(): void {
   if (!clip.value || !canRecord.value || rec.value) return
   take = []
+  ctrlTake = []
+  takeChannel = null
   recPreview.value = []
   rec.value = true
   recFrom = store.playheadSec
@@ -356,6 +369,10 @@ function finishRecord(): void {
   const c = shown.value
   const played = take.map(toPlayed).filter((p): p is PlayedNote => !!p)
   take = []
+  const ctrls = ctrlTake
+  const ch = takeChannel
+  ctrlTake = []
+  takeChannel = null
   if (!c || !played.length) return
   const placed = placeTake(played, {
     step: step.value, snap: store.project.snapEnabled,
@@ -367,7 +384,12 @@ function finishRecord(): void {
     if (!hits.length) return
     onHits([...view.value.hits, ...hits])
   } else {
+    const hadNotes = !!c.notes?.length
     onNotes([...view.value.events, ...placed])
+    const cl = clip.value
+    if (cl && ctrls.length) store.updateClip(cl.id, { controllers: [...(cl.controllers ?? []), ...ctrls].sort((a, b) => a.t - b.t) })
+    // the notes keep the channel they were played on (a clip with notes already keeps its own)
+    if (cl && ch != null && !hadNotes && ch !== 0) store.updateClip(cl.id, { notes: (clip.value?.notes ?? []).map((n) => ({ ...n, channel: ch })) })
     void nextTick(() => roll.value?.select(placed.map((e) => e.id)))
   }
   commit()

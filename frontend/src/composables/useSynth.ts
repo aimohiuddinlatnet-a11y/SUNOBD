@@ -8,6 +8,7 @@ import { getSharedAudioCtx } from './audioPlayback'
 import { SYNTH_PROCESSOR_NAME, loadSynth, synthWorkletSource } from '../audio/synth/synthEngine'
 import type { SynthNote, SynthPatch } from '../audio/synth/synthEngine'
 import { SYNTH_PRESETS } from '../audio/synth/synthPresets'
+import { fullPatch } from '../audio/synth/synthPatchIO'
 import { useMidiInput } from './useMidiInput'
 
 let node: AudioWorkletNode | null = null
@@ -30,12 +31,7 @@ async function ensureNode(): Promise<AudioWorkletNode> {
   return loading
 }
 
-export function fullPatch(p: Partial<SynthPatch>): SynthPatch {
-  const d = loadSynth().defaultPatch()
-  return JSON.parse(JSON.stringify({ ...d, ...p, osc: [{ ...d.osc[0], ...(p.osc?.[0] ?? {}) }, { ...d.osc[1], ...(p.osc?.[1] ?? {}) }],
-    poly: { ...d.poly, ...(p.poly ?? {}) }, ampEnv: { ...d.ampEnv, ...(p.ampEnv ?? {}) }, fltEnv: { ...d.fltEnv, ...(p.fltEnv ?? {}) },
-    filter: { ...d.filter, ...(p.filter ?? {}) }, lfo: [{ ...d.lfo[0], ...(p.lfo?.[0] ?? {}) }, { ...d.lfo[1], ...(p.lfo?.[1] ?? {}) }], mod: p.mod ?? [] })) as SynthPatch
-}
+export { fullPatch }
 
 export function useSynth() {
   const patch = ref<SynthPatch>(fullPatch(SYNTH_PRESETS[1]))

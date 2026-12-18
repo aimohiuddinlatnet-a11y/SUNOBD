@@ -6,6 +6,8 @@ export interface ProjectSummary {
   created_at: string
   updated_at: string
   name: string
+  /** The folder it is filed in (null: top level). */
+  folder_id?: number | null
 }
 
 export interface ProjectFull extends ProjectSummary {

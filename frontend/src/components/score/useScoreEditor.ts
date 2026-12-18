@@ -11,6 +11,7 @@ import { playPianoNotes } from '../../audio/pianoSynth'
 import type { PianoPlayback } from '../../audio/pianoSynth'
 import type { MidiNote } from '../../audio/miniMidiPlayer'
 import { getSharedAudioCtx } from '../../composables/audioPlayback'
+import { noteName } from '../../audio/score/theory'
 
 /**
  * The note editor's state, shared by every view of one score (one instance, provided by ScoreEditor and injected by
@@ -102,6 +103,14 @@ export function createScoreEditor(opts: ScoreEditorOptions) {
     /** Top of each lane, in pixels of its content. */
     scrollY: { vocal: -1, ins: -1 } as Record<VoiceId, number>,
     cursorTick: 0,
+    /** STU-039: keyboard note entry: the pitch Enter writes at the cursor (arrows change it, Shift+A..G jumps to a letter). */
+    entryPitch: 60,
+    /** The entry keys were used: the status row shows the entry pitch. */
+    entryOn: false,
+    /** What the last entry key did, for a screen reader (a polite live region in the status row). */
+    entryMsg: '',
+    /** The shortcut sheet is open ("?" toggles it). */
+    keysOpen: false,
     playTick: null as number | null,
     playing: false,
     loopOn: false,
@@ -645,6 +654,44 @@ export function createScoreEditor(opts: ScoreEditorOptions) {
   }
 
   // ---- keyboard ----
+  /** The pitch nearest `from` that has the letter A..G (natural), for Shift+letter in note entry. */
+  function nearestLetter(letter: string, from: number): number {
+    const pc = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[letter] ?? 0
+    let best = from
+    let bd = Infinity
+    for (let p = Math.max(0, from - 7); p <= Math.min(127, from + 7); p++) {
+      if (((p % 12) + 12) % 12 === pc && Math.abs(p - from) < bd) { best = p; bd = Math.abs(p - from) }
+    }
+    return best
+  }
+  /** A short sound for the entry pitch, so the pitch is heard before it is written. */
+  function previewPitch(pitch: number): void {
+    try { playPianoNotes([{ note: pitch, startSec: 0, durationSec: 0.35, velocity: 0.7, channel: 0 }], 0) } catch { /* no audio yet: silent */ }
+  }
+  function entryKeyDown(e: KeyboardEvent, k: string, lower: string): void {
+    ui.entryOn = true
+    const key = score.value.key
+    if (k === 'Enter') {
+      if (e.repeat) return
+      typeNote(ui.entryPitch)
+      // the written note is not left selected: the arrows keep choosing the next pitch (select it with the mouse to move it)
+      clearSelection()
+      ui.entryMsg = `${noteName(ui.entryPitch, key)} written`
+    } else if (lower === 'r') {
+      if (e.repeat) return
+      typeRest()
+      ui.entryMsg = 'Rest written'
+    } else if (k === 'ArrowUp' || k === 'ArrowDown') {
+      const step = e.shiftKey || e.altKey ? 12 : 1
+      ui.entryPitch = Math.max(0, Math.min(127, ui.entryPitch + (k === 'ArrowUp' ? step : -step)))
+      ui.entryMsg = noteName(ui.entryPitch, key)
+      previewPitch(ui.entryPitch)
+    } else {
+      ui.entryPitch = nearestLetter(lower, ui.entryPitch)
+      ui.entryMsg = noteName(ui.entryPitch, key)
+      previewPitch(ui.entryPitch)
+    }
+  }
   const DUR_KEYS: Record<string, number> = { '1': 2 * T32, '2': 4 * T32, '3': 8 * T32, '4': 16 * T32, '5': 32 * T32, '6': 0 }
   function onKey(e: KeyboardEvent): boolean {
     const el = e.target as HTMLElement | null
@@ -667,6 +714,18 @@ export function createScoreEditor(opts: ScoreEditorOptions) {
       if (once) { e.preventDefault(); e.stopPropagation(); return true }
     }
     let handled = true
+    // STU-039: note entry from the keyboard, no mouse. With no selection the up/down arrows pick the pitch, Enter writes it
+    // at the cursor (the cursor moves on by the chosen length), R writes a rest, Shift+A..G jumps to that letter.
+    const entryKey = !mod && !e.altKey && (k === 'Enter' || k === '?' || lower === 'r'
+      || (e.shiftKey && lower.length === 1 && 'abcdefg'.includes(lower))
+      || ((k === 'ArrowUp' || k === 'ArrowDown') && !selection.value.size))
+    if (entryKey && !(control && (k === 'Enter' || k.startsWith('Arrow')))) {
+      if (k === '?') ui.keysOpen = !ui.keysOpen
+      else if (readOnly) handled = false
+      else entryKeyDown(e, k, lower)
+      if (handled) { e.preventDefault(); e.stopPropagation() }
+      return handled
+    }
     if (mod && lower === 'z' && !e.shiftKey) undo()
     else if (mod && ((lower === 'z' && e.shiftKey) || lower === 'y')) redo()
     else if (mod && lower === 'd') duplicateSelection()

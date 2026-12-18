@@ -88,7 +88,7 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
         to="/"
         class="flex shrink-0 items-center gap-3 self-center rounded-lg text-text"
         :class="FOCUS"
-        :aria-label="`L23 Music Studio. ${t('header.tagline')}`"
+        :aria-label="`L23 Music Studio ${t('header.tagline')}`"
       >
         <span class="accent-gradient flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] shadow-md shadow-accent1/20">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="white" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -97,8 +97,8 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
         </span>
         <!-- the name over the motto, together as tall as the mark (20 + 16 px); 12px, not smaller: at 10px grey on
              dark Windows' smoothing made it look blurred -->
-        <span class="hidden flex-col whitespace-nowrap xl:flex" aria-hidden="true">
-          <span class="text-base leading-5 font-semibold">L23 Music Studio</span>
+        <span class="hidden flex-col whitespace-nowrap xl:flex">
+          <span class="text-base leading-5 font-semibold">L23 Music Studio </span>
           <span class="text-xs leading-4 font-medium text-text-dim">{{ t('header.tagline') }}</span>
         </span>
       </router-link>

@@ -465,16 +465,22 @@ function drawPeaks(): void {
   const bsf = props.bufferStretch || 1
   const blocksPerSec = buffer.sampleRate / PEAK_BLOCK
   const startBlock = Math.max(0, props.clip.trimStart * bsf * blocksPerSec)
-  const endBlock = Math.min(min.length, props.clip.trimEnd * bsf * blocksPerSec)
+  const endBlock = props.clip.loop ? props.clip.trimEnd * bsf * blocksPerSec : Math.min(min.length, props.clip.trimEnd * bsf * blocksPerSec)
   const span = Math.max(0, endBlock - startBlock)
   const mid = ch / 2
   const amp = mid * 0.94
+  // STU-009: a looping clip's window runs past its loop markers' end: the block position wraps into [loopStart, loopEnd)
+  const lp = props.clip.loop ? { a: (props.clip.loopStart ?? 0) * bsf * blocksPerSec, b: Math.min(min.length, (props.clip.loopEnd ?? buffer.duration / bsf) * bsf * blocksPerSec) } : null
+  const wrap = (blk: number): number => (lp && lp.b - lp.a >= 1 && blk >= lp.b ? lp.a + ((blk - lp.a) % (lp.b - lp.a)) : blk)
 
   ctx.fillStyle = waveColor() || 'rgba(247, 160, 114, 0.9)'
   ctx.beginPath()
   for (let x = 0; x < cw; x++) {
-    const b0 = Math.floor(startBlock + (x * span) / cw)
-    const b1 = Math.max(b0 + 1, Math.ceil(startBlock + ((x + 1) * span) / cw))
+    const p0 = startBlock + (x * span) / cw
+    const p1 = startBlock + ((x + 1) * span) / cw
+    const b0 = Math.floor(wrap(p0))
+    let b1 = Math.max(b0 + 1, Math.ceil(wrap(p1)))
+    if (lp && wrap(p1) < wrap(p0)) b1 = Math.ceil(lp.b) // this column crosses the loop seam
     let lo = 0
     let hi = 0
     for (let b = b0; b < b1 && b < min.length; b++) {
@@ -485,6 +491,18 @@ function drawPeaks(): void {
     const bottom = mid - Math.max(-1, lo) * amp
     // At least one pixel, so silence still draws the centre line.
     ctx.rect(x, Math.min(top, mid - 0.5), 1, Math.max(1, bottom - top))
+  }
+  ctx.fill()
+  if (lp && span > 0) {
+    // where the loop starts again: dashed lines (one per pass)
+    ctx.fillStyle = cssVar('--clip-edge', 'rgba(255,255,255,0.55)')
+    ctx.beginPath()
+    const period = Math.max(1, lp.b - lp.a)
+    for (let pos = lp.b; pos < endBlock - 1e-6; pos += period) {
+      if (pos <= startBlock) continue
+      const x = Math.round(((pos - startBlock) / span) * cw)
+      for (let y = 0; y < ch; y += 8) ctx.rect(x, y, 1, 4)
+    }
   }
   ctx.fill()
 }
@@ -507,7 +525,7 @@ function scheduleDraw(): void {
 
 let resizeObserver: ResizeObserver | null = null
 
-watch(() => [props.buffer, props.bufferStretch, props.clip.trimStart, props.clip.trimEnd, props.clip.notes, props.clip.loop, props.clip.bars], scheduleDraw)
+watch(() => [props.buffer, props.bufferStretch, props.clip.trimStart, props.clip.trimEnd, props.clip.notes, props.clip.loop, props.clip.loopStart, props.clip.loopEnd, props.clip.bars], scheduleDraw)
 watch(() => props.theme, scheduleDraw, { deep: true })
 watch(useThemeRevision(), scheduleDraw)
 // The size is watched as data too, not only through the ResizeObserver: a page that is not being

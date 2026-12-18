@@ -30,6 +30,7 @@ export function noteTracks(project: TimelineProject): NoteTrack[] {
   const clipSolo = project.lanes.some((l) => l.clips.some((c) => c.solo))
   const out: NoteTrack[] = []
   let nextChannel = 0
+  const used = new Set<number>()
   for (const lane of project.lanes) {
     if (!isNoteLane(lane) || !heard(project, lane)) continue
     const drums = lane.kind === 'drums'
@@ -43,8 +44,16 @@ export function noteTracks(project: TimelineProject): NoteTrack[] {
       for (const c of clip.controllers ?? []) controllers.push({ kind: c.kind, cc: c.cc, value: c.value, beat: beat(clip.timelineStart + c.t) })
     }
     if (!notes.length) continue
-    if (!drums && nextChannel === 9) nextChannel = 10
-    const channel = drums ? 9 : Math.min(15, nextChannel++)
+    // STU-018: an instrument clip recorded from a MIDI keyboard keeps the channel it was played on, when no other lane has it
+    const own = !drums ? clips.find((c) => c.notes?.length)?.notes?.[0]?.channel : undefined
+    let channel: number
+    if (drums) channel = 9
+    else if (own != null && own >= 0 && own <= 15 && own !== 9 && !used.has(own)) channel = own
+    else {
+      while (used.has(nextChannel) || nextChannel === 9) nextChannel++
+      channel = Math.min(15, nextChannel++)
+    }
+    used.add(channel)
     notes.sort((a, b) => a.startBeat - b.startBeat || a.key - b.key)
     out.push({ name: lane.name || (drums ? 'Drums' : 'Instrument'), drums, channel, notes, controllers: controllers.sort((a, b) => a.beat - b.beat) })
   }

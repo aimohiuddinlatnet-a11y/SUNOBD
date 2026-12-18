@@ -73,7 +73,7 @@ function onFocusOut(e: FocusEvent): void {
       <span class="w-[4.75rem] shrink-0 text-[13px] text-text-dim">{{ label }}</span>
       <div ref="line" class="flex min-w-0 flex-1 gap-1.5 overflow-hidden" aria-hidden="true">
         <span v-if="text && line1" class="truncate text-[14px] leading-7 text-text">{{ line1 }}</span>
-        <span v-else-if="!tags.length" class="truncate text-[14px] leading-7 text-text-dim/70">{{ placeholder }}</span>
+        <span v-else-if="!tags.length" class="truncate text-[14px] leading-7 text-text-dim">{{ placeholder }}</span>
         <!-- inline-block, not flex: the ellipsis needs the text in the chip's own box. A chip is never wider than the line, so
              only a lone tag longer than the line is cut (with an ellipsis, the whole tag in its title) -->
         <span v-for="tg in tags" :key="tg" data-tag class="inline-block h-7 max-w-full shrink-0 truncate rounded-lg bg-panel-2 px-2.5 text-[13.5px] leading-7 text-text" :title="tg">{{ tg }}</span>

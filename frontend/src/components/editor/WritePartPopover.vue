@@ -237,7 +237,7 @@ onBeforeUnmount(() => cancelRun?.())
         <p v-if="trial" class="wp-note">{{ t('sampler.editor.writePart.trialHint') }}</p>
         <p v-if="engines.assistant && !assistantReady" class="wp-note">
           {{ t('create.idea.noAssistantNote') }}
-          <router-link to="/models" class="text-accent1-text underline-offset-2 hover:underline">{{ t('create.idea.noAssistantLink') }}</router-link>
+          <router-link to="/models" class="text-accent1-text underline underline-offset-2 hover:no-underline">{{ t('create.idea.noAssistantLink') }}</router-link>
         </p>
         <template v-else>
           <span v-if="!drums" class="wp-choice self-start" role="radiogroup" :aria-label="t('sampler.editor.writePart.role')">

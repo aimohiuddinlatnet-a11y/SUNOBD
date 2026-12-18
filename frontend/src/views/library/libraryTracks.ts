@@ -25,6 +25,9 @@ export interface LibTrack {
   /** A part made by the editor's AI arranger, not a whole track. */
   aiPart: boolean
   params: Record<string, unknown>
+  /** The editable description and the tags (the search box matches both). */
+  description?: string
+  tags?: string[]
   /** When it went to the trash; null for a track in the library. */
   deletedAt: number | null
 }
@@ -49,7 +52,7 @@ export function toLibTrack(t: SavedTrack): LibTrack {
     id: t.id, origin: t.model, title: t.title, shortTitle: named.name, promptTitle: named.prompt, style, lyrics: t.lyrics || '',
     createdAt: new Date(t.created_at).getTime() || 0, durationSec: t.duration_ms ? t.duration_ms / 1000 : null, wallSec: t.wall_ms ? t.wall_ms / 1000 : null,
     seed: t.seed, audioUrl: t.audio_url, filename: t.filename, hasStems: !!t.stems && Object.keys(t.stems).length > 0, hasMidi: !!t.midi && Object.keys(t.midi).length > 0,
-    hasScore: !!t.abc_url, aiPart: p.ai_part === true, params: p,
+    hasScore: !!t.abc_url, aiPart: p.ai_part === true, params: p, description: t.description ?? '', tags: t.tags ?? [],
     deletedAt: t.deleted_at ? new Date(t.deleted_at).getTime() || null : null,
   }
 }

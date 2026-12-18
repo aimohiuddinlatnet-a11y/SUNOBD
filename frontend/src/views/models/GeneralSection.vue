@@ -83,7 +83,7 @@ const SWITCH = 'inline-flex h-7 shrink-0 items-center rounded-full px-0.5 disabl
           ><span class="relative block h-6 w-11 rounded-full transition-colors" :class="coversAvailable && covers.autoCover ? 'bg-accent1' : 'bg-slider-track/60'"><span class="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-[inset-inline-start] motion-reduce:transition-none" :class="coversAvailable && covers.autoCover ? 'start-[22px]' : 'start-0.5'"></span></span></button>
           <p v-if="!coversAvailable" class="text-xs text-text-dim">
             {{ t('models.general.autoCoverOff') }}
-            <router-link :to="{ name: 'models', hash: '#covers' }" class="text-accent1-text hover:underline">{{ t('covers.title') }}</router-link>
+            <router-link :to="{ name: 'models', hash: '#covers' }" class="text-accent1-text underline hover:no-underline">{{ t('covers.title') }}</router-link>
           </p>
         </div>
       </div>

@@ -18,6 +18,7 @@ import type { TrackOrigin } from '../../types'
 import { useSelection } from './useSelection'
 import { useResizablePane } from '../../composables/useResizablePane'
 import LibraryDetails from './LibraryDetails.vue'
+import CollectionOrder from '../../components/library/CollectionOrder.vue'
 import LibraryBulkBar from './LibraryBulkBar.vue'
 import LibraryTrash from './LibraryTrash.vue'
 import { confirmTrackDeletion } from '../../composables/useTrackUsage'
@@ -208,6 +209,16 @@ watch(query, (value) => {
   }, 250)
 })
 onBeforeUnmount(() => { if (searchTimer) clearTimeout(searchTimer) })
+/** A playlist's track names for its order list, and the saved order coming back. */
+const orderTitle = (id: number): string => { const x = tracks.value.find((tr) => tr.id === id); return x ? (x.shortTitle || x.title || `#${id}`) : `#${id}` }
+function onOrderMeta(meta: { kind?: string; artwork_track_id?: number | null }): void {
+  const c = activeCollection.value
+  if (c) Object.assign(c, meta)
+}
+function onOrderChanged(ids: number[]): void {
+  const c = activeCollection.value
+  if (c) c.track_ids = ids
+}
 /** Passing the filter and the search; the period narrows it further. */
 const searched = computed(() => {
   const raw = query.value.trim()
@@ -216,7 +227,7 @@ const searched = computed(() => {
   // The backend's search (title, model, tags, lyrics; every word) decides while its answer is for this very text;
   // until it arrives, or when it fails, the words are looked for in the loaded rows (title, style, lyrics).
   const ids = !inTrash.value && searchedFor.value === raw ? searchIds.value : null
-  return source.filter((x) => passes(x, filter.value) && (!q || (ids ? ids.has(x.id) : x.title.toLowerCase().includes(q) || x.style.toLowerCase().includes(q) || x.lyrics.toLowerCase().includes(q))))
+  return source.filter((x) => passes(x, filter.value) && (!q || (ids ? ids.has(x.id) : x.title.toLowerCase().includes(q) || x.style.toLowerCase().includes(q) || x.lyrics.toLowerCase().includes(q) || (x.tags ?? []).some((g) => g.toLowerCase().includes(q)) || (x.description ?? '').toLowerCase().includes(q))))
 })
 
 // ---- the period: from a date to a date (local days), or the last 7 / 30 days in one click ----
@@ -589,6 +600,10 @@ async function onEmptyTrash(): Promise<void> {
         </select>
       </div>
       <!-- the period: two dates, or the last week / month in one click -->
+      <CollectionOrder
+        v-if="activeCollection && !inTrash && activeCollection.track_ids.length > 1" :key="activeCollection.id" :collection-id="activeCollection.id"
+        :track-ids="activeCollection.track_ids" :title-of="orderTitle" :kind="activeCollection.kind" :artwork-track-id="activeCollection.artwork_track_id" @changed="onOrderChanged" @meta="onOrderMeta"
+      />
       <div v-if="!inTrash" id="library-period" class="flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 text-xs" :class="periodOpen || dated ? 'flex' : 'hidden sm:flex'">
         <span class="text-text-dim">{{ t('libraryPage.period') }}</span>
         <div class="flex items-center gap-1.5">

@@ -6,6 +6,7 @@ import type { Marker } from './markers'
 import type { MidiMapping } from './midiLearn'
 import type { TakeSet } from './takes'
 import type { ProMixState } from './mixPro/proMix'
+import type { SynthPatch } from './synth/synthEngine'
 
 export type ClipType = 'audio' | 'midi'
 
@@ -32,6 +33,13 @@ export interface Clip {
   originalBpm?: number
   /** STU-005: the clip plays its audio backwards (trims are then offsets into the reversed source). */
   reversed?: boolean
+  /** DAW-005: this clip's own gain in dB (audio/timelineEngine) and pan -1..1; both missing = unity, centre. */
+  gainDb?: number
+  pan?: number
+  /** DAW-010: the clip's pitch moved by this many semitones, same duration (audio/formantShift.ts); the formants stay. */
+  pitchSemitones?: number
+  /** STU-007: the formants moved by this many semitones on top of the pitch shift, pitch unchanged by it. */
+  formantSemitones?: number
   /**
    * STU-004 / STU-006: warp markers, sorted: the source second `src` plays at `dst` seconds into the clip's stretched
    * buffer (the buffer keeps its length; the audio between markers is stretched or squeezed). See audio/clipProcessing.ts.
@@ -51,6 +59,13 @@ export interface Clip {
    * content"): the window may be longer than `bars`, the notes stay one pattern.
    */
   loop?: boolean
+  /**
+   * STU-009: an AUDIO clip with `loop` repeats [loopStart, loopEnd) (source seconds; missing = the window it had when the
+   * loop was switched on) across its window, which may then be longer than the source. The loop's edges are the clip's
+   * loop markers.
+   */
+  loopStart?: number
+  loopEnd?: number
   /** Linked copies share this id: their notes, bars, repeat and tempo are one (noteClips.linkedPatch). */
   linkId?: string
   instrument?: 'sawtooth' | 'square' | 'sine' | 'triangle'
@@ -87,6 +102,8 @@ export interface TimelineLane {
   takeSet?: TakeSet
 }
 
+export interface ProjectMeter { beats: number; unit: 2 | 4 | 8 | 16 }
+
 export interface TimelineProject {
   version: 1
   lanes: TimelineLane[]
@@ -102,12 +119,16 @@ export interface TimelineProject {
    * chords are built from it, "Keep notes in key" snaps to it. Missing = found from the notes (abcWriter.detectKey).
    */
   key?: string
+  /** DAW-004: the time signature, beats per bar over the beat's note value (the tempo counts quarter notes); missing = 4/4. */
+  meter?: ProjectMeter
   /** Named points on the ruler (audio/markers.ts). */
   markers?: Marker[]
   /** MIDI controllers tied to mixer parameters (audio/midiLearn.ts). */
   midiMap?: MidiMapping[]
   /** The pro mixer: lane gate / sidechain, insert order and bypass, buses and sends, master limiter, user impulse (audio/mixPro). */
   proMix?: ProMixState
+  /** STU-022: the user's saved synth patches (audio/synth/synthPatchIO.ts); they save and undo with the project. */
+  synthPatches?: SynthPatch[]
 }
 
 /** The magnet's grid: from the zoom, or a fixed note value of the project tempo (4/4). */
@@ -143,19 +164,19 @@ export function markersKey(markers: readonly WarpMarker[] | undefined): string {
 }
 
 /** Whether the clip's buffer is more than the source or its plain tempo stretch: reversed, or with warp markers. */
-export function needsProcessing(clip: Pick<Clip, 'reversed' | 'warpMarkers' | 'type'>): boolean {
-  return clip.type !== 'midi' && (!!clip.reversed || !!clip.warpMarkers?.length)
+export function needsProcessing(clip: Pick<Clip, 'reversed' | 'warpMarkers' | 'type'> & Partial<Pick<Clip, 'pitchSemitones' | 'formantSemitones'>>): boolean {
+  return clip.type !== 'midi' && (!!clip.reversed || !!clip.warpMarkers?.length || !!clip.pitchSemitones || !!clip.formantSemitones)
 }
 
 /**
  * Key of a clip's processed buffer (reversed and/or with markers, and tempo stretched when warped) in the buffer map.
  * Plain warp keeps its warpKey; a clip with no processing has none (the source buffer).
  */
-export function processedKey(clip: Pick<Clip, 'sourceUrl' | 'originalBpm' | 'warpEnabled' | 'reversed' | 'warpMarkers' | 'type'>, projectBpm: number = 120): string | null {
+export function processedKey(clip: Pick<Clip, 'sourceUrl' | 'originalBpm' | 'warpEnabled' | 'reversed' | 'warpMarkers' | 'type'> & Partial<Pick<Clip, 'pitchSemitones' | 'formantSemitones'>>, projectBpm: number = 120): string | null {
   if (!clip.sourceUrl) return null
   if (!needsProcessing(clip)) return clip.warpEnabled && clip.originalBpm && stretchFactor(clip, projectBpm) !== 1 ? warpKey(clip, projectBpm) : null
   const sf = stretchFactor(clip, projectBpm)
-  return `${clip.sourceUrl}_proc_${clip.reversed ? 'r' : 'f'}_${sf === 1 ? 1 : `${clip.originalBpm}@${projectBpm || 120}`}_${markersKey(clip.warpMarkers)}`
+  return `${clip.sourceUrl}_proc_${clip.reversed ? 'r' : 'f'}_${sf === 1 ? 1 : `${clip.originalBpm}@${projectBpm || 120}`}_${markersKey(clip.warpMarkers)}${clip.pitchSemitones || clip.formantSemitones ? `_p${clip.pitchSemitones ?? 0}f${clip.formantSemitones ?? 0}` : ''}`
 }
 
 /**
@@ -168,7 +189,7 @@ export function processedKey(clip: Pick<Clip, 'sourceUrl' | 'originalBpm' | 'war
  * time instead of applying the new ratio to a buffer that was never stretched.
  */
 export function clipBuffer(
-  clip: Pick<Clip, 'sourceUrl' | 'warpEnabled' | 'originalBpm'> & Partial<Pick<Clip, 'reversed' | 'warpMarkers' | 'type'>>,
+  clip: Pick<Clip, 'sourceUrl' | 'warpEnabled' | 'originalBpm'> & Partial<Pick<Clip, 'reversed' | 'warpMarkers' | 'type' | 'pitchSemitones' | 'formantSemitones'>>,
   projectBpm: number,
   buffers: Map<string, AudioBuffer>,
 ): { buffer: AudioBuffer; sf: number } | null {

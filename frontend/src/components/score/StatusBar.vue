@@ -54,6 +54,9 @@ const toolHint = computed(() => {
       <span v-if="props.hint && !props.compact" class="min-w-0 max-w-[45%] truncate text-[12px] text-text-dim" :title="props.hintTitle || undefined">{{ props.hint }}</span>
       <!-- the tool's hint: its place is kept while empty, so the row does not jump when the mouse comes over the notes -->
       <span v-if="props.roll && !props.compact" class="min-w-0 flex-[0_1_42%] truncate text-[12px] text-text-dim" :title="toolHint || undefined" aria-live="off">{{ toolHint }}</span>
+      <!-- STU-039: keyboard note entry: the pitch Enter writes (shown once the entry keys were used) and what the last key did, read out politely -->
+      <span v-if="ui.entryOn && props.roll && !props.compact" class="shrink-0 rounded border border-border/70 px-1.5 text-[11.5px] text-text-dim" data-testid="entry-chip">{{ t('score.keys.entryChip', { note: noteName(ui.entryPitch, ed.score.value.key) }) }}</span>
+      <span v-if="props.roll" class="sr-only" role="status" aria-live="polite" data-testid="entry-live">{{ ui.entryMsg }}</span>
       <!-- where the mouse is: a fixed width so its changing length never pushes the buttons around -->
       <span v-if="props.roll && !props.compact" class="w-[25ch] shrink-0 truncate font-mono text-[11.5px] tabular-nums text-text-dim" :title="pos" aria-live="off">{{ pos }}</span>
       <div class="flex shrink-0 items-center gap-0.5">

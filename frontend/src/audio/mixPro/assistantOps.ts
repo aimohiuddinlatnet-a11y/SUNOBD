@@ -14,6 +14,8 @@ import type { TimelineProject, Clip, TimelineLane } from '../timelineTypes'
 import { BYPASS_KEYS, INSERT_STAGES, MAX_BUSES, MASTER_ROUTE, defaultLanePro, normalizeInsertOrderOrNull, normalizeProMix } from './proMix.ts'
 import type { BypassKey, InsertStage, LaneProState, ProMixState } from './proMix.ts'
 import type { ChannelSettings } from '../mixerEngine'
+import { newLaneSound } from '../noteClips.ts'
+import { PATTERNS, generatePattern, isDrumPattern } from './patternGen.ts'
 
 export class PlanError extends Error {
   code: string
@@ -44,6 +46,14 @@ export type Rule =
   | { kind: 'order' }
 
 const ID = /^[A-Za-z0-9_.:-]{1,80}$/
+export const EFFECTS = ['filter', 'distortion', 'delay', 'chorus', 'bitcrusher'] as const
+/** The parameters each effect takes (plus `enabled`); anything else is refused, so an effect cannot be given a field it has no use for. */
+const EFFECT_FIELDS: Record<(typeof EFFECTS)[number], readonly string[]> = {
+  filter: ['filter_type', 'frequency', 'resonance'], distortion: ['amount', 'mix'], delay: ['time', 'feedback', 'mix'],
+  chorus: ['rate', 'depth', 'mix'], bitcrusher: ['bits', 'mix'],
+}
+/** A wet mix for an effect switched on without one (the mixer's own default is 0, which would be silent). */
+const DEFAULT_MIX: Record<string, number> = { distortion: 0.5, delay: 0.3, chorus: 0.5, bitcrusher: 0.5 }
 const SECONDS: Rule = { kind: 'num', lo: 0, hi: 86400 }
 export const FIELD_RULES: Record<string, Rule> = {
   lane_id: { kind: 'id' }, clip_id: { kind: 'id' }, new_clip_id: { kind: 'id' }, bus_id: { kind: 'id' }, source_lane_id: { kind: 'idOrNull' },
@@ -56,6 +66,14 @@ export const FIELD_RULES: Record<string, Rule> = {
   low: { kind: 'num', lo: -24, hi: 24 }, mid: { kind: 'num', lo: -24, hi: 24 }, high: { kind: 'num', lo: -24, hi: 24 },
   ceiling_db: { kind: 'num', lo: -24, hi: 0 }, release_ms: { kind: 'num', lo: 5, hi: 2000 },
   stage: { kind: 'enum', values: BYPASS_KEYS }, order: { kind: 'order' }, route: { kind: 'id' },
+  // bounded effect design (DAW-026 / STU-034): which of the channel's fixed effects, and its parameters, each in the mixer's own range
+  effect: { kind: 'enum', values: EFFECTS }, filter_type: { kind: 'enum', values: ['lowpass', 'highpass'] },
+  frequency: { kind: 'num', lo: 20, hi: 20000 }, resonance: { kind: 'num', lo: 0.1, hi: 20 }, amount: { kind: 'num', lo: 0, hi: 1 },
+  time: { kind: 'num', lo: 0.01, hi: 1.5 }, feedback: { kind: 'num', lo: 0, hi: 0.9 }, rate: { kind: 'num', lo: 0.1, hi: 10 },
+  depth: { kind: 'num', lo: 0, hi: 0.01 }, bits: { kind: 'num', lo: 1, hi: 16 },
+  // arrangement and note clips (DAW-027 / STU-035)
+  kind: { kind: 'enum', values: ['instrument', 'drums'] }, pattern: { kind: 'enum', values: PATTERNS }, mode: { kind: 'enum', values: ['major', 'minor'] },
+  root: { kind: 'num', lo: 24, hi: 96 }, bars: { kind: 'num', lo: 1, hi: 32 },
 }
 
 /** op name -> [required fields, optional fields] */
@@ -73,11 +91,14 @@ export const OPS: Record<string, [readonly string[], readonly string[]]> = {
   set_lane_pan: [['lane_id', 'pan'], []],
   set_lane_muted: [['lane_id', 'muted'], []],
   set_tempo: [['bpm'], []],
+  add_lane: [['lane_id', 'name', 'kind'], []],
+  add_note_clip: [['lane_id', 'new_clip_id', 'timeline_start', 'bars', 'pattern'], ['root', 'mode']],
   set_loop_region: [['enabled', 'start', 'end'], []],
   // mixer
   set_lane_eq: [['lane_id'], ['low', 'mid', 'high']],
   set_lane_comp: [['lane_id', 'threshold', 'ratio'], []],
   set_lane_reverb: [['lane_id', 'mix'], []],
+  set_lane_effect: [['lane_id', 'effect', 'enabled'], ['filter_type', 'frequency', 'resonance', 'amount', 'mix', 'time', 'feedback', 'rate', 'depth', 'bits']],
   set_lane_gate: [['lane_id', 'enabled'], ['threshold', 'ratio', 'range', 'attack', 'hold', 'release']],
   set_lane_sidechain: [['lane_id', 'enabled'], ['source_lane_id', 'threshold', 'ratio', 'attack', 'release', 'makeup']],
   set_lane_bypass: [['lane_id', 'stage', 'bypassed'], []],
@@ -252,6 +273,43 @@ export function applyOps(p: TimelineProject, ops: readonly Op[], deps: Assistant
       }
       case 'set_lane_comp': { const s = laneOf(o.lane_id).settings; s.comp = { threshold: num('threshold'), ratio: num('ratio') }; break }
       case 'set_lane_reverb': laneOf(o.lane_id).settings.reverb = { mix: num('mix') }; break
+      case 'set_lane_effect': {
+        const l = laneOf(o.lane_id)
+        const fx = o.effect as (typeof EFFECTS)[number]
+        const allowed = EFFECT_FIELDS[fx]
+        const stray = Object.keys(o).filter((k) => !['op', 'lane_id', 'effect', 'enabled'].includes(k) && !allowed.includes(k))
+        if (stray.length) throw new PlanError('INVALID_OP', `${fx} does not take ${stray.join(', ')} (it takes ${allowed.join(', ')})`)
+        const cur = { ...(l.settings[fx] as unknown as Record<string, unknown>) }
+        cur.enabled = o.enabled as boolean
+        for (const k of allowed) {
+          if (k in o) cur[k === 'filter_type' ? 'type' : k] = o[k]
+        }
+        if (o.enabled && !('mix' in o) && 'mix' in cur && cur.mix === 0) cur.mix = DEFAULT_MIX[fx] ?? 0.5
+        l.settings = deps.sanitize({ ...l.settings, [fx]: cur }, l.settings)
+        break
+      }
+      case 'add_lane': {
+        if (lanes.length >= 32) throw new PlanError('LIMIT', 'at most 32 lanes')
+        if (lanes.some((x) => x.id === o.lane_id) || (p.proMix?.buses ?? []).some((b) => b.id === o.lane_id) || o.lane_id === MASTER_ROUTE) throw new PlanError('CONFLICT', `the id "${String(o.lane_id)}" is already used`)
+        const kind = o.kind as 'instrument' | 'drums'
+        lanes.push({ id: o.lane_id as string, name: o.name as string, clips: [], settings: deps.busBase(), kind, sound: newLaneSound(kind) })
+        break
+      }
+      case 'add_note_clip': {
+        const l = laneOf(o.lane_id)
+        if (l.kind !== 'instrument' && l.kind !== 'drums') throw new PlanError('UNSUPPORTED', `"${l.name}" is an audio lane: note clips go on an instrument or drum lane`)
+        if (l.frozen) throw new PlanError('UNSUPPORTED', `"${l.name}" is frozen: unfreeze it first`)
+        freshClip(o.new_clip_id)
+        const pattern = o.pattern as (typeof PATTERNS)[number]
+        if (isDrumPattern(pattern) !== (l.kind === 'drums')) throw new PlanError('INVALID_OP', `the pattern ${pattern} needs a${isDrumPattern(pattern) ? ' drum' : 'n instrument'} lane`)
+        const bpm = p.bpm || 120
+        const bars = Math.round(num('bars'))
+        const root = Math.round((o.root as number | undefined) ?? (pattern === 'bass' ? 40 : 60))
+        const notes = generatePattern(pattern, root, (o.mode as 'major' | 'minor' | undefined) ?? 'major', bars, bpm)
+        l.clips.push({ id: o.new_clip_id as string, type: 'midi', sourceLabel: pattern.replace('_', ' '), timelineStart: num('timeline_start'), trimStart: 0,
+          trimEnd: bars * 4 * 60 / bpm, warpEnabled: true, originalBpm: bpm, notes, bars })
+        break
+      }
       case 'set_lane_gate': {
         const g = lp(o.lane_id).gate
         g.enabled = o.enabled as boolean
@@ -365,8 +423,9 @@ export function projectRevision(p: TimelineProject): Promise<string> {
 }
 export const planHash = (revision: string, ops: readonly Op[]): Promise<string> => sha256(canonical({ revision, ops }))
 
-function describe(o: Op, p: TimelineProject): PlanLine {
-  const lane = (id: unknown): string => p.lanes.find((l) => l.id === id)?.name || String(id)
+function describe(o: Op, p: TimelineProject, all: readonly Op[] = []): PlanLine {
+  // a lane the plan itself adds is named by its add_lane operation
+  const lane = (id: unknown): string => p.lanes.find((l) => l.id === id)?.name || (all.find((x) => x.op === 'add_lane' && x.lane_id === id)?.name as string | undefined) || String(id)
   const clip = (lid: unknown, cid: unknown): string => {
     const c = p.lanes.find((l) => l.id === lid)?.clips.find((x) => x.id === cid)
     return c?.sourceLabel || String(cid)
@@ -380,6 +439,7 @@ function describe(o: Op, p: TimelineProject): PlanLine {
   if ('clip_id' in o) params.clip = clip(o.lane_id, o.clip_id)
   if ('source_lane_id' in o) params.source = o.source_lane_id ? lane(o.source_lane_id) : ''
   if (o.op === 'set_lane_route' && o.route !== MASTER_ROUTE) params.routeName = String(o.route)
+  if (o.op === 'set_lane_effect') params.detail = Object.entries(o).filter(([k]) => !['op', 'lane_id', 'effect', 'enabled'].includes(k)).map(([k, v]) => `${k} ${String(v)}`).join(', ') || 'default settings'
   return { op: o.op, params }
 }
 
@@ -391,7 +451,7 @@ export async function buildPlan(project: TimelineProject, rawOps: unknown, deps:
   const revision = await projectRevision(project)
   const now = deps.now()
   return {
-    id: 'plan_' + deps.newId().replace(/[^A-Za-z0-9]/g, '').slice(0, 16), revision, ops, lines: ops.map((o) => describe(o, project)),
+    id: 'plan_' + deps.newId().replace(/[^A-Za-z0-9]/g, '').slice(0, 16), revision, ops, lines: ops.map((o) => describe(o, project, ops)),
     hash: await planHash(revision, ops), createdAt: now, expiresAt: now + PLAN_TTL_MS, state: 'pending',
   }
 }

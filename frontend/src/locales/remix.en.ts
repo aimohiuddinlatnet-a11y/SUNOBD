@@ -1,0 +1,28 @@
+// Remix tools panel strings (English). Other locales fall back to English until translated.
+export default {
+  remix: {
+    title: 'Remaster, loop and compare',
+    hint: 'Audio processing on this computer. Remaster and loops are plain signal processing, not AI.',
+    remasterTitle: 'Remaster (DSP)',
+    presets: { subtle: 'Subtle', normal: 'Normal', high: 'High' },
+    remasterRun: 'Remaster',
+    dspLabel: 'Signal processing: EQ, multiband compressor, loudness target and peak limiter. Not a generative pass.',
+    working: 'Working…',
+    failed: 'Failed: {error}',
+    remasterDone: 'Saved as a new library track. Loudness {before} to {after} LUFS (target {target}); peak {peak} dBFS.',
+    abTitle: 'Level-matched A/B',
+    abOriginal: 'Original (matched to the remaster\'s loudness, within {err} LU)',
+    abRemaster: 'Remaster',
+    loopTitle: 'Seamless loop',
+    loopStart: 'Start (s)',
+    loopEnd: 'End (s)',
+    loopFade: 'Crossfade (ms)',
+    loopRun: 'Make loop',
+    loopDone: 'Loop saved as a new library track ({sec} s). Join error {before} dBFS before, {after} dBFS after (-60 dBFS or lower is inaudible).',
+    compareTitle: 'Compare with another track',
+    compareHint: 'Measures tempo, structure and harmony of another track against this one (for example a cover or a repainted take). It measures; whether it sounds right is for listening.',
+    comparePick: 'Choose the other track',
+    compareRun: 'Measure',
+    compareResult: 'Tempo {a} to {b} BPM (change {pct}%). Harmony match {chroma}. Section boundaries kept {sections}. Energy shape match {env}.',
+  },
+}

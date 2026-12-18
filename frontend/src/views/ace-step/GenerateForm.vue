@@ -1312,7 +1312,7 @@ function resetFine(): void {
              ways to have them now: the assistant writes them (into "Own lyrics", to edit), or one's own -->
         <div v-if="mode === 'simple'" class="ef-main ef-group gap-2">
           <div class="ef-gtitle !mb-0.5">
-            <h3 class="ef-gtitle-text">{{ t('aceGen.lyricsLabel') }}</h3>
+            <h2 class="ef-gtitle-text">{{ t('aceGen.lyricsLabel') }}</h2>
             <span class="ms-auto"></span>
             <HelpIconButton :topic="t('aceGen.lyricsLabel')" @click="helpOpen = 'lyrics'" />
           </div>
@@ -1342,7 +1342,7 @@ function resetFine(): void {
                 <template v-else-if="assistError">{{ assistError }}</template>
                 <template v-else-if="assistMissing">
                   {{ t('create.idea.noAssistantNote') }}
-                  <router-link to="/models" class="rounded text-accent1-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent1">{{ t('create.idea.noAssistantLink') }}</router-link>
+                  <router-link to="/models" class="rounded text-accent1-text underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-accent1">{{ t('create.idea.noAssistantLink') }}</router-link>
                 </template>
               </p>
               <p v-if="!lmAvailable()" class="ef-hint text-text-dim">

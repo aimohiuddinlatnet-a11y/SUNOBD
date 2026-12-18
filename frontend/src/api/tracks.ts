@@ -8,6 +8,8 @@ export interface SavedTrack {
   model: TrackOrigin
   created_at: string
   title: string
+  /** The editable description (empty when none). */
+  description?: string
   lyrics: string
   seed: number | null
   duration_ms: number | null

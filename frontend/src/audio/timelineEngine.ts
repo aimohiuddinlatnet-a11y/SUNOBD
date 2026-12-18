@@ -7,6 +7,7 @@
  */
 import { applyChannelSettings, buildChannel, defaultChannelSettings, defaultMasterSettings, disconnectChannel, effectTailSeconds, getReverbImpulse } from './mixerEngine'
 import type { BuiltChannel, ChannelSettings, MasterSettings } from './mixerEngine'
+import { panGains } from './panLaw'
 import { scheduleGraphAutomation } from './automation'
 import type { LaneAutomationSet } from './automation'
 import type { ProRenderHook } from './mixPro/proMixGraph'
@@ -73,11 +74,18 @@ export interface ScheduledClip {
   fadeInDuration?: number
   fadeOutDuration?: number
   stretchFactor?: number
+  /** DAW-005: this clip's own gain (dB) and pan (-1..1), on top of its lane's. */
+  gainDb?: number
+  pan?: number
   instrument?: OscillatorType
   /** A note clip's sound (instrument or drum lane); missing on a legacy MIDI clip, which gets a plain synth. */
   voice?: LaneVoice
   /** A note clip that repeats its notes [0, loopSec) (source seconds) across its window. */
   loopSec?: number
+  /** STU-009: an audio clip that repeats [start, end) of its buffer (buffer seconds, i.e. already x the stretch factor) across its window. */
+  loopRange?: { start: number; end: number }
+  /** Recorded pitch bend / mod wheel (audio/noteExpression.ts). */
+  controllers?: import('./timelineTypes').ClipController[]
   /** A note begun before the window sounds from its edge (noteClips holdsIn). */
   holdIn?: boolean
   /** The clip's start (end) continues the previous (next) piece of the same source: no fade there (findJoins). */
@@ -97,7 +105,7 @@ function scheduleMidiClip(ctx: BaseAudioContext, dest: AudioNode, clip: Schedule
   const voice = clip.voice ?? legacyVoice(clip.instrument)
   return prepareNoteClip(ctx, dest, {
     timelineStart: clip.timelineStart, trimStart: clip.trimStart, trimEnd: clip.trimEnd, notes: clip.notes, stretch: clip.stretchFactor || 1,
-    ...(clip.loopSec ? { loopSec: clip.loopSec } : {}), ...(clip.holdIn ? { holdIn: true } : {}),
+    ...(clip.loopSec ? { loopSec: clip.loopSec } : {}), ...(clip.holdIn ? { holdIn: true } : {}), ...(clip.controllers?.length ? { controllers: clip.controllers } : {}),
   }, voice, playFromSec, ctxStartTime, untilSec)
 }
 
@@ -116,23 +124,43 @@ function scheduleAudioClip(
   const clipEnd = clip.timelineStart + clipDur
   if (clipDur <= 0 || clipEnd <= playFromSec || clip.timelineStart >= untilSec) return null
   const from = Math.max(playFromSec, clip.timelineStart)
+  // STU-009: a looping clip plays its loop range over and over for the whole window; the source starts at the position
+  // the window has reached (inside the loop once it is past its first pass)
+  const lr = clip.loopRange && clip.loopRange.end - clip.loopRange.start > 0.001 ? { start: Math.max(0, clip.loopRange.start), end: Math.min(buffer.duration, clip.loopRange.end) } : null
+  const looping = !!lr && lr.end - lr.start > 0.001
   // A negative offset is a RangeError in AudioBufferSourceNode.start(), which would abort scheduling half-way and
   // leave already-started sources unstoppable; a duration past the buffer is cut to it.
-  const offset = Math.min(Math.max(0, clip.trimStart * sf + (from - clip.timelineStart)), Math.max(0, buffer.duration - 0.001))
-  const to = Math.min(clipEnd, untilSec, from + Math.max(0, buffer.duration - offset))
+  let offset = Math.min(Math.max(0, clip.trimStart * sf + (from - clip.timelineStart)), Math.max(0, buffer.duration - 0.001))
+  if (looping && lr) {
+    const pos = clip.trimStart * sf + (from - clip.timelineStart)
+    offset = pos >= lr.end ? lr.start + ((pos - lr.start) % (lr.end - lr.start)) : Math.max(0, pos)
+  }
+  const to = looping ? Math.min(clipEnd, untilSec) : Math.min(clipEnd, untilSec, from + Math.max(0, buffer.duration - offset))
   if (to - from <= 0) return null
   const { fadeIn, fadeOut } = clipFades(clip.fadeInDuration, clip.fadeOutDuration, clipDur, clip.joinIn, clip.joinOut, clip.bareIn, clip.bareOut)
   const toCtx = (t: number) => ctxStartTime + (t - playFromSec)
   const src = ctx.createBufferSource()
   src.buffer = buffer
+  if (looping && lr) { src.loop = true; src.loopStart = lr.start; src.loopEnd = lr.end }
   const gain = ctx.createGain()
   const points = clipGainPoints({ start: clip.timelineStart, end: clipEnd, fadeIn, fadeOut, from, to })
+  const lin = clip.gainDb ? Math.pow(10, clip.gainDb / 20) : 1
   points.forEach((p, i) => {
-    if (i === 0) gain.gain.setValueAtTime(p.v, toCtx(p.t))
-    else gain.gain.linearRampToValueAtTime(p.v, toCtx(p.t))
+    if (i === 0) gain.gain.setValueAtTime(p.v * lin, toCtx(p.t))
+    else gain.gain.linearRampToValueAtTime(p.v * lin, toCtx(p.t))
   })
   src.connect(gain)
-  gain.connect(dest)
+  if (clip.pan) {
+    // the mixer's constant-power law (panLaw.ts) with fixed gains: up-mix to stereo, scale each side, merge
+    const g = panGains(clip.pan)
+    const up = ctx.createGain()
+    up.channelCount = 2; up.channelCountMode = 'explicit'; up.channelInterpretation = 'speakers'
+    const split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2)
+    const gl = ctx.createGain(), gr = ctx.createGain()
+    gl.gain.value = g.l; gr.gain.value = g.r
+    gain.connect(up); up.connect(split); split.connect(gl, 0); split.connect(gr, 1)
+    gl.connect(merge, 0, 0); gr.connect(merge, 0, 1); merge.connect(dest)
+  } else gain.connect(dest)
   src.start(toCtx(from), offset, to - from)
   return { src, gain, end: to }
 }
@@ -304,6 +332,7 @@ export function noteTailSeconds(clips: readonly ScheduledClip[]): number {
   for (const c of clips) {
     if (c.type !== 'midi') continue
     if (c.voice?.kind === 'drums') tail = Math.max(tail, 1.5) // the built-in crash rings 1.3 s; a kit's pad up to its length
+    else if (c.voice?.wt) tail = Math.max(tail, Math.min(4, c.voice.wt.ampEnv.r) * 2 + 0.1) // the wavetable synth's release is -40 dB in r seconds (STU-019): -80 dB in 2 r
     else if (c.voice) tail = Math.max(tail, c.voice.shaping.release * 1.5 + 0.05) // an exponential release (tc release/4) is -50 dB by then
     else tail = Math.max(tail, 0.3)
   }

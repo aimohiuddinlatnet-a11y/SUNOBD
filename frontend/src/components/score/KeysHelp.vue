@@ -4,11 +4,14 @@ import { useI18n } from 'vue-i18n'
 import ScoreIcon from './ScoreIcon.vue'
 import ScorePopover from './ScorePopover.vue'
 import { vTip } from './quickTip'
+import { useScoreEditor } from './useScoreEditor'
 
 /** The status row's keyboard button: a card with the editor's keys and mouse gestures, only what the code does
  *  (useScoreEditor.onKey, ScoreLane's Alt / Shift, ScoreGrid's wheel, BarRuler's drag). */
 const { t } = useI18n()
-const open = ref(false)
+const ed = useScoreEditor()
+// STU-039: "?" opens and closes this sheet from the keyboard (useScoreEditor.onKey)
+const open = computed<boolean>({ get: () => ed.ui.keysOpen, set: (v) => { ed.ui.keysOpen = v } })
 const btn = ref<HTMLElement | null>(null)
 
 /** A row: what it does, then the keys, each cap a list of parts shown joined by "+". */
@@ -28,6 +31,12 @@ const groups = computed<{ title: string; rows: Row[] }[]>(() => {
         { label: t('score.keys.eraseAny'), keys: [['Alt', click]] },
         { label: t('score.keys.offKey'), keys: [['Shift', click]] },
         { label: t('score.keys.lengths'), keys: [['1–6']] },
+        { label: t('score.keys.entryPitch'), keys: [['↑ ↓']] },
+        { label: t('score.keys.entryLetter'), keys: [['Shift', 'A–G']] },
+        { label: t('score.keys.entryWrite'), keys: [['Enter']] },
+        { label: t('score.keys.entryRest'), keys: [['R']] },
+        { label: t('score.keys.entryCursor'), keys: [['← →']] },
+        { label: t('score.keys.entryHelp'), keys: [['?']] },
         { label: t('score.rollUi.keysScale'), keys: [['K']] },
         { label: t('score.rollUi.keysGrid'), keys: [['G']] },
         { label: t('score.toolbar.undo'), keys: [['Ctrl', 'Z']] },

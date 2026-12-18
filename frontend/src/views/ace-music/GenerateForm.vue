@@ -777,12 +777,19 @@ const exPicked = ref('')
 /** The examples' row under the header: opened by its button there. */
 const examplesOpen = ref(false)
 const { locale } = useI18n()
-void amApi.loadExamples().then((list) => {
-  examples.value = list
-  // the UI language when there are examples in it, else all of them
-  const own = String(locale.value).split('-')[0]
-  if (list.some((e) => e.language === own)) exLanguage.value = own
-}).catch(() => undefined)
+// The examples come from the engine's install: asked for only once the backend says ACE Music is there (a request for
+// an engine that is not installed is a 404 in the browser's console)
+let examplesAsked = false
+watch(() => features.loaded && features.has('aceMusic'), (offered) => {
+  if (!offered || examplesAsked) return
+  examplesAsked = true
+  void amApi.loadExamples().then((list) => {
+    examples.value = list
+    // the UI language when there are examples in it, else all of them
+    const own = String(locale.value).split('-')[0]
+    if (list.some((e) => e.language === own)) exLanguage.value = own
+  }).catch(() => undefined)
+}, { immediate: true })
 const exLanguages = computed(() => [...new Set(examples.value.map((e) => e.language))].sort())
 const exFamilies = computed(() => [...new Set(examples.value.filter((e) => !exLanguage.value || e.language === exLanguage.value).map((e) => e.family))].sort())
 const exList = computed(() => examples.value.filter((e) => (!exLanguage.value || e.language === exLanguage.value) && (!exFamily.value || e.family === exFamily.value)))

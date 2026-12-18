@@ -33,7 +33,7 @@ const sa = computed(() => {
     <template #under>
       <p :id="`${id}-cover-hint`" :class="covers.modelInstalled ? 'sr-only' : 'mb-1.5 text-xs text-text-dim'">
         <template v-if="covers.modelInstalled">{{ sa ? t('covers.after.hintSa') : t('covers.after.hint') }}</template>
-        <template v-else>{{ t('covers.after.notInstalled') }} <router-link to="/models" class="text-accent1-text underline-offset-2 hover:underline">{{ t('covers.after.link') }}</router-link></template>
+        <template v-else>{{ t('covers.after.notInstalled') }} <router-link to="/models" class="text-accent1-text underline underline-offset-2 hover:no-underline">{{ t('covers.after.link') }}</router-link></template>
       </p>
     </template>
   </InspRow>
@@ -49,7 +49,7 @@ const sa = computed(() => {
     </div>
     <p :id="`${id}-cover-hint`" :class="compact && covers.modelInstalled ? 'sr-only' : 'mt-0.5 ps-5 text-text-dim'">
       <template v-if="covers.modelInstalled">{{ sa ? t('covers.after.hintSa') : t('covers.after.hint') }}</template>
-      <template v-else>{{ t('covers.after.notInstalled') }} <router-link to="/models" class="text-accent1-text underline-offset-2 hover:underline">{{ t('covers.after.link') }}</router-link></template>
+      <template v-else>{{ t('covers.after.notInstalled') }} <router-link to="/models" class="text-accent1-text underline underline-offset-2 hover:no-underline">{{ t('covers.after.link') }}</router-link></template>
     </p>
   </div>
 </template>

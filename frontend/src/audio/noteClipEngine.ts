@@ -6,6 +6,9 @@ import { defaultShaping } from './samplerProject'
 import type { Shaping } from './samplerProject'
 import { dbToGain } from './samplerAudio'
 import type { TimelineLane } from './timelineTypes'
+import { loadSynth } from './synth/synthEngine'
+import type { SynthPatch } from './synth/synthEngine'
+import { bendVoice, hasBend, hasMod, makeVibrato, vibratoVoice } from './noteExpression'
 
 /**
  * The Editor's note clips played through the Sampler's voices. One function, `scheduleNoteClip`, serves both the live
@@ -22,6 +25,8 @@ export interface LaneVoice {
   padGains: number[]
   /** The lane's own sound could not be loaded and a built-in one stands in. */
   missing?: boolean
+  /** STU-019: the wavetable synth's patch: the clip's notes are bounced with it (the kernel of audio/synth) and played as one buffer. */
+  wt?: SynthPatch
 }
 
 /** Voices one clip may sound at once; more would choke a slow machine (a 2000-note clip with long releases). */
@@ -42,6 +47,7 @@ export function laneVoice(lane: Pick<TimelineLane, 'kind' | 'sound'>, buffer: (u
   if (lane.kind !== 'instrument' && lane.kind !== 'drums') return null
   const kind = lane.kind
   const ls: LaneSound | undefined = lane.sound
+  if (kind === 'instrument' && ls?.wt) return { kind, sound: fallbackSound(kind) as ResolvedSound, shaping: ls.shaping ?? defaultShaping(fallbackSound(kind)), padGains: [], wt: ls.wt }
   const padGains = (ls?.padGains ?? []).map(dbToGain)
   const shaping = ls?.shaping ?? defaultShaping(fallbackSound(kind))
   const s = ls?.sound ?? fallbackSound(kind)
@@ -52,6 +58,39 @@ export function laneVoice(lane: Pick<TimelineLane, 'kind' | 'sound'>, buffer: (u
   if (buf && s.type === 'kit') return { kind, sound: { type: 'kit', buffer: buf, pads: s.pads, ...(s.slicer ? { slicer: true } : {}) }, shaping, padGains }
   const fb = fallbackSound(kind)
   return { kind, sound: fb as ResolvedSound, shaping: { ...defaultShaping(fb), octave: shaping.octave, fine: shaping.fine }, padGains, missing: true }
+}
+
+/**
+ * A note clip played by the wavetable synth (STU-019): all its notes are bounced in ONE kernel render (audio/synth, the
+ * text the AudioWorklet runs), so the patch's polyphony and voice stealing apply across the clip, with the release tail,
+ * at the context's sample rate, and played as one buffer source. Seeded, so the same notes sound the same live, in the
+ * offline render and in the export. Identical clips (same patch, notes, tempo position) share one bounce.
+ */
+const wtCache = new Map<string, AudioBuffer>()
+function wtClip(ctx: BaseAudioContext, out: AudioNode, patch: SynthPatch, plan: readonly { note: number; vel: number; at: number; held: number }[], octave: number, playFromSec: number, ctxStartTime: number): Voice | null {
+  if (!plan.length) return null
+  const rate = ctx.sampleRate
+  const first = Math.min(...plan.map((p) => p.at)), last = Math.max(...plan.map((p) => p.at + p.held))
+  const notes = plan.map((p) => ({ note: Math.max(0, Math.min(127, p.note + octave * 12)), start: p.at - first, duration: p.held, velocity: p.vel }))
+  const key = `${rate}|${JSON.stringify(patch)}|${JSON.stringify(notes)}`
+  let buf = wtCache.get(key) ?? null
+  if (!buf) {
+    const seconds = last - first + Math.min(4, patch.ampEnv.r) + 0.05
+    const r = loadSynth().renderNotes(rate, patch, notes, seconds, 1)
+    buf = ctx.createBuffer(2, r.left.length, rate)
+    buf.getChannelData(0).set(r.left)
+    buf.getChannelData(1).set(r.right)
+    if (wtCache.size >= 40) wtCache.delete(wtCache.keys().next().value as string)
+    wtCache.set(key, buf)
+  }
+  const src = ctx.createBufferSource()
+  src.buffer = buf
+  const gain = ctx.createGain()
+  src.connect(gain)
+  gain.connect(out)
+  const when = ctxStartTime + (first - playFromSec)
+  src.start(Math.max(when, 0))
+  return { nodes: [src], gain, end: when + buf.duration }
 }
 
 /** A note clip whose voices are made a stretch at a time (see prepareNoteClip). */
@@ -83,7 +122,7 @@ export interface ScheduledNotes {
 export function prepareNoteClip(
   ctx: BaseAudioContext, out: AudioNode, clip: PlanClip, voice: LaneVoice, playFromSec: number, ctxStartTime: number, untilSec = Infinity,
 ): NotePump | null {
-  const plan = capVoices(planClipNotes(clip, playFromSec, untilSec), MAX_NOTE_VOICES, voice.kind === 'drums' ? 0.5 : voice.shaping.release + 0.05)
+  const plan = capVoices(planClipNotes(clip, playFromSec, untilSec), MAX_NOTE_VOICES, voice.kind === 'drums' ? 0.5 : (voice.wt ? voice.wt.ampEnv.r : voice.shaping.release) + 0.05)
   if (!plan.length) return null
   const sh = voice.shaping
   const nodes: AudioNode[] = []
@@ -97,7 +136,28 @@ export function prepareNoteClip(
     dest = f
     nodes.push(f)
   }
+  if (voice.wt) {
+    // the whole clip is one bounce, made when its first note is due
+    const patch = voice.wt
+    let made = false
+    return {
+      nodes,
+      lastEnd: plan.reduce((m, p) => Math.max(m, p.at + p.held), -Infinity),
+      get done() { return made },
+      advance(untilCtxTime) {
+        if (made || ctxStartTime + (plan[0].at - playFromSec) >= untilCtxTime) return []
+        made = true
+        const v = wtClip(ctx, dest, patch, plan, sh.octave, playFromSec, ctxStartTime)
+        return v ? [v] : []
+      },
+    }
+  }
   const glide = voice.kind === 'instrument' && sh.glide > 0
+  // STU-017: recorded pitch bend / mod wheel move the voices of an instrument clip (not drum hits, not a wavetable bounce)
+  const ctrl = voice.kind === 'instrument' ? clip.controllers : undefined
+  const bend = hasBend(ctrl)
+  const vib = hasMod(ctrl) ? makeVibrato(ctx, ctrl!, clip.timelineStart, playFromSec, ctxStartTime, plan.reduce((m, p) => Math.max(m, p.at + p.held), 0) + 1.5) : null
+  if (vib) nodes.push(vib.depth, vib.lfo)
   let next = 0
   return {
     nodes,
@@ -113,7 +173,11 @@ export function prepareNoteClip(
         const v = voice.kind === 'drums'
           ? (pad == null ? null : playHit(ctx, dest, voice, pad, when, p.vel))
           : playNote(ctx, dest, voice, p.note, when, p.held, p.vel, glide ? p.prev : null)
-        if (v) made.push(v)
+        if (v) {
+          made.push(v)
+          if (bend) bendVoice(v.nodes, ctrl!, clip.timelineStart, p.at, when, p.at + p.held + 2)
+          if (vib) vibratoVoice(v.nodes, vib.depth)
+        }
       }
       return made
     },

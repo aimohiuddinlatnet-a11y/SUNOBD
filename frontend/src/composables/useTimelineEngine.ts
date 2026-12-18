@@ -116,7 +116,7 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
     // (and 32 bars on, for a recording that runs past it)
     const until = Number.isFinite(untilSec) ? untilSec : Math.max(fromSec, projectDuration(project)) + 32 * 4 * (60 / (project.bpm || 120))
     const ctx = graph.ctx
-    let left = clickTimes(fromSec, until, project.bpm || 120).map((c) => ({ when: ctxStart + (c.sec - fromSec), accent: c.accent }))
+    let left = clickTimes(fromSec, until, project.bpm || 120, project.meter?.beats ?? 4, 4000, project.meter?.unit ?? 4).map((c) => ({ when: ctxStart + (c.sec - fromSec), accent: c.accent }))
     let nodes: OscillatorNode[] = []
     // a few seconds of clicks at a time, like the notes (timelineEngine): hundreds waiting would weigh on the audio
     const more = (): void => {
@@ -137,9 +137,9 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
    * One bar of clicks (the count-in before a recording) from context time `at`; returns when the bar ends. Stopped by
    * stop().
    */
-  function countIn(bpm: number, at: number, beatsPerBar = 4, bars = 1): number {
+  function countIn(bpm: number, at: number, beatsPerBar = 4, bars = 1, unit = 4): number {
     const ctx = getSharedAudioCtx()
-    const beat = 60 / (bpm || 120)
+    const beat = (60 / (bpm || 120)) * (4 / unit)
     const n = Math.max(1, Math.floor(bars)) * beatsPerBar
     stopClicks(looseClicks)
     looseClicks = scheduleClicks(ctx, Array.from({ length: n }, (_, i) => ({ when: at + i * beat, accent: i % beatsPerBar === 0 })))
@@ -328,6 +328,7 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
             instrument: clip.instrument as OscillatorType,
             ...(clip.loop ? { loopSec: clipLoopSec(clip) } : {}),
             ...(holdsIn(clip) ? { holdIn: true } : {}),
+            ...(clip.controllers?.length ? { controllers: clip.controllers } : {}),
           })
           continue
         }
@@ -346,6 +347,10 @@ export function useTimelineEngine(sounds?: LaneSoundSource) {
             fadeInDuration: clip.fadeInDuration,
             fadeOutDuration: clip.fadeOutDuration,
             stretchFactor: chosen.sf,
+            ...(clip.gainDb ? { gainDb: clip.gainDb } : {}),
+            ...(clip.pan ? { pan: clip.pan } : {}),
+            // STU-009: a looping audio clip repeats its loop markers' range (source seconds x the buffer's stretch)
+            ...(clip.loop ? { loopRange: { start: (clip.loopStart ?? 0) * chosen.sf, end: (clip.loopEnd ?? chosen.buffer.duration / chosen.sf) * chosen.sf } } : {}),
             // An edge that is the source's own first sample needs no fade (nothing is cut there), nor the end of a
             // frozen lane's audio (its render rang out to silence): an unset fade there is none.
             ...(clip.trimStart <= 1e-6 ? { bareIn: true } : {}),

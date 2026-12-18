@@ -154,7 +154,7 @@ function reaperProject(stems: Stem[], bpm: number): string {
   ].join('\n')
 }
 
-function dawProjectXml(stems: Stem[], bpm: number, notes: NoteTrack[] = []): string {
+function dawProjectXml(stems: Stem[], bpm: number, notes: NoteTrack[] = [], meter: { beats: number; unit: number } = { beats: 4, unit: 4 }): string {
   let n = 0
   const id = () => `id${n++}`
   const f = (v: number) => v.toFixed(6)
@@ -205,7 +205,7 @@ function dawProjectXml(stems: Stem[], bpm: number, notes: NoteTrack[] = []): str
     '  <Application name="Remiqora" version="1.0"/>',
     '  <Transport>',
     `    <Tempo max="666.000000" min="20.000000" unit="bpm" value="${f(bpm)}" id="${tempoId}" name="Tempo"/>`,
-    `    <TimeSignature denominator="4" numerator="4" id="${sigId}"/>`,
+    `    <TimeSignature denominator="${meter.unit}" numerator="${meter.beats}" id="${sigId}"/>`,
     '  </Transport>',
     '  <Structure>',
     ...structure,
@@ -266,7 +266,7 @@ export async function exportForDaw(
   const base = stamp ? `${name} · ${safeFileName(stamp)}` : name
   if (kind === 'dawproject') {
     const entries: ZipEntry[] = [
-      { name: 'project.xml', data: enc.encode(dawProjectXml(stems, bpm, notes)) },
+      { name: 'project.xml', data: enc.encode(dawProjectXml(stems, bpm, notes, project.meter)) },
       { name: 'metadata.xml', data: enc.encode(metadataXml(projectName || name)) },
       ...stems.map((s) => ({ name: `audio/${s.file}`, data: s.wav })),
       ...(midi ? [{ name: 'midi/notes.mid', data: midi }] : []),

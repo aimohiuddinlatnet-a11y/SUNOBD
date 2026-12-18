@@ -247,6 +247,42 @@ export function useClipTools(o: ClipToolsOptions) {
     if (!next) { o.say(t('clipTools.markerNone')); return }
     store.updateClip(clipId, { warpMarkers: next }, true)
   }
+  /** One step of a clip's pitch / formant (semitones), gain (dB) or pan, one undo step; 0 removes the field. */
+  function bump(clipId: string, field: 'pitchSemitones' | 'formantSemitones' | 'gainDb' | 'pan', step: number, lo = -12, hi = 12): void {
+    const f = clipOf(clipId)
+    if (!f) return
+    const now = (f.clip[field] as number | undefined) ?? 0
+    const next = Math.round(Math.min(hi, Math.max(lo, now + step)) * 100) / 100
+    store.updateClip(clipId, { [field]: next === 0 ? undefined : next } as Partial<Clip>, true)
+  }
+  /** STU-009: `times` back-to-back copies of the clip (the first is the clip itself), the same window each, on its track. */
+  function repeatClip(clipId: string, times: number): void {
+    const f = clipOf(clipId)
+    if (!f) return
+    const sf = stretchFactor(f.clip, store.project.bpm)
+    const len = (f.clip.trimEnd - f.clip.trimStart) * sf
+    for (let i = 1; i < times; i++) {
+      const copy: Clip = { ...JSON.parse(JSON.stringify(f.clip)), id: `${f.clip.id}-r${i}-${Math.random().toString(36).slice(2, 7)}`, timelineStart: f.clip.timelineStart + i * len }
+      delete copy.linkId
+      f.lane.clips.push(copy)
+    }
+    store.snapshot()
+    o.say(t('clipTools.repeated', { n: times }))
+  }
+  /** STU-009: the project's loop region, cut to this clip, becomes the clip's loop markers (source seconds). */
+  function loopMarkersFromRegion(clipId: string): void {
+    const f = clipOf(clipId)
+    const r = store.project.loopRegion
+    const buf = f ? sourceOf(f.clip) : null
+    if (!f || !r || !buf) return
+    const sf = stretchFactor(f.clip, store.project.bpm) || 1
+    const a = Math.max(r.start, f.clip.timelineStart)
+    const b = Math.min(r.end, f.clip.timelineStart + (f.clip.trimEnd - f.clip.trimStart) * sf)
+    if (b - a < 0.02) { o.say(t('clipTools.loopOutside')); return }
+    const toSrc = (tl: number): number => f.clip.trimStart + (tl - f.clip.timelineStart) / sf
+    store.setClipLoopMarkers(clipId, Math.round(toSrc(a) * 1000) / 1000, Math.round(toSrc(b) * 1000) / 1000, buf.duration / sf)
+    o.say(t('clipTools.loopSet'))
+  }
   function markerClear(clipId: string): void {
     const f = clipOf(clipId)
     if (!f?.clip.warpMarkers?.length) return
@@ -285,7 +321,21 @@ export function useClipTools(o: ClipToolsOptions) {
           { kind: 'action', id: 'ct:mRight', label: t('clipTools.markerLater'), disabled: !n },
           { kind: 'action', id: 'ct:mClear', label: t('clipTools.markerClear', { n }), disabled: !n },
           { kind: 'separator' },
-          { kind: 'note', text: t('clipTools.formantNote') },
+          { kind: 'action', id: 'ct:pUp', label: t('clipTools.pitchUp'), hint: t('clipTools.pitchHint', { st: clip.pitchSemitones ?? 0 }), disabled: !loaded },
+          { kind: 'action', id: 'ct:pDown', label: t('clipTools.pitchDown'), disabled: !loaded },
+          { kind: 'action', id: 'ct:fUp', label: t('clipTools.formantUp'), hint: t('clipTools.formantHint', { st: clip.formantSemitones ?? 0 }), disabled: !loaded },
+          { kind: 'action', id: 'ct:fDown', label: t('clipTools.formantDown'), disabled: !loaded },
+          { kind: 'action', id: 'ct:pReset', label: t('clipTools.pitchReset'), disabled: !clip.pitchSemitones && !clip.formantSemitones },
+          { kind: 'separator' },
+          { kind: 'action', id: 'ct:gUp', label: t('clipTools.gainUp'), hint: t('clipTools.gainHint', { db: clip.gainDb ?? 0 }) },
+          { kind: 'action', id: 'ct:gDown', label: t('clipTools.gainDown') },
+          { kind: 'action', id: 'ct:panL', label: t('clipTools.panLeft'), hint: t('clipTools.panHint', { pan: (clip.pan ?? 0).toFixed(2) }) },
+          { kind: 'action', id: 'ct:panR', label: t('clipTools.panRight') },
+          { kind: 'separator' },
+          { kind: 'action', id: 'ct:rep2', label: t('clipTools.repeat', { n: 2 }), hint: t('clipTools.repeatHint') },
+          { kind: 'action', id: 'ct:rep4', label: t('clipTools.repeat', { n: 4 }) },
+          { kind: 'action', id: 'ct:loop', label: t('clipTools.loopClip'), hint: t('clipTools.loopClipHint'), checked: !!clip.loop, disabled: !loaded },
+          { kind: 'action', id: 'ct:loopRegion', label: t('clipTools.loopFromRegion'), hint: t('clipTools.loopFromRegionHint'), disabled: !loaded || !store.project.loopRegion },
         ],
       })
     }
@@ -308,6 +358,19 @@ export function useClipTools(o: ClipToolsOptions) {
       case 'ct:mLeft': markerNudge(clipId, -1); break
       case 'ct:mRight': markerNudge(clipId, 1); break
       case 'ct:mClear': markerClear(clipId); break
+      case 'ct:pUp': bump(clipId, 'pitchSemitones', 1); break
+      case 'ct:pDown': bump(clipId, 'pitchSemitones', -1); break
+      case 'ct:fUp': bump(clipId, 'formantSemitones', 1); break
+      case 'ct:fDown': bump(clipId, 'formantSemitones', -1); break
+      case 'ct:pReset': store.updateClip(clipId, { pitchSemitones: undefined, formantSemitones: undefined }, true); break
+      case 'ct:gUp': bump(clipId, 'gainDb', 1, -60, 24); break
+      case 'ct:gDown': bump(clipId, 'gainDb', -1, -60, 24); break
+      case 'ct:panL': bump(clipId, 'pan', -0.25, -1, 1); break
+      case 'ct:panR': bump(clipId, 'pan', 0.25, -1, 1); break
+      case 'ct:rep2': repeatClip(clipId, 2); break
+      case 'ct:rep4': repeatClip(clipId, 4); break
+      case 'ct:loop': store.setClipLoop(clipId, !clipOf(clipId)?.clip.loop); o.say(t(clipOf(clipId)?.clip.loop ? 'clipTools.loopOn' : 'clipTools.loopOff')); break
+      case 'ct:loopRegion': loopMarkersFromRegion(clipId); break
     }
     o.reschedule()
     return true

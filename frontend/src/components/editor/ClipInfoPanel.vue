@@ -72,6 +72,10 @@ const trackRows = computed<[string, string][]>(() => {
   ]
   if (k.seed != null) out.push([t('clipTools.info.seed'), String(k.seed)])
   if (k.duration_ms != null) out.push([t('clipTools.info.trackLength'), sec(k.duration_ms / 1000)])
+  // STU-011: the style prompt (generation params) and the lyrics the track was made from
+  const style = k.params?.style
+  if (typeof style === 'string' && style.trim()) out.push([t('clipTools.info.style'), style.trim().slice(0, 300)])
+  if (k.lyrics?.trim()) out.push([t('clipTools.info.lyrics'), k.lyrics.trim().slice(0, 600)])
   return out
 })
 const params = computed(() => {
@@ -103,7 +107,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <p v-else-if="state === 'failed' || !track" class="text-text-dim">{{ t('clipTools.info.failed') }}</p>
       <template v-else>
         <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-          <template v-for="[k, v] in trackRows" :key="k"><dt class="text-text-dim">{{ k }}</dt><dd class="min-w-0 break-words tabular-nums">{{ v }}</dd></template>
+          <template v-for="[k, v] in trackRows" :key="k"><dt class="text-text-dim">{{ k }}</dt><dd class="min-w-0 whitespace-pre-line break-words tabular-nums">{{ v }}</dd></template>
         </dl>
         <template v-if="params.length">
           <p class="mt-2 text-text-dim">{{ t('clipTools.info.params') }}</p>

@@ -29,6 +29,7 @@ import { confirmTrackDeletion } from '../../composables/useTrackUsage'
 import { songName } from '../../utils/trackTitle'
 import { takePercent, takeProgressText, takeStageText } from './takeStage'
 import { trackBpm } from '../../utils/bpmFromText'
+import { takeMeasured } from '../../utils/takeMeasured'
 import FavoriteStar from '../../components/shared/FavoriteStar.vue'
 import MiniWave from '../../components/shared/MiniWave.vue'
 import StemsPanel from '../../components/shared/StemsPanel.vue'
@@ -68,6 +69,8 @@ const router = useRouter()
 
 const keyOf = (x: Take): string => (x.dbId != null ? `track:${x.dbId}` : x.key)
 
+/** tempo, key and meter measured on the audio (params.analysis), or null */
+const measured = computed(() => takeMeasured(props.take.params))
 const playable = computed(() => props.take.status === 'done' && props.take.audioUrl != null)
 const active = computed(() => props.take.status === 'queued' || props.take.status === 'running')
 /** A take with nothing to play (failed or stopped): it says why, and its bin is shown without hovering. */
@@ -464,6 +467,7 @@ const BADGE_YUE = 'shrink-0 whitespace-nowrap rounded-md px-1 py-px text-xs text
         :class="[playable ? 'flex-1 @[34rem]:flex-initial @[34rem]:max-w-[40%] @2xl:min-w-48' : 'max-w-[40%] shrink @2xl:min-w-48', dead ? 'self-start pt-1.5' : '']"
       >
         <span class="shrink-0 whitespace-nowrap text-[13px] font-medium text-text">{{ takeLabel }}</span>
+        <span v-if="playable && measured" class="hidden min-w-0 truncate text-[11px] tabular-nums text-text-dim @2xl:inline" data-testid="take-measured" :title="measured.tip">{{ measured.text }}</span>
         <span v-if="sungFrom" :class="[BADGE_OWN_FIT, playable ? '' : 'hidden @md:inline-flex']" :title="sungFromTip">
           <span class="shrink-0">{{ sungFromParts.pre }}</span><template v-if="sungFromParts.name"><span dir="auto" class="min-w-0 truncate">{{ sungFromParts.name }}</span><span class="shrink-0">{{ sungFromParts.post }}</span></template>
         </span>

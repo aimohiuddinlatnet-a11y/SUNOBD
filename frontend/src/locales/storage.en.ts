@@ -16,7 +16,7 @@ export default {
       video_score_projects: { name: 'Video-score projects', hint: 'Cinematic Score Studio projects.' },
       temp: { name: 'Temporary files', hint: 'Download copies, transcription work folders and queued reference audio.' },
       model_cache: { name: 'Model caches', hint: 'Hugging Face, PyTorch and uv caches, and the installer download staging.' },
-      app_backups: { name: 'Backups', hint: 'Reserved for application backups. No backup writes here yet.' },
+      app_backups: { name: 'Backups', hint: 'Where the app writes its library backups (Data safety page).' },
     },
     source: {
       env: 'Set by the environment variable {name}',

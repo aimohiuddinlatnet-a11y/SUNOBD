@@ -65,7 +65,7 @@ export interface ProfileDetail extends ProfileSummary {
   jobs: Array<{ id: string; kind: string; status: string; error_code: string | null }>
   outputs: VoiceOutput[]
 }
-export interface RuntimeInfo { runtime: string; licence?: string; gpl?: boolean; repo?: string; pinned_sha?: string; tasks?: string[]; available: boolean; missing: string[] }
+export interface RuntimeInfo { runtime: string; licence?: string; gpl?: boolean; repo?: string; pinned_sha?: string; tasks?: string[]; available: boolean; missing: string[]; state?: string; state_label?: string }
 export interface IssuedChallenge { id: string; profile_id: string; phrase: string; language: string; expires_at: string }
 
 async function call<T>(url: string, init: RequestInit = {}, trusted = false, retried = false): Promise<T> {

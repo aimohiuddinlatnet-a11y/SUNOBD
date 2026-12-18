@@ -7,9 +7,14 @@ import voiceLab from './voiceLab.bn'
 import sourceRights from './sourceRights.bn'
 import mixPro from './mixPro.bn'
 import storageBn from './storage.bn'
+import dataSafetyBn from './dataSafety.bn'
+import systemBn from './system.bn'
+import generationBn from './bn.generation'
 
 export default {
   ...storageBn,
+  ...dataSafetyBn,
+  ...systemBn,
   common: {
     help: 'সাহায্য',
     helpPickExample: 'উদাহরণে ক্লিক করলে সেটি ঘরে বসে যাবে।',
@@ -57,4 +62,5 @@ export default {
   voiceLab,
   sourceRights,
   ...mixPro,
+  ...generationBn,
 }

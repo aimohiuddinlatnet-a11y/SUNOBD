@@ -2,7 +2,7 @@
 // "Add a clip": a file from the computer (dropped or chosen) or a library track, as one clip or as stems.
 // Every row can be heard first: one shared <audio> plays the preview, with a seek bar under the row.
 // AI arranger variants (working files of projects) are kept out of "All" under a filter of their own.
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDialogA11y } from '../../composables/useDialogA11y'
 import * as tracksApi from '../../api/tracks'
@@ -22,7 +22,10 @@ const { t, locale } = useI18n()
  * `pick`: a form takes one track (or one stem) as a source, so the editor's words ("Add clip", "As stems", "split at
  * once") give way to "Track from the library" and "Choose". The default is the editor's own picker.
  */
-const props = defineProps<{ mode?: 'clip' | 'pick' }>()
+/** `viewKey`: remember the search text, source tab and stems toggle under this key (STU-001: one view per project). */
+defineOptions({ inheritAttrs: false })
+/** `docked`: a panel beside the tracks instead of a modal window; its rows can be dragged onto a lane (STU-001). */
+const props = defineProps<{ mode?: 'clip' | 'pick'; viewKey?: string; docked?: boolean }>()
 const picking = computed(() => props.mode === 'pick')
 /** asStems: add as stem lanes (the editor splits the new lane; Demucs runs if the track has no stems yet). */
 const emit = defineEmits<{
@@ -32,7 +35,7 @@ const emit = defineEmits<{
 }>()
 
 const dialogEl = ref<HTMLElement | null>(null)
-const { onKeydown } = useDialogA11y(dialogEl, () => true, () => emit('close'))
+const { onKeydown } = useDialogA11y(dialogEl, () => !props.docked, () => emit('close'))
 
 const tracks = ref<SavedTrack[]>([])
 const loading = ref(true)
@@ -67,6 +70,27 @@ const filter = ref<Filter>('all')
 /** Only tracks already split into stems (they add as stems at once, without Demucs). */
 const withStems = ref(false)
 const query = ref('')
+// STU-001: the view the user left (search text, source tab, stems toggle) comes back when the picker is opened again
+const VIEW_PREFIX = 'remiqora_editor_libview_'
+if (props.viewKey) {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_PREFIX + props.viewKey) ?? 'null')
+    if (v && typeof v === 'object') {
+      if (typeof v.query === 'string') query.value = v.query.slice(0, 200)
+      if (typeof v.filter === 'string' && (FILTERS as readonly string[]).includes(v.filter)) filter.value = v.filter as Filter
+      withStems.value = v.withStems === true
+    }
+  } catch { /* storage blocked or damaged: a fresh view */ }
+  const writeView = (): void => {
+    try { localStorage.setItem(VIEW_PREFIX + props.viewKey, JSON.stringify({ query: query.value, filter: filter.value, withStems: withStems.value })) } catch { /* storage blocked */ }
+  }
+  watch([query, filter, withStems], writeView)
+  // a new project that was just saved gets its own id: the view follows it
+  watch(() => props.viewKey, (_k, old) => {
+    writeView()
+    if (old === 'new') { try { localStorage.removeItem(VIEW_PREFIX + 'new') } catch { /* storage blocked */ } }
+  })
+}
 const counts = computed(() => {
   const c: Record<string, number> = { all: 0 }
   for (const trk of tracks.value) {
@@ -122,6 +146,14 @@ function fmtDate(iso: string): string {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(locale.value, { day: 'numeric', month: 'short' })
 }
 
+/** A row dragged out of the docked panel: onto a lane it becomes a clip there (TimelineLane reads this type). */
+function onRowDragStart(e: DragEvent, trk: SavedTrack) {
+  if (!props.docked || picking.value || !e.dataTransfer) return
+  e.dataTransfer.effectAllowed = 'copy'
+  e.dataTransfer.setData('application/x-remiqora-track', JSON.stringify({
+    sourceUrl: trk.audio_url, sourceLabel: labelOf(trk), bpm: trackBpm(trk.params, typeof trk.params?.style === 'string' ? trk.params.style : null, trk.title),
+  }))
+}
 function pick(sourceUrl: string, sourceLabel: string, asStems = false, trk?: SavedTrack) {
   stopPreview()
   emit('pick', { sourceUrl, sourceLabel, asStems, bpm: trk ? trackBpm(trk.params, typeof trk.params?.style === 'string' ? trk.params.style : null, trk.title) : null })
@@ -202,15 +234,16 @@ function onDrop(e: DragEvent) {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] p-4" @mousedown.self="emit('close')">
+  <Teleport to="body" :disabled="docked">
+    <div v-bind="docked ? $attrs : {}" :class="docked ? 'flex min-h-0 flex-col' : 'fixed inset-0 z-50 flex items-center justify-center bg-[var(--scrim)] p-4'" @mousedown.self="!docked && emit('close')">
       <div
         ref="dialogEl"
-        role="dialog"
-        aria-modal="true"
+        :role="docked ? 'complementary' : 'dialog'"
+        :aria-modal="docked ? undefined : 'true'"
         aria-labelledby="library-picker-title"
-        class="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-border bg-panel shadow-2xl"
-        @keydown="onKeydown"
+        :data-testid="docked ? 'library-dock' : 'library-modal'"
+        :class="docked ? 'flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-xl border border-border bg-panel' : 'flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-border bg-panel shadow-2xl'"
+        @keydown="!docked && onKeydown($event)"
       >
         <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-4 py-3">
           <h2 id="library-picker-title" class="text-base font-semibold text-text">{{ t(picking ? 'library.pickTitle' : 'library.title') }}</h2>
@@ -302,6 +335,9 @@ function onDrop(e: DragEvent) {
               :key="trk.id"
               class="relative flex flex-col gap-1.5 rounded-lg px-2 py-2 transition-colors hover:bg-panel-2/60"
               :class="playingId === trk.id && 'bg-accent1/[0.07]'"
+              :draggable="docked && !picking ? 'true' : undefined"
+              data-testid="library-row"
+              @dragstart="onRowDragStart($event, trk)"
             >
               <!-- on a phone the buttons wrap under the title -->
               <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">

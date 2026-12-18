@@ -28,6 +28,8 @@ export default {
   runtime: {
     title: 'Runtimes and weights', intro: 'What is installed on this computer right now, checked from the files on disk.',
     available: 'Available', missing: 'Missing:', tasks: 'Tasks',
+    state: { weights_not_installed: 'Weights not installed/approved. This voice engine is disabled.', weights_hash_mismatch: 'Weights failed verification (hash mismatch). This voice engine is disabled.', runtime_incomplete: 'Runtime incomplete. This voice engine is disabled.' },
+    noStart: 'Voice conversion and training cannot be started from this page while an engine is disabled.',
     noFallback: 'There is no fallback: while a runtime is NOT_AVAILABLE, voice jobs are refused and no audio is simulated.',
   },
   review: {

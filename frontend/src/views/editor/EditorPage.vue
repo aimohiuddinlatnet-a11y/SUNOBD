@@ -9,10 +9,12 @@ import { useTimelineEngine } from '../../composables/useTimelineEngine'
 import { getSharedAudioCtx } from '../../composables/audioPlayback'
 import { decodeStem, defaultMasterSettings, defaultChannelSettings } from '../../audio/mixerEngine'
 import type { ChannelSettings } from '../../audio/mixerEngine'
-import { audibleDuration, clipDuration, processedKey } from '../../audio/timelineTypes'
+import { audibleDuration, clipBuffer, clipDuration, processedKey } from '../../audio/timelineTypes'
 import type { Clip, EditorTool, SnapResolution, TimelineLane as Lane } from '../../audio/timelineTypes'
 import { encodeWav } from '../../audio/wavEncoder'
 import { encodeMp3 } from '../../audio/mp3Encoder'
+import { EncoderUnavailable, encodeOnServer, wavFor } from '../../audio/exportEncode'
+import { projectToMidi } from '../../utils/midiExport'
 import { exportForDaw, renderLaneAlone } from '../../utils/dawExport'
 import { safeFileBase } from '../../utils/downloadName'
 import { buildClipBuffer, staleKeys } from '../../audio/clipProcessingBuffer'
@@ -31,9 +33,13 @@ import FileImportProgress from '../../components/editor/FileImportProgress.vue'
 import AiPartPanel from '../../components/editor/AiPartPanel.vue'
 import StudioDock from '../../components/editor/StudioDock.vue'
 import MarkerRuler from '../../components/editor/MarkerRuler.vue'
+import WaveformOverview from '../../components/editor/WaveformOverview.vue'
+import type { OverviewClip } from '../../audio/overviewPeaks'
 import { useStudioTools } from '../../composables/useStudioTools'
 import { graphLatencyFrames } from '../../audio/timelineEngine'
 import { clampCountIn } from '../../audio/recordingMath'
+import { projectWithOnlyClip, slicePcm } from '../../audio/exportRange'
+import type { ExportScope } from '../../audio/exportRange'
 import type { CountInBars } from '../../audio/recordingMath'
 import type { RecTransport } from '../../composables/useRecordingSession'
 import SfxPanel from '../../components/editor/SfxPanel.vue'
@@ -99,8 +105,9 @@ import { DEFAULT_PADS, padToGm } from '../../audio/samplerProject'
 import { laneVoice } from '../../audio/noteClipEngine'
 import { playHit, playNote, releaseVoice } from '../../audio/samplerEngine'
 import { isHotkeySheetKey, isNavigationKey, keyTarget } from '../../utils/editorKeys'
-import { SNAP_RESOLUTIONS, barBeat, gridLineStep, readRecovery, recoveryIsNewer, recoveryText, snapStepSec } from '../../audio/timelineMath'
+import { SNAP_RESOLUTIONS, barBeat, barSeconds, gridLineStep, readRecovery, recoveryIsNewer, recoveryText, snapStepSec } from '../../audio/timelineMath'
 import type { RecoveryCopy } from '../../audio/timelineMath'
+import { useServerAutosave } from '../../composables/useServerAutosave'
 
 const props = defineProps<{ id: string }>()
 
@@ -117,7 +124,17 @@ const { t, locale } = useI18n()
 const buffers = ref<Map<string, AudioBuffer>>(new Map())
 const loadingAudio = ref(true)
 const pickerOpenForNewLane = ref(false)
-const exportFormat = ref<'wav' | 'wav24' | 'mp3' | 'stems' | 'dawproject'>('wav')
+const exportFormat = ref<'wav' | 'wav24' | 'flac' | 'flac24' | 'mp3' | 'midi' | 'stems' | 'dawproject'>('wav')
+/** STU-037: the whole mix, the loop region, or the selected clip alone. */
+const exportScope = ref<ExportScope>('all')
+function cutBuffer(buf: AudioBuffer, startSec: number, endSec: number): AudioBuffer {
+  const chans: Float32Array[] = []
+  for (let c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c))
+  const cut = slicePcm(chans, buf.sampleRate, startSec, endSec)
+  const out = new AudioBuffer({ numberOfChannels: cut.length, length: cut[0].length, sampleRate: buf.sampleRate })
+  cut.forEach((c, i) => out.copyToChannel(c as Float32Array<ArrayBuffer>, i))
+  return out
+}
 /** Stem export progress ("3/7"), shown on the export button. */
 const exportProgress = ref('')
 /** Which success note to show after an export: a mix downloaded and added to the library, or only downloaded. */
@@ -532,7 +549,7 @@ async function recordWithCountIn(): Promise<void> {
   recordingTake = true
   // from the playhead, even past the song's end: the recording makes the song longer
   const from = store.playheadSec
-  const startsAt = engine.countIn(store.project.bpm || 120, ctx.currentTime + 0.1, 4, recCountIn.value || 1)
+  const startsAt = engine.countIn(store.project.bpm || 120, ctx.currentTime + 0.1, store.project.meter?.beats ?? 4, recCountIn.value || 1, store.project.meter?.unit ?? 4)
   store.playing = true
   await startEngine(from, startsAt)
   if (store.playing) startTicking()
@@ -559,7 +576,7 @@ function toggleStudio(): void {
 /** What the recording session needs from the transport above. */
 const recTransport: RecTransport = {
   ctx: () => getSharedAudioCtx() as AudioContext,
-  countIn: (bars, bpm, at) => engine.countIn(bpm, at, 4, bars),
+  countIn: (bars, bpm, at) => engine.countIn(bpm, at, store.project.meter?.beats ?? 4, bars, store.project.meter?.unit ?? 4),
   async start(from, notBefore) {
     engine.stop()
     stopTicking()
@@ -614,6 +631,45 @@ function seek(value: number): void {
   store.playheadSec = value
   if (store.playing) void startEngine(value)
 }
+
+// ---- STU-002: the overview strip above the timeline ----
+const overviewClips = computed<OverviewClip[]>(() => {
+  const out: OverviewClip[] = []
+  const bpm = store.project.bpm
+  const anySolo = store.project.lanes.some((l) => l.clips.some((c) => c.solo))
+  for (const lane of store.project.lanes) for (const c of lane.clips) {
+    if (c.type === 'midi' || c.muted || (anySolo && !c.solo) || lane.settings.muted) continue
+    const b = clipBuffer(c, bpm, buffers.value)
+    if (!b) continue
+    out.push({
+      start: c.timelineStart, dur: clipDuration(c, bpm), buffer: b.buffer, bufferStretch: b.sf, trimStart: c.trimStart,
+      ...(c.loop ? { loopRange: { start: (c.loopStart ?? 0) * b.sf, end: (c.loopEnd ?? b.buffer.duration / b.sf) * b.sf } } : {}),
+    })
+  }
+  return out
+})
+/** The part of the timeline the scroller shows (timeline seconds), kept up to date on scroll, resize and zoom. */
+const overviewView = ref<{ start: number; end: number } | null>(null)
+function updateOverviewView(): void {
+  const el = timelineScrollEl.value
+  if (!el) { overviewView.value = null; return }
+  const pps = store.project.pxPerSecond
+  overviewView.value = { start: Math.max(0, el.scrollLeft / pps), end: Math.max(0, (el.scrollLeft + el.clientWidth - TIMELINE_ORIGIN_PX) / pps) }
+}
+function overviewScrollTo(startSec: number): void {
+  const el = timelineScrollEl.value
+  if (el) el.scrollLeft = Math.max(0, startSec * store.project.pxPerSecond)
+}
+watch(() => [store.project.pxPerSecond, store.totalDuration, timelineScrollEl.value], () => nextTick(updateOverviewView), { flush: 'post' })
+let overviewObserver: ResizeObserver | null = null
+onMounted(() => {
+  nextTick(() => {
+    updateOverviewView()
+    const el = timelineScrollEl.value
+    if (el && typeof ResizeObserver !== 'undefined') { overviewObserver = new ResizeObserver(updateOverviewView); overviewObserver.observe(el) }
+  })
+})
+onBeforeUnmount(() => overviewObserver?.disconnect())
 
 /** "Listen" on an AI part variant: play from the start of the range it was generated for. */
 function playFrom(sec: number): void {
@@ -1041,7 +1097,7 @@ function setLaneHeight(px: number): void {
   }
 }
 
-const barSec = computed(() => (60 / (store.project.bpm || 120)) * 4)
+const barSec = computed(() => barSeconds(store.project.bpm || 120, store.project.meter))
 
 /** Distance between labelled ruler marks, in seconds; the lanes draw a stronger grid line there. */
 const rulerStepSec = computed(() => {
@@ -1084,7 +1140,7 @@ const selectedLaneLevel = computed(() => {
 
 /** The step clips snap to (the magnet's resolution, or one that follows the zoom). */
 const gridStepSec = computed(() => snapStepSec({
-  resolution: store.project.snapResolution, rulerMode: rulerMode.value, pxPerSecond: store.project.pxPerSecond, bpm: store.project.bpm,
+  resolution: store.project.snapResolution, rulerMode: rulerMode.value, pxPerSecond: store.project.pxPerSecond, bpm: store.project.bpm, meter: store.project.meter,
 }))
 /** The step the grid lines are drawn at: the snap step, thinned out when the lines would crowd. */
 const gridLineStepSec = computed(() => gridLineStep(gridStepSec.value, store.project.pxPerSecond))
@@ -1224,6 +1280,49 @@ async function onPickForNewLane(payload: { sourceUrl: string; sourceLabel: strin
   if (payload.asStems) void splitLane(laneId)
 }
 
+// ---- STU-001: the library as a docked panel, open or closed remembered per project ----
+const LIBDOCK_PREFIX = 'remiqora_editor_libdock_'
+const libDockKey = (): string => LIBDOCK_PREFIX + String(store.projectId ?? 'new')
+function readLibraryDocked(): boolean {
+  try { return localStorage.getItem(libDockKey()) === '1' } catch { return false }
+}
+const libraryDocked = ref(readLibraryDocked())
+function setLibraryDocked(on: boolean): void {
+  libraryDocked.value = on
+  try { if (on) localStorage.setItem(libDockKey(), '1'); else localStorage.removeItem(libDockKey()) } catch { /* storage blocked */ }
+}
+watch(() => store.projectId, (id, prev) => {
+  // the first save of a new project: its dock state moves to the project's own key
+  if (prev == null && id != null && libraryDocked.value) {
+    setLibraryDocked(true)
+    try { localStorage.removeItem(LIBDOCK_PREFIX + 'new') } catch { /* storage blocked */ }
+  }
+  else libraryDocked.value = readLibraryDocked()
+})
+/** A library track dragged from the docked panel onto a lane: a clip there, at the drop position. */
+async function onDropTrack(laneId: string, p: { sourceUrl: string; sourceLabel: string; bpm?: number | null; timelineStart: number }): Promise<void> {
+  const lane = store.project.lanes.find((l) => l.id === laneId)
+  if (!lane || isNoteLane(lane)) { store.error = t('sampler.editor.noAudioHere'); return }
+  const session = store.session
+  try {
+    let buffer = buffers.value.get(p.sourceUrl)
+    if (!buffer) {
+      buffer = await decodeStem(p.sourceUrl)
+      if (session !== store.session) return
+      buffers.value.set(p.sourceUrl, buffer)
+    }
+    const bpm = p.bpm || await detectBpm(buffer)
+    if (session !== store.session) return
+    store.error = null
+    store.addClip(laneId, {
+      id: crypto.randomUUID(), type: 'audio', sourceUrl: p.sourceUrl, sourceLabel: p.sourceLabel,
+      timelineStart: Math.max(0, p.timelineStart), trimStart: 0, trimEnd: buffer.duration, originalBpm: bpm || store.project.bpm || 120,
+    })
+  } catch (e) {
+    if (session === store.session) store.error = e instanceof Error ? e.message : String(e)
+  }
+}
+
 // ---- The safety net: a local copy of unsaved changes ----
 // While the project has unsaved changes a copy is kept in this browser (at most every 10 s, and when the page is
 // closed); a save or a deliberate discard removes it. Opening the project with a newer copy offers it back.
@@ -1311,6 +1410,15 @@ function scheduleRecovery(): void {
   recoveryTimer = setTimeout(writeRecovery, Math.max(0, RECOVERY_EVERY_MS - (Date.now() - lastRecoveryWrite)))
 }
 watch(() => [store.dirty, store.history[store.historyIndex], store.projectName], scheduleRecovery)
+/** STU-036: a copy also goes to the backend while the project has unsaved changes; after a crash it is offered when the browser has none. */
+const serverAutosave = useServerAutosave(store)
+async function offerServerAutosave(): Promise<void> {
+  const id = store.projectId
+  const copy = await serverAutosave.offer(id)
+  if (!copy || id !== store.projectId || recoveryOffer.value) return
+  const same = JSON.stringify({ ...copy.project, pxPerSecond: undefined }) === JSON.stringify({ ...JSON.parse(store.serialized()), pxPerSecond: undefined })
+  if (!same) recoveryOffer.value = copy
+}
 /** After a project opened: a newer copy of unsaved changes is offered back; an older or identical one is dropped. */
 function checkRecovery(): void {
   recoveryOffer.value = null
@@ -1327,7 +1435,7 @@ function checkRecovery(): void {
     const aside = newestAside(store.projectId)
     if (aside) ({ key, copy } = aside)
   }
-  if (!copy) return
+  if (!copy) { void offerServerAutosave(); return }
   const same = JSON.stringify({ ...copy.project, pxPerSecond: undefined }) === JSON.stringify({ ...JSON.parse(store.serialized()), pxPerSecond: undefined })
   // never older than the last save made here (the server's clock may differ from this one)
   const savedHere = readSavedAt(store.projectId)
@@ -1451,12 +1559,49 @@ async function doExport(): Promise<void> {
       exportedOk.value = true
       return
     }
+    if (fmt === 'midi') {
+      // LIB-012: the notes of every instrument and drum lane as a Standard MIDI File (no audio is rendered)
+      const bytes = projectToMidi(store.project, name)
+      if (!bytes) throw new Error(t('editor.exportNoNotes'))
+      const midiBlob = new Blob([bytes as BlobPart], { type: 'audio/midi' })
+      const okDl = downloadBlob(midiBlob, `${safeFileBase(`${name} · ${hhmm}`.replace(':', '-'), 'mix')}.mid`)
+      exportedKind.value = okDl ? 'file' : 'noDownload'
+      exportedOk.value = true
+      return
+    }
     // up to the end of what is heard: muted clips and silenced lanes past it add no silence to the file
-    const rendered = await engine.render(store.project, buffers.value, audibleDuration(store.project))
+    let rendered: AudioBuffer
+    if (exportScope.value === 'clip' && store.selectedClipId) {
+      // STU-037: the selected clip alone (its lane's strip, automation and effect tail), from the clip's start
+      const only = projectWithOnlyClip(store.project, store.selectedClipId)
+      if (!only) throw new Error(t('editor.exportScopeNoClip'))
+      const full = await engine.render(only.project, buffers.value, audibleDuration(only.project))
+      rendered = cutBuffer(full, only.clip.timelineStart, full.duration)
+    } else if (exportScope.value === 'range') {
+      const lr = store.project.loopRegion
+      if (!lr || !(lr.end > lr.start)) throw new Error(t('editor.exportScopeNoRange'))
+      const full = await engine.render(store.project, buffers.value, Math.max(audibleDuration(store.project), lr.end))
+      rendered = cutBuffer(full, lr.start, lr.end)
+    } else rendered = await engine.render(store.project, buffers.value, audibleDuration(store.project))
     exportProgress.value = t('editor.exportPacking')
     // WAV is 16-bit with TPDF dither (not truncation); "WAV 24-bit" is true 24-bit PCM, undithered
-    const blob = fmt === 'wav' ? encodeWav(rendered) : fmt === 'wav24' ? encodeWav(rendered, { bitDepth: 24 }) : encodeMp3(rendered)
-    const ext = fmt === 'mp3' ? 'mp3' : 'wav'
+    let blob: Blob
+    if (fmt === 'wav') blob = encodeWav(rendered)
+    else if (fmt === 'wav24') blob = encodeWav(rendered, { bitDepth: 24 })
+    else if (fmt === 'flac' || fmt === 'flac24') {
+      // LIB-009: FLAC by the backend's LGPL ffmpeg; no fallback (a failure is shown as the export error)
+      try { blob = await encodeOnServer(wavFor(rendered, fmt === 'flac24' ? 24 : 16), 'flac', fmt === 'flac24' ? 24 : 16) } catch (e) {
+        throw new Error(e instanceof EncoderUnavailable ? t('editor.exportNoEncoder', { why: e.message }) : String(e instanceof Error ? e.message : e))
+      }
+    } else {
+      // MP3: the backend's LGPL ffmpeg (libmp3lame, 320 kbps); only when it has none, the in-browser encoder, said in a note
+      try { blob = await encodeOnServer(wavFor(rendered, 24), 'mp3', 24, 320) } catch (e) {
+        if (!(e instanceof EncoderUnavailable)) throw e
+        blob = encodeMp3(rendered)
+        notice.value = t('editor.exportMp3Fallback', { why: e.message })
+      }
+    }
+    const ext = fmt === 'mp3' ? 'mp3' : fmt === 'flac' || fmt === 'flac24' ? 'flac' : 'wav'
     const title = `${name} · ${hhmm}`
     const downloaded = downloadBlob(blob, `${safeFileBase(title.replace(':', '-'), 'mix')}.${ext}`)
 
@@ -2228,6 +2373,11 @@ function splitAtPlayhead(): void {
 }
 
 /** The tempo field: the store clamps to 20..999 (and a blank or non-number becomes the minimum); show what it kept, so the box never reads -5 or blank while the song runs at 20. */
+const METERS = ['4/4', '3/4', '2/4', '5/4', '6/8', '7/8', '9/8', '12/8']
+function onMeterChange(v: string): void {
+  const [b, u] = v.split('/').map(Number)
+  store.setMeter({ beats: b, unit: u as 2 | 4 | 8 | 16 })
+}
 function onBpmChange(input: HTMLInputElement): void {
   store.setBpm(Number(input.value))
   input.value = String(store.project.bpm || 120)
@@ -2548,11 +2698,19 @@ onBeforeRouteLeave((_to, _from, next) => {
         <select v-model="exportFormat" :aria-label="t('editor.exportFormatLabel')" class="min-w-0 max-w-[7rem] rounded-lg border border-border bg-panel-2 px-2 py-1 text-xs text-text xl:max-w-[14rem]">
           <option value="wav">WAV</option>
           <option value="wav24">WAV 24-bit</option>
+          <option value="flac">FLAC 16-bit</option>
+          <option value="flac24">FLAC 24-bit</option>
           <option value="mp3">MP3</option>
+          <option value="midi">{{ t('editor.exportMidi') }}</option>
           <option value="stems">{{ t('editor.exportStems') }}</option>
           <option value="dawproject">{{ t('editor.exportDawproject') }}</option>
         </select>
-        <label v-if="exportFormat === 'wav' || exportFormat === 'wav24' || exportFormat === 'mp3'" class="flex items-center gap-1.5 text-xs text-text-dim" :title="t('editor.exportToLibraryTitle')">
+        <select v-if="exportFormat === 'wav' || exportFormat === 'wav24' || exportFormat === 'flac' || exportFormat === 'flac24' || exportFormat === 'mp3'" v-model="exportScope" data-testid="export-scope" :aria-label="t('editor.exportScope')" class="min-w-0 max-w-[7rem] rounded-lg border border-border bg-panel-2 px-2 py-1 text-xs text-text">
+          <option value="all">{{ t('editor.exportScopeAll') }}</option>
+          <option value="range">{{ t('editor.exportScopeRange') }}</option>
+          <option value="clip">{{ t('editor.exportScopeClip') }}</option>
+        </select>
+        <label v-if="exportFormat === 'wav' || exportFormat === 'wav24' || exportFormat === 'flac' || exportFormat === 'flac24' || exportFormat === 'mp3'" class="flex items-center gap-1.5 text-xs text-text-dim" :title="t('editor.exportToLibraryTitle')">
           <input v-model="exportToLibrary" type="checkbox" class="accent-accent1" :aria-label="t('editor.exportToLibrary')" :aria-description="t('editor.exportToLibraryTitle')" />
           {{ t('editor.exportToLibrary') }}
         </label>
@@ -2597,7 +2755,7 @@ onBeforeRouteLeave((_to, _from, next) => {
           <PauseIcon v-else class="w-[13px] h-[13px]" />
         </button>
         <span class="shrink-0 whitespace-nowrap text-xs tabular-nums text-text-dim">
-          <span v-if="rulerMode === 'bars'" class="mr-1.5 font-medium text-text" :title="t('editor.barBeatTitle')">{{ barBeat(store.playheadSec, store.project.bpm) }}</span>{{ formatTime(store.playheadSec) }} / {{ formatTime(store.totalDuration) }}
+          <span v-if="rulerMode === 'bars'" class="mr-1.5 font-medium text-text" :title="t('editor.barBeatTitle')">{{ barBeat(store.playheadSec, store.project.bpm, store.project.meter) }}</span>{{ formatTime(store.playheadSec) }} / {{ formatTime(store.totalDuration) }}
         </span>
         <label class="flex items-center gap-2 text-xs text-text-dim">
           {{ t('editor.zoom') }}
@@ -2623,7 +2781,16 @@ onBeforeRouteLeave((_to, _from, next) => {
             @change="onBpmChange($event.target as HTMLInputElement)"
           />
         </label>
-        
+        <label class="flex items-center gap-1 text-xs text-text-dim" :title="t('editor.meterTitle')">
+          {{ t('editor.meter') }}
+          <select
+            data-testid="meter-select" class="rounded border border-border bg-panel-2 px-1 py-0.5" :aria-label="t('editor.meterTitle')"
+            :value="`${store.project.meter?.beats ?? 4}/${store.project.meter?.unit ?? 4}`" @change="onMeterChange(($event.target as HTMLSelectElement).value)"
+          >
+            <option v-for="m in METERS" :key="m" :value="m">{{ m }}</option>
+          </select>
+        </label>
+
         <label class="flex items-center gap-1.5 text-xs text-text-dim" :title="t('editor.trackHeight')">
           <TrackHeightIcon class="h-3.5 w-3.5 shrink-0" />
           <input
@@ -2819,6 +2986,14 @@ onBeforeRouteLeave((_to, _from, next) => {
             {{ t('synth.button') }}
           </button>
           <button
+            type="button" data-testid="library-dock-toggle"
+            class="flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-medium transition-all duration-200 active:scale-95"
+            :class="libraryDocked ? 'border-accent1 bg-accent1/10 text-accent1' : 'border-border/60 text-text hover:bg-panel'"
+            :aria-pressed="libraryDocked" :title="t('editor.libraryDockTitle')" @click="setLibraryDocked(!libraryDocked)"
+          >
+            {{ t('editor.libraryDock') }}
+          </button>
+          <button
             ref="addMenuBtn" type="button" aria-haspopup="menu" :aria-expanded="addMenuOpen"
             class="flex items-center gap-1.5 rounded-lg border border-border/60 px-3 py-1.5 text-xs font-medium text-text hover:bg-panel transition-all duration-200 active:scale-95"
             @click="toggleAddMenu"
@@ -2885,6 +3060,14 @@ onBeforeRouteLeave((_to, _from, next) => {
             <button type="button" class="shrink-0 rounded-md border border-accent1/60 px-2.5 py-1 font-medium text-accent1 hover:bg-accent1/10" @click="restoreRecovery">{{ t('editor.recovery.restore') }}</button>
             <button type="button" class="shrink-0 rounded-md border border-border px-2.5 py-1 text-text-dim hover:bg-panel hover:text-text" @click="discardRecovery">{{ t('editor.recovery.discard') }}</button>
           </div>
+          <!-- STU-001: the library docked beside the tracks (stacked under them on a narrow screen); `contents` keeps the layout as it was when it is closed -->
+          <div :class="libraryDocked ? 'flex min-h-0 flex-col gap-2 lg:flex-row' : 'contents'" data-testid="library-dock-row">
+          <div :class="libraryDocked ? 'flex min-h-0 min-w-0 flex-1 flex-col gap-2' : 'contents'">
+          <WaveformOverview
+            v-if="!projectEmpty"
+            :clips="overviewClips" :duration="store.totalDuration" :playhead="store.playheadSec" :loop="store.project.loopRegion ?? null"
+            :markers="studio.markers.value" :view="overviewView" @seek="seek" @scroll-to="overviewScrollTo"
+          />
           <!-- Timeline Container -->
           <!-- the tracks keep about three lanes in view (less on a short window) however much the panels want -->
           <div 
@@ -2893,6 +3076,7 @@ onBeforeRouteLeave((_to, _from, next) => {
             :style="timelineSize"
             @wheel="onTimelineWheel"
             @pointerdown="onTimelinePointerDown"
+            @scroll.passive="updateOverviewView"
           >
             <div
               class="min-w-max min-h-full flex flex-col relative" :class="dropNew && 'ring-2 ring-inset ring-accent1/60'"
@@ -2990,6 +3174,7 @@ onBeforeRouteLeave((_to, _from, next) => {
                 @fade-clip="(p) => store.updateClip(p.clipId, { fadeInDuration: p.fadeInDuration, fadeOutDuration: p.fadeOutDuration })"
                 @drag-end="store.commitSnapshot()"
                 @drop-audio="(p) => onDropAudio(lane.id, p)"
+                @drop-track="(p) => onDropTrack(lane.id, p)"
                 @select-lane="store.selectedLaneId = lane.id"
                 @select-clip="(id) => { store.selectedClipId = id; store.selectedLaneId = lane.id; clipTools.onSelect(id) }"
                 @remove-clip="(id) => store.removeClip(id)"
@@ -3023,6 +3208,12 @@ onBeforeRouteLeave((_to, _from, next) => {
               <!-- Spacer to prevent the last track from touching the scrollbar -->
               <div v-if="!projectEmpty" class="h-8 shrink-0 w-full"></div>
             </div>
+          </div>
+          </div>
+          <LibraryPicker
+            v-if="libraryDocked" docked :view-key="String(store.projectId ?? 'new')" class="max-h-[60svh] shrink-0 lg:max-h-none lg:w-80"
+            @pick="onPickForNewLane" @close="setLibraryDocked(false)"
+          />
           </div>
           <!-- Notes, Mixer, Samples under the tracks: one at a time, a tab each -->
           <div v-if="bottomActive && bottomTabs.length > 1" class="-mb-1.5 flex shrink-0 items-center gap-1" role="tablist" :aria-label="t('editor.dock.bottom')">
@@ -3138,7 +3329,7 @@ onBeforeRouteLeave((_to, _from, next) => {
     <WarpEditorPanel v-if="warpClip" :clip="warpClip" :bpm="store.project.bpm || 120" :source="warpClip.sourceUrl ? buffers.get(warpClip.sourceUrl) ?? null : null" @close="clipTools.warp.open = false" @changed="requestReschedule()" />
     <ClipInfoPanel v-if="infoClip" :clip="infoClip" :bpm="store.project.bpm || 120" :source-seconds="infoClip.sourceUrl ? buffers.get(infoClip.sourceUrl)?.duration ?? null : null" @close="clipTools.info.open = false" />
     <FileImportDialog v-if="fileImport.state.asking" :file="fileImport.state.asking" @pick="fileImport.start" @close="fileImport.state.asking = null" />
-    <LibraryPicker v-if="pickerOpenForNewLane" @pick="onPickForNewLane" @close="pickerOpenForNewLane = false" />
+    <LibraryPicker v-if="pickerOpenForNewLane" :view-key="String(store.projectId ?? 'new')" @pick="onPickForNewLane" @close="pickerOpenForNewLane = false" />
     <EditorHelpModal
       :show="showHelpModal"
       @close="showHelpModal = false"

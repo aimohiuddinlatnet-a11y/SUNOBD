@@ -31,6 +31,7 @@ async function parseErrorBody(resp: Response): Promise<string> {
     const data = await resp.clone().json()
     if (typeof data?.error === 'string') return data.error
     if (typeof data?.detail === 'string') return data.detail
+    if (typeof data?.detail?.message === 'string') return data.detail.message
     if (typeof data?.error?.message === 'string') return data.error.message
     return JSON.stringify(data)
   } catch {

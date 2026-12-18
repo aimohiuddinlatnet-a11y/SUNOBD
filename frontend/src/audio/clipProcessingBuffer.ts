@@ -15,7 +15,7 @@ export async function buildClipBuffer(base: AudioBuffer, clip: Clip, projectBpm:
   const planar: Float32Array[] = []
   for (let c = 0; c < outChannels; c++) planar.push(base.getChannelData(c))
   await new Promise((r) => setTimeout(r, 0))
-  const out = processPcm(planar, base.sampleRate, { reversed: !!clip.reversed, markers: clip.warpMarkers, dstSeconds: base.duration * sf })
+  const out = processPcm(planar, base.sampleRate, { reversed: !!clip.reversed, markers: clip.warpMarkers, dstSeconds: base.duration * sf, pitchSemitones: clip.pitchSemitones, formantSemitones: clip.formantSemitones })
   const buf = new AudioBuffer({ numberOfChannels: outChannels, length: out[0].length, sampleRate: base.sampleRate })
   for (let c = 0; c < outChannels; c++) buf.copyToChannel(out[c] as Float32Array<ArrayBuffer>, c)
   return buf

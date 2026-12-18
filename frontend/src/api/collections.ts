@@ -6,6 +6,10 @@ export interface Collection {
   name: string
   created_at: string
   track_ids: number[]
+  /** 'playlist' or 'album'; the artwork is the cover of one of its tracks. Missing on an older backend. */
+  kind?: string
+  artwork_track_id?: number | null
+  description?: string
 }
 
 const BASE = '/api/collections'
