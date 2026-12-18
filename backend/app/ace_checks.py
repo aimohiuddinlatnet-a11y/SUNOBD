@@ -19,6 +19,9 @@ BASIC_TASKS = frozenset({"text2music", "repaint", "cover", "cover-nofsq"})
 TASKS_BY_MODEL: dict[str, frozenset] = {
     "acestep-v15-turbo": BASIC_TASKS,
     "acestep-v15-xl-sft": BASIC_TASKS | {"extract", "lego", "complete"},
+    # base DiT (installed + hash-verified 2026-12-18): extract / lego / complete ran on the RTX 5090 through the app
+    # (qa/evidence/5090/audit/batchV_acebase/, audit batch V U15)
+    "acestep-v15-base": BASIC_TASKS | {"extract", "lego", "complete"},
 }
 
 

@@ -61,6 +61,8 @@ class RuntimeSpec:
     tasks: tuple[str, ...]
     weights: tuple[WeightSpec, ...] = field(default_factory=tuple)
     owner_approval: bool = False   # RVC: also needs config/voice_runtime_approvals.json (installer gate, see docs/RVC_INSTALL_PLAN.md)
+    # files generated locally from the pinned weights by an offline conversion step (not downloaded); hash-pinned too
+    derived: tuple[WeightSpec, ...] = field(default_factory=tuple)
 
     @property
     def checkout(self) -> Path:
@@ -84,6 +86,13 @@ RUNTIMES: dict[str, RuntimeSpec] = {
             WeightSpec("rmvpe", "rmvpe.pt", "6d62215f4306e3ca278246188607209f09af3dc77ed4232efdd069798c4ec193", 181184272, "MIT", _LJ),
             WeightSpec("f0G40k_v2", "pretrained_v2/f0G40k.pth", "3b2c44035e782c4b14ddc0bede9e2f4a724d025cd073f736d4f43708453adfcb", 73106273, "MIT", _LJ),
             WeightSpec("f0D40k_v2", "pretrained_v2/f0D40k.pth", "6b6ab091e70801b28e3f41f335f2fc5f3f35c75b39ae2628d419644ec2b0fa09", 142875703, "MIT", _LJ),
+        ),
+        # The pinned RVC code loads a Transformers-format HuBERT, so hubert_base.pt is converted once, offline, to
+        # safetensors by scripts/convert_rvc_hubert.py (weights_only load, fairseq never imported).
+        derived=(
+            WeightSpec("hubert_hf_safetensors", "hubert_base_hf/model.safetensors", "c6001424ebec530e5a66afcb848b28443aec068a7acb93884fa1b4f69f24e483", 378298232, "MIT (derived from hubert_base.pt)", "scripts/convert_rvc_hubert.py"),
+            WeightSpec("hubert_hf_config", "hubert_base_hf/config.json", "6171d90cf525801c3a3b10e1969b41af367a18caa201518fa09c9edeb5828cc0", 1505, "MIT (derived)", "scripts/convert_rvc_hubert.py"),
+            WeightSpec("hubert_hf_preprocessor", "hubert_base_hf/preprocessor_config.json", "65fc599b4a29909738d23458e9456fbc2dff300888ed7d5e3db944ac77bda86f", 216, "MIT (derived)", "scripts/convert_rvc_hubert.py"),
         )),
     "seed_vc": RuntimeSpec(
         name="seed_vc", repo="https://github.com/Plachtaa/seed-vc",
@@ -169,6 +178,12 @@ def availability(runtime: str, verify_hashes: bool = True) -> dict:
             missing.append(f"weight {w.name} ({w.licence}, {w.size} bytes, not approved/downloaded)")
         elif p.stat().st_size != w.size or (verify_hashes and sha256_file(p) != w.sha256):
             missing.append(f"weight {w.name} hash mismatch")
+    for w in spec.derived:
+        p = models_dir() / runtime / w.relpath
+        if not p.is_file():
+            missing.append(f"derived file {w.name} (run scripts/convert_rvc_hubert.py)")
+        elif p.stat().st_size != w.size or (verify_hashes and sha256_file(p) != w.sha256):
+            missing.append(f"derived file {w.name} hash mismatch (re-run scripts/convert_rvc_hubert.py)")
     wmissing = [m for m in missing if m.startswith("weight ") and "hash mismatch" not in m]
     wbad = [m for m in missing if m.startswith("weight ") and "hash mismatch" in m]
     if not missing:
@@ -207,9 +222,158 @@ class SubprocessAdapter:
         a = self.check()
         if not a["available"]:
             raise L23Error(ErrorCode.NOT_AVAILABLE, f"{self.name} runtime not available: " + "; ".join(a["missing"]))
-        # scripts/voice_worker_rvc.py exists (JSON-lines protocol, gates, weights_only) but its real inference backend is
-        # deliberately not wired until the owner approves weights (docs/RVC_INSTALL_PLAN.md): no silent fallback.
-        raise L23Error(ErrorCode.NOT_AVAILABLE, f"{self.name} inference is not wired yet (worker gate only)")
+        if self.name != "rvc":
+            # Seed-VC (GPL) is excluded from the standard installer; no adapter is wired for it.
+            raise L23Error(ErrorCode.NOT_AVAILABLE, f"{self.name} is not wired (excluded from the standard build)")
+        return _run_rvc(job, inputs, out_dir, should_cancel)
+
+
+class _WorkerProc:
+    """One isolated RVC worker process (JSON lines). The reply is read on a thread so cancellation can kill the process."""
+
+    def __init__(self, work: Path):
+        import subprocess
+        import threading
+        self.work = work
+        self.stderr = open(work / "worker_stderr.log", "wb")
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8", "L23_VOICE_MODELS_DIR": str(models_dir()),
+               "L23_VOICE_APPROVALS": str(approvals_file())}
+        self.p = subprocess.Popen([str(venv_python()), "-I", str(RUNTIMES["rvc"].worker), "--work-dir", str(work)],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.stderr, text=True, bufsize=1,
+                                  env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self._threading = threading
+
+    def call(self, req: dict, should_cancel: Callable[[], bool], timeout_s: float) -> dict:
+        import queue
+        import time
+        q: "queue.Queue[str]" = queue.Queue()
+        req = {**req, "id": 1}
+        self.p.stdin.write(json.dumps(req) + "\n")
+        self.p.stdin.flush()
+        self._threading.Thread(target=lambda: q.put(self.p.stdout.readline()), daemon=True).start()
+        t0 = time.time()
+        while True:
+            try:
+                line = q.get(timeout=0.5)
+                break
+            except queue.Empty:
+                if should_cancel():
+                    self.kill()
+                    raise L23Error(ErrorCode.CANCELED, "voice job canceled")
+                if time.time() - t0 > timeout_s:
+                    self.kill()
+                    raise L23Error(ErrorCode.ENGINE_TIMEOUT, "voice worker timed out")
+        if not line:
+            raise L23Error(ErrorCode.ENGINE_CRASH, "voice worker exited without a reply")
+        r = json.loads(line)
+        if not r.get("ok"):
+            code = r.get("code") or "ENGINE_CRASH"
+            try:
+                ec = ErrorCode(code)
+            except ValueError:
+                ec = ErrorCode.ENGINE_CRASH
+            raise L23Error(ec, str(r.get("message") or code)[:300])
+        return r
+
+    def kill(self) -> None:
+        """Kill the worker AND its training children (taskkill /T), then remove the experiment folder it left."""
+        import subprocess
+        try:
+            subprocess.run(["taskkill", "/PID", str(self.p.pid), "/T", "/F"], capture_output=True, timeout=30,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except Exception:
+            try:
+                self.p.kill()
+            except OSError:
+                pass
+        _cleanup_rvc_checkout(self.work)
+
+    def close(self) -> None:
+        try:
+            if self.p.poll() is None:
+                self.p.stdin.write(json.dumps({"id": 0, "op": "shutdown"}) + "\n")
+                self.p.stdin.flush()
+                self.p.wait(timeout=10)
+        except Exception:
+            self.kill()
+        finally:
+            self.stderr.close()
+
+
+def _cleanup_rvc_checkout(work: Path) -> None:
+    """Remove this job's experiment folder and weights from the (Git-ignored) checkout. Same name rule as the worker."""
+    import shutil
+    exp = "l23_" + hashlib.sha256(str(Path(work).resolve()).encode()).hexdigest()[:10]
+    co = RUNTIMES["rvc"].checkout
+    import time
+    for _ in range(10):  # a just-killed child may still hold a log file open for a moment (Windows)
+        shutil.rmtree(co / "logs" / exp, ignore_errors=True)
+        if not (co / "logs" / exp).exists():
+            break
+        time.sleep(0.5)
+    for q in (co / "assets" / "weights").glob(f"{exp}*.pth"):
+        try:
+            q.unlink()
+        except OSError:
+            pass
+
+
+def _copy_in(src: Path, dst: Path) -> None:
+    import shutil
+    shutil.copyfile(src, dst)
+
+
+def _run_rvc(job: dict, inputs: dict, out_dir: Path, should_cancel: Callable[[], bool]) -> dict:
+    """Real RVC (MIT, pinned) through the isolated worker. Inputs were rights-checked by voice.run_job; the model and
+    index are re-hashed here against the hash in their file name (the recorded hash) before the worker sees them."""
+    kind, params = job["kind"], job["params"]
+    w = _WorkerProc(out_dir)
+    try:
+        w.call({"op": "hello"}, should_cancel, 120)
+        if kind == "voice_infer":
+            mp, ip = Path(inputs["model"]), Path(inputs["index"])
+            msha = sha256_file(mp)
+            if mp.name != f"model_{msha}.pth" or ip.name != f"model_{sha256_file(ip)}.index":
+                raise L23Error(ErrorCode.MODEL_MISSING, "model or index hash differs from its record")
+            _copy_in(inputs["source_asset_id"], out_dir / "source.wav")
+            _copy_in(mp, out_dir / "model.pth")
+            _copy_in(ip, out_dir / "model.index")
+            req = {"op": "infer", "input": "source.wav", "model": "model.pth", "model_sha256": msha, "index": "model.index",
+                   "output": "converted.wav", "pitch": int(params.get("pitch_shift", 0)),
+                   "index_rate": float(params.get("index_rate", 0.5))}
+            if params.get("preview_seconds"):
+                req["preview_seconds"] = float(params["preview_seconds"])
+            r = w.call(req, should_cancel, 1800)
+            return {"audio": out_dir / r["output"], "pitch_trace": out_dir / r["pitch_trace"],
+                    "meta": {k: r[k] for k in ("sample_rate", "f0_tracking", "timings_s", "peak_vram_mib", "engine", "device", "half")
+                             if k in r} | {"engine_label": "rvc-real"}}
+        if kind == "voice_train":
+            names = []
+            for i, f in enumerate(inputs["train_asset_ids"]):
+                _copy_in(f, out_dir / f"train_{i}.wav")
+                names.append(f"train_{i}.wav")
+            r = w.call({"op": "train", "train_files": names, "epochs": int(params.get("epochs", 200)),
+                        "sample_rate": int(params.get("sample_rate", 40000)), "batch_size": 8},
+                       should_cancel, 6 * 3600)
+            validation = dict(r.get("validation") or {}, timings_s=r.get("timings_s"), engine=r.get("engine"),
+                              identity_validated=False,
+                              note="mechanics only: no singer identity or musical-quality acceptance without human listening")
+            # held-out check: convert the first held-out clip with the new model and record the F0 tracking
+            ho = inputs.get("holdout_asset_ids") or []
+            if ho:
+                msha = sha256_file(out_dir / "model.pth")
+                _copy_in(ho[0], out_dir / "holdout.wav")
+                hr = w.call({"op": "infer", "input": "holdout.wav", "model": "model.pth", "model_sha256": msha,
+                             "index": "model.index", "output": "holdout_converted.wav", "pitch": 0, "index_rate": 0.5,
+                             "preview_seconds": 15}, should_cancel, 1800)
+                validation["holdout_f0_tracking"] = hr.get("f0_tracking")
+                validation["holdout_evaluated"] = True  # a real RVC conversion of a held-out clip was made and measured
+            return {"model": out_dir / r["model"], "index": out_dir / r["index"], "validation": validation,
+                    "meta": {"engine": r.get("engine"), "timings_s": r.get("timings_s")}}
+        raise L23Error(ErrorCode.UNSUPPORTED_TASK, f"rvc does not run {kind}")
+    finally:
+        w.close()
+        _cleanup_rvc_checkout(out_dir)
 
 
 _registry: dict[str, VoiceAdapter] = {}

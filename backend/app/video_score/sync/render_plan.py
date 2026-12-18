@@ -62,10 +62,12 @@ class RenderSettings:
     join_beats: float = 1.0
     ceiling: float = 0.98
     render_kind: str = "final"        # final (export) | preview: recorded in the SyncReport
+    extended_stretch: bool = False    # Precision opt-in 8 % (project setting precision_extended_stretch)
 
     @classmethod
     def from_project(cls, ps: ProjectSettings, mode: str, **kw) -> "RenderSettings":
         return cls(mode=mode, sync_strength=ps.sync_strength, ending=ps.ending,
+                   extended_stretch=sc.extended_requested(mode, ps),
                    climax_s=None if ps.climax_us is None else ps.climax_us / 1e6, duck_depth_db=ps.ducking.depth_db,
                    duck_attack_ms=float(ps.ducking.attack_ms), duck_release_ms=float(ps.ducking.release_ms), **kw)
 
@@ -93,6 +95,12 @@ def _prep(seg: MusicSegment, sr: int, ch: int) -> np.ndarray:
 def render_plan(segments: list[MusicSegment], hit_points: list[HitPoint], dialogue_regions: list,
                 duration_s: float, settings: Optional[RenderSettings] = None) -> RenderResult:
     s = settings or RenderSettings()
+    with sc.extended_stretch(sc.extended_active() or (s.mode == "precision" and s.extended_stretch)):
+        return _render_plan(segments, hit_points, dialogue_regions, duration_s, s)
+
+
+def _render_plan(segments: list[MusicSegment], hit_points: list[HitPoint], dialogue_regions: list,
+                 duration_s: float, s: RenderSettings) -> RenderResult:
     sr = s.sample_rate
     total = target_samples(duration_s, sr)
     segs = [_prep(x, sr, s.channels) for x in segments]
@@ -194,6 +202,7 @@ def render_plan(segments: list[MusicSegment], hit_points: list[HitPoint], dialog
     rep.unreachable = unreachable_rows
     rep.policy = {"config_hash": wr.config_hash, "mode": s.mode, "stretch_limit": pol.stretch_limit,
                   "slew_limit": pol.slew_limit, "stretch_limit_status": pol.stretch_limit_status,
+                  "precision_extended_stretch": bool(pol.extended),
                   "max_stretch_deviation": round(wr.max_ratio_deviation, 6), "max_slew": round(wr.max_slew, 6),
                   "ramp_points": wr.ramp_points, "breakpoints": int(len(wm_m)), "violations": 0}
     rep.warnings = list(wr.warnings) + join_warn + [{"code": "NO_ANCHOR", "hit_id": m.hit_id} for m in matches

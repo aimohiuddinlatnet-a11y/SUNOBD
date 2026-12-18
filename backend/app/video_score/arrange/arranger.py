@@ -1191,7 +1191,8 @@ class Arranger:
     def stretch_stats(self) -> dict:
         if self.state.warp is None:
             return {"max_dev_pct": 0.0, "max_slew_pct": 0.0, "breakpoints": 0, "violations": 0,
-                    "stretch_limit_pct": self.pol.stretch_limit * 100, "slew_limit_pct": self.pol.slew_limit * 100}
+                    "stretch_limit_pct": self.pol.stretch_limit * 100, "slew_limit_pct": self.pol.slew_limit * 100,
+                    "precision_extended_stretch": bool(self.pol.extended)}
         ms, vs = self.state.warp
         r = np.diff(np.asarray(vs, dtype=np.float64)) / np.diff(np.asarray(ms, dtype=np.float64))
         slew = np.abs(r[1:] / r[:-1] - 1) if len(r) > 1 else np.zeros(0)
@@ -1199,7 +1200,7 @@ class Arranger:
                 "max_slew_pct": round(float(slew.max()) * 100 if slew.size else 0.0, 4), "breakpoints": len(ms),
                 "violations": len(check_warp(ms, vs, self.pol.stretch_limit, self.pol.slew_limit)),
                 "stretch_limit_pct": self.pol.stretch_limit * 100, "slew_limit_pct": self.pol.slew_limit * 100,
-                "warp_music": list(ms), "warp_video": list(vs)}
+                "precision_extended_stretch": bool(self.pol.extended), "warp_music": list(ms), "warp_video": list(vs)}
 
     def cue_report(self) -> dict:
         g = self._grid_cache[1] if self._grid_cache else None

@@ -356,6 +356,82 @@ async def estimate_lyrics_timing(track_id: int):
     return lyric_timing.put(track_id, lines, "estimated_even")
 
 
+def _analysis_audio(row, use_vocals: bool) -> Path:
+    """The vocal stem when asked for and present, else the track's own audio file (local read only)."""
+    if use_vocals and row["stems_json"]:
+        v = json.loads(row["stems_json"]).get("vocals")
+        if v and Path(v).is_file():
+            return Path(v)
+    p = Path(row["audio_path"] or "")
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="the track's audio file is missing")
+    return p
+
+
+@router.get("/api/aux-models/status")
+async def aux_models_status():
+    from .. import aux_models
+
+    return aux_models.status()
+
+
+@router.post("/api/tracks/{track_id}/lyrics-timing/align")
+async def align_lyrics_timing(track_id: int, body: dict = Body(default={})):
+    """Forced alignment of the track's lyrics to its audio (wav2vec2 CTC, English letters only). Lines the aligner cannot
+    place (Bengali, empty) keep the previous line's time with confidence 0 and are listed in `unaligned`."""
+    import re
+
+    from .. import aux_models
+
+    row, dur = _timed_track(track_id)
+    lines = [ln.strip() for ln in (row["lyrics"] or "").splitlines() if ln.strip() and not re.fullmatch(r"\[[^\]]*\]", ln.strip())]
+    if not lines:
+        raise HTTPException(status_code=422, detail="the track has no lyrics to align")
+    audio = _analysis_audio(row, bool(body.get("use_vocals", True)))
+    try:
+        res = await asyncio.to_thread(aux_models.align, audio, lines, body.get("device", "auto"))
+    except aux_models.AuxModelError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    out, last, unaligned = [], 0.0, []
+    for ln, r in zip(lines, res["lines"]):
+        if r.get("aligned"):
+            last = r["t"]
+            out.append({"t": r["t"], "text": ln[:lyric_timing.MAX_TEXT], "confidence": r["confidence"]})
+        else:
+            unaligned.append({"line": r["i"] + 1, "reason": r.get("reason")})
+            out.append({"t": last, "text": ln[:lyric_timing.MAX_TEXT], "confidence": 0})
+    try:
+        saved = lyric_timing.put(track_id, lyric_timing.validate(out, dur), "aligned_wav2vec2_en")
+    except lyric_timing.TimingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    saved["alignment"] = {k: res.get(k) for k in ("device", "cuda_arch", "seconds", "audio_seconds", "stride_s", "path_consistent", "model")}
+    saved["unaligned"] = unaligned
+    saved["audio_used"] = "vocals stem" if audio.name.startswith("vocals") else "full mix"
+    return saved
+
+
+@router.post("/api/tracks/{track_id}/transcribe")
+async def transcribe_track(track_id: int, body: dict = Body(default={})):
+    """Whisper-base transcript with word timestamps; when the track has lyrics, the word error rate against them is
+    reported as a lyric-preservation measure (an estimate: Whisper base is small and sung vocals are hard)."""
+    from .. import aux_models
+
+    row, _ = _timed_track(track_id)
+    audio = _analysis_audio(row, bool(body.get("use_vocals", True)))
+    lang = body.get("language")
+    if lang is not None and (not isinstance(lang, str) or not lang.isalpha() or len(lang) > 12):
+        raise HTTPException(status_code=422, detail="language must be a plain language name or code such as 'english' or 'bn'")
+    try:
+        res = await asyncio.to_thread(aux_models.transcribe, audio, lang, body.get("device", "auto"))
+    except aux_models.AuxModelError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if (row["lyrics"] or "").strip():
+        res["wer_vs_lyrics"] = None if res.get("degenerate") else round(aux_models.wer(row["lyrics"], res["text"]), 4)
+        if res.get("degenerate"):
+            res["note"] = "The model fell into a repetition loop on this audio; no word error rate is reported."
+    return res
+
+
 @router.get("/api/tracks/{track_id}/lyrics-timing.lrc")
 async def lyrics_timing_lrc(track_id: int):
     row, _ = _timed_track(track_id)

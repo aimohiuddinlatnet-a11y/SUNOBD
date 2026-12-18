@@ -189,10 +189,12 @@ async def _run(track_id: int) -> None:
             env = os.environ.copy()
             env["PATH"] = f"{FFMPEG_BIN_DIR}{os.pathsep}{env.get('PATH', '')}"
             env.update(uv_env())
+            if job.model == "htdemucs_6s":  # hash-verified pinned snapshot only: never let Demucs fetch a newer revision
+                env["HF_HUB_OFFLINE"] = "1"
 
             with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:
                 proc = await aproc.create_subprocess_exec(
-                    "uv", "run", "demucs", "-n", job.model, "-o", str(out_dir), str(audio_path),
+                    *demucs_argv(job.model, out_dir, audio_path),
                     cwd=str(DEMUCS_DIR),
                     env=env,
                     stdout=log_file,
@@ -231,6 +233,31 @@ async def _run(track_id: int) -> None:
 
 
 # ------------------------------------------------------------------ environment + post-processing (STEM-001/STU-029)
+def _demucs_exe() -> Optional[Path]:
+    venv = Path(DEMUCS_VENV) if DEMUCS_VENV else Path(".venv")
+    venv = venv if venv.is_absolute() else Path(DEMUCS_DIR) / venv
+    exe = venv / ("Scripts/demucs.exe" if IS_WINDOWS else "bin/demucs")
+    return exe if exe.is_file() else None
+
+
+def _uv_lock_unreadable() -> bool:
+    """`uv run` refuses a Demucs uv.lock that is not valid UTF-8 (a damaged file, B042)."""
+    try:
+        (Path(DEMUCS_DIR) / "uv.lock").read_bytes().decode("utf-8")
+        return False
+    except FileNotFoundError:
+        return False
+    except (OSError, UnicodeDecodeError):
+        return True
+
+
+def demucs_argv(model: str, out_dir: Path, audio_path: Path) -> list[str]:
+    """`uv run demucs ...`, or the venv's own demucs executable when uv.lock is damaged (uv would fail before starting)."""
+    tail = ["-n", model, "-o", str(out_dir), str(audio_path)]
+    exe = _demucs_exe() if _uv_lock_unreadable() else None
+    return [str(exe), *tail] if exe else ["uv", "run", "demucs", *tail]
+
+
 def uv_env() -> dict[str, str]:
     """Extra environment for `uv run demucs`: DEMUCS_VENV (dev override for a damaged .venv) becomes uv's
     UV_PROJECT_ENVIRONMENT and UV_NO_SYNC stops uv from touching it. Empty in the packaged app."""

@@ -26,7 +26,7 @@ from app.video_score.sync.warp import WarpMap, WarpPair, WarpResult, build_warp,
 from .test_wp06_synth import SR, click_track
 
 ROOT = Path(__file__).resolve().parents[4]
-LIMITS = {"emotional": 3, "scene_sync": 6, "precision": 8}          # percent, documented values
+LIMITS = {"emotional": 3, "scene_sync": 6, "precision": 6}          # percent, documented DEFAULT values (Precision 8 is opt-in)
 MODES = list(LIMITS)
 
 
@@ -36,8 +36,19 @@ def test_config_values_are_the_documented_ones():
         p = sc.policy_for(mode)
         assert abs(p.stretch_limit * 100 - pct) < 1e-12 and p.slew_limit == 0.03
     assert sc.SCENE_SYNC_STRETCH_LIMIT == 0.06                       # owner requirement
-    assert sc.PRECISION_STRETCH_LIMIT_STATUS == "PENDING_OWNER_APPROVAL"
-    assert sc.policy_for("precision").stretch_limit_status == "PENDING_OWNER_APPROVAL"
+    assert sc.PRECISION_STRETCH_LIMIT == 0.08 and sc.PRECISION_DEFAULT_STRETCH_LIMIT == 0.06
+    assert sc.PRECISION_STRETCH_LIMIT_STATUS == "OWNER_AUTHORISED_OPTIONAL_8PCT"
+    assert sc.policy_for("precision").stretch_limit == 0.06 and not sc.policy_for("precision").extended
+    ext = sc.policy_for("precision", extended=True)
+    assert ext.stretch_limit == 0.08 and ext.extended and ext.stretch_limit_status == sc.PRECISION_STRETCH_LIMIT_STATUS
+    assert sc.policy_for("scene_sync", extended=True).stretch_limit == 0.06      # opt-in reaches Precision only
+    assert sc.policy_for("emotional", extended=True).stretch_limit == 0.03
+    with sc.extended_stretch(True):
+        assert sc.policy_for("precision").stretch_limit == 0.08 and sc.policy_for("scene_sync").stretch_limit == 0.06
+    assert sc.policy_for("precision").stretch_limit == 0.06                       # scope restored
+    assert sc.extended_requested("precision", {"precision_extended_stretch": True})
+    assert not sc.extended_requested("scene_sync", {"precision_extended_stretch": True})
+    assert not sc.extended_requested("precision", {}) and not sc.extended_requested("precision", {"precision_extended_stretch": "yes"})
     assert sc.ABSOLUTE_STRETCH_CEILING == 0.12 and sc.SLEW_LIMIT == 0.03
     with pytest.raises(ValueError):
         sc.policy_for("nonsense")                                    # no silent default mode
@@ -244,6 +255,28 @@ def test_render_hits_needing_more_than_limit_are_reported_with_typed_reason():
     assert r.report.policy["max_stretch_deviation"] <= 0.06 + 1e-9
 
 
+def test_precision_8pct_is_opt_in_and_reaches_a_hit_the_6pct_default_cannot():
+    hp = [HitPoint(id="h0", cue_id="c", target_us=int(round(3.2e6)), kind="cut", weight=0.9, snap="beat", tolerance_ms=40)]
+    seg = [MusicSegment(click_track(120, 32.0), SR)]
+    d = render_plan(seg, hp, [], 30.0, RenderSettings(mode="precision", sync_strength=0.8))
+    e = render_plan(seg, hp, [], 30.0, RenderSettings(mode="precision", sync_strength=0.8, extended_stretch=True))
+    assert d.report.hits[0].status == "SYNC_UNREACHABLE" and d.report.policy["stretch_limit"] == 0.06
+    assert d.report.policy["precision_extended_stretch"] is False and d.report.policy["max_stretch_deviation"] <= 0.06
+    assert e.report.hits[0].status == "HONOURED" and abs(e.report.hits[0].error_ms) <= 40
+    p = e.report.policy
+    assert p["precision_extended_stretch"] is True and p["stretch_limit"] == 0.08 and 0.06 < p["max_stretch_deviation"] <= 0.08
+    # the flag never loosens another mode, and the 8 % ceiling is never exceeded
+    sy = render_plan(seg, hp, [], 30.0, RenderSettings(mode="scene_sync", sync_strength=0.8, extended_stretch=True))
+    assert sy.report.policy["stretch_limit"] == 0.06 and sy.report.policy["precision_extended_stretch"] is False
+    with pytest.raises(L23Error):                                      # a 7 % warp is a POLICY_VIOLATION without the opt-in
+        assert_warp([0, 48000, 96000], [0, 48000 + 3360, 96000 + 3360 + 48000 * 0.07 // 1], "precision")
+    with sc.extended_stretch(True):
+        assert_warp([0, 48000, 96000], [0, 48000 + 3360, 96000 + 3360 + 48000 * 0.07 // 1], "precision") is None
+    with pytest.raises(L23Error):
+        with sc.extended_stretch(True):
+            assert_warp([0, 48000], [0, 48000 + 48000 * 0.09 // 1], "precision")      # 9 % exceeds even the opt-in
+
+
 # ----------------------------------------------------------------------------- read-only route
 def test_scoring_config_route():
     app = FastAPI()
@@ -252,7 +285,9 @@ def test_scoring_config_route():
     c = TestClient(app)
     j = c.get("/api/video-score/scoring-config").json()
     assert j["config_hash"] == sc.config_hash() and j["config"]["modes"]["scene_sync"]["stretch_limit"] == 0.06
-    assert j["pending_owner_approval"] == ["precision.stretch_limit"]
+    assert j["pending_owner_approval"] == []
+    assert j["precision_opt_in"]["stretch_limit"] == 0.08 and j["precision_opt_in"]["default_stretch_limit"] == 0.06
+    assert j["precision_opt_in"]["listening_approval"] is None
     assert c.post("/api/video-score/scoring-config", json={}).status_code == 405   # read-only
 
 

@@ -18,7 +18,7 @@ import re
 import shutil
 import threading
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Literal, Optional, Union
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -155,7 +155,10 @@ def scoring_config_route():
     """Read-only central scoring configuration (stretch / slew policy per mode) + its config_hash (WP-15)."""
     from . import scoring_config as sc
     return _w(config=sc.CONFIG.to_dict(), config_hash=sc.config_hash(),
-              pending_owner_approval=["precision.stretch_limit"])
+              pending_owner_approval=[],
+              precision_opt_in={"setting": "precision_extended_stretch", "stretch_limit": sc.PRECISION_STRETCH_LIMIT,
+                                "default_stretch_limit": sc.PRECISION_DEFAULT_STRETCH_LIMIT,
+                                "status": sc.PRECISION_STRETCH_LIMIT_STATUS, "listening_approval": None})
 
 
 @router.get("/media-roots")
@@ -937,6 +940,8 @@ class _Arrange(_In):
     seed: int = Field(default=12345, ge=0, le=2 ** 31 - 1)   # repaint/accent seed base (unchanged)
     base_seed: StrictInt = Field(default=12345, ge=0, le=2 ** 31 - 1)  # B040: base takes' seed family
     gpu_budget: Optional[_GpuBudget] = None
+    # owner dense-cut treatment per cluster id (arrange/cluster.py); unknown ids are reported, never applied
+    cluster_treatments: Optional[dict[str, Literal["INDIVIDUAL_ACCENTS", "CONTINUOUS_PHRASE"]]] = None
 
 
 def _preflight(p: dict) -> dict:
@@ -946,8 +951,10 @@ def _preflight(p: dict) -> dict:
     if not sheet.cues:
         raise _bad("the cue sheet has no cues", hint="Draft a cue sheet first.")
     asset = store.get_video_asset(p["video_id"])
-    pre = preflight_project(sheet, ProjectSettings.model_validate(p["settings"]), p["mode"], _fps_of(sheet, asset),
-                            store.list_scenes(p["video_id"]))
+    from . import scoring_config as sc
+    with sc.extended_stretch(sc.extended_requested(p["mode"], p["settings"])):
+        pre = preflight_project(sheet, ProjectSettings.model_validate(p["settings"]), p["mode"], _fps_of(sheet, asset),
+                                store.list_scenes(p["video_id"]))
     return {"ok_for_gpu": pre["ok_for_gpu"], "cues": pre["cues"], "blocking_conflicts": pre["blocking_conflicts"],
             "conflicts": pre["conflicts"]}
 

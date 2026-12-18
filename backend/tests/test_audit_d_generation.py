@@ -66,6 +66,9 @@ def test_d003_turbo_refuses_edit_tasks_and_names_supporting_models():
     ace_checks.require_task("cover", "acestep-v15-turbo")
     ace_checks.require_task("text2music", "acestep-v15-turbo")
     ace_checks.require_task("lego", "acestep-v15-xl-sft")
+    for task in ("extract", "lego", "complete"):  # base DiT: ran on the 5090 (audit batch V U15)
+        ace_checks.require_task(task, "acestep-v15-base")
+    assert "acestep-v15-base" in ace_checks.models_for_task("lego")
     ace_checks.require_task("lego", "acestep-v15-some-unknown-model")  # not in the table: not judged here
 
 

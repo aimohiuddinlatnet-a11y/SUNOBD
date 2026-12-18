@@ -316,6 +316,17 @@ def _map_error(job_type: str, exc: BaseException) -> tuple[str, str]:
             else ErrorCode.ENGINE_CRASH.value), f"internal error ({exc.__class__.__name__})"
 
 
+def _stretch_scope(project_id: Optional[str]):
+    """Ambient Precision 8 % opt-in for the duration of a job (project setting `precision_extended_stretch`)."""
+    from . import scoring_config as sc
+    flag = False
+    if project_id:
+        p = store.get_project(project_id)
+        if p is not None:
+            flag = sc.extended_requested(p["mode"], p["settings"])
+    return sc.extended_stretch(flag)
+
+
 def _run_one(jid: str) -> None:
     job = get_job(jid, with_params=True)
     if job is None or job["status"] != "queued":
@@ -332,7 +343,8 @@ def _run_one(jid: str) -> None:
         fn = _handlers.get(job["type"])
         if fn is None:
             raise L23Error(ErrorCode.INVALID_INPUT, "unknown job type")
-        result = fn(JobCtx(job, ev)) or {}
+        with _stretch_scope(job.get("project_id")):
+            result = fn(JobCtx(job, ev)) or {}
         if ev.is_set():
             raise L23Error(ErrorCode.CANCELED, "job was cancelled")
         _update(jid, status="done", progress=1.0, stage="done", result_json=json.dumps(result),
@@ -869,7 +881,12 @@ def _h_export(ctx: JobCtx) -> dict:
         reg("otio", X.export_otio(sheet, out, hooks=hooks))
     with _tx() as c:
         store.audit(c, "job", "vs.export.done", ctx.id, {"project_id": ctx.project_id, "artifacts": len(made)})
-    return {"artifacts": made}
+    from . import scoring_config as _sc
+    _pol = _sc.policy_for(proj["mode"])        # ambient scope = the project's opt-in (set by _run_one)
+    return {"artifacts": made,
+            "stretch_policy": {"mode": proj["mode"], "stretch_limit": _pol.stretch_limit, "slew_limit": _pol.slew_limit,
+                               "precision_extended_stretch": bool(_pol.extended), "status": _pol.stretch_limit_status,
+                               "max_stretch_deviation": (sr.report.policy or {}).get("max_stretch_deviation")}}
 
 
 def _export_arrangement_report(project_id: str, sr, sheet, gate: dict) -> dict:

@@ -153,5 +153,5 @@ def test_update_rollback_restores_previous_version(tmp_path, server):
 
 def test_real_manifests_are_pinned_and_licensed():
     for pid, p in mm.PACKS.items():
-        assert len(p["revision"]) == 40 and p["licence"] == "MIT"
+        assert len(p["revision"]) == 40 and p["licence"] in ("MIT", "Apache-2.0")  # permissive, commercial-use licences only
         assert all(("sha256" in e and len(e["sha256"]) == 64) or "git_sha1" in e for e in p["files"])

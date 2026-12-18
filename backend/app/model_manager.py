@@ -53,6 +53,50 @@ PACKS: dict[str, dict] = {
             {"path": "pretrained_v2/f0D48k.pth", "size": 142875703, "sha256": "2269b73c7a4cf34da09aea99274dabf99b2ddb8a42cbfb065fb3c0aa9a2fc748", "kind": "pickle-hash-only", "optional": True},
         ],
     },
+    # ---- auxiliary models (owner-approved 2026-12-18, see docs/AUX_MODELS_INSTALL.md) ----
+    # demucs_6s lives in the Hugging Face cache layout (snapshots/<revision>/ + refs/main) so Demucs finds it offline.
+    "demucs_6s": {
+        "title": "Demucs htdemucs_6s (6-stem separation)", "repo": "adefossez/HTDemucs-6s",
+        "revision": "3c5ee475be622df764938de97e4281a7b07ffa58", "licence": "MIT",
+        "licence_url": "https://github.com/adefossez/demucs/blob/main/LICENSE", "subdir": "demucs_6s", "hf_cache": True,
+        "files": [
+            {"path": "5c90dfd2.safetensors", "size": 54885744, "sha256": "d2a1745f0744721f6b8ca5bf469b67c651ea5ed1b52998cab033b2158609d411", "kind": "weights-safetensors"},
+            {"path": "5c90dfd2.json", "size": 10398, "sha256": "72d7b4739ba40c8ff1d697404232edd335f397cedbf1bb88eec0034bdbab153e", "kind": "config"},
+            {"path": "htdemucs_6s.yaml", "size": 21, "sha256": "207405151270af8fd81c2373c25d27950916682ac91dca7884a11ce13dad6f58", "kind": "config"},
+        ],
+    },
+    "asr_whisper_base": {
+        "title": "Whisper base (compact multilingual transcription, word timestamps)", "repo": "openai/whisper-base",
+        "revision": "e37978b90ca9030d5170a5c07aadb050351a65bb", "licence": "Apache-2.0",
+        "licence_url": "https://huggingface.co/openai/whisper-base", "subdir": "aux/whisper-base",
+        "files": [
+            {"path": "model.safetensors", "size": 290403936, "sha256": "07cadb9f25677c8d50df603e66a98fbd842cce45047139baeb16e6219a1e807b", "kind": "weights-safetensors"},
+            {"path": "added_tokens.json", "size": 34604, "sha256": "9715fd2243b6f06a5858b5e32950d2853f73dd5bc201aafcf76f5082a2d8acd1", "kind": "config"},
+            {"path": "config.json", "size": 1983, "sha256": "a153c53883a6799b6f056b4a8d1a515c9926d03994682ba88a7616618d7da0c1", "kind": "config"},
+            {"path": "generation_config.json", "size": 3807, "sha256": "444b3f636d2fff89dd9ecf549e2a085b61f7ff0fa0246d4628bac6a3b8cc9ba4", "kind": "config"},
+            {"path": "merges.txt", "size": 493869, "sha256": "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6", "kind": "config"},
+            {"path": "normalizer.json", "size": 52666, "sha256": "bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd", "kind": "config"},
+            {"path": "preprocessor_config.json", "size": 184990, "sha256": "9b5cd03a36fbb8a627c64d98a5b5b126ead95a77720723944487311f0110b666", "kind": "config"},
+            {"path": "special_tokens_map.json", "size": 2194, "sha256": "e67ae3a0aaa99abcd9f187138e12db1f65c16a14761c50ef10eef2c174a7a691", "kind": "config"},
+            {"path": "tokenizer.json", "size": 2480466, "sha256": "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566", "kind": "config"},
+            {"path": "tokenizer_config.json", "size": 282683, "sha256": "2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce", "kind": "config"},
+            {"path": "vocab.json", "size": 835550, "sha256": "8f680bba319e01a653d2e8a5dbc17a9157179e0576e6ce74ce0c06356c6e24f9", "kind": "config"},
+        ],
+    },
+    "align_wav2vec2_en": {
+        "title": "wav2vec2 base 960h (compact English CTC forced aligner)", "repo": "facebook/wav2vec2-base-960h",
+        "revision": "22aad52d435eb6dbaf354bdad9b0da84ce7d6156", "licence": "Apache-2.0",
+        "licence_url": "https://huggingface.co/facebook/wav2vec2-base-960h", "subdir": "aux/wav2vec2-base-960h",
+        "files": [
+            {"path": "model.safetensors", "size": 377607901, "sha256": "8aa76ab2243c81747a1f832954586bc566090c83a0ac167df6f31f0fa917d74a", "kind": "weights-safetensors"},
+            {"path": "config.json", "size": 1596, "sha256": "d3ec255c063d9f95057b553b19c20135b259875834a4fe9deb218a6be25b4cf3", "kind": "config"},
+            {"path": "feature_extractor_config.json", "size": 158, "sha256": "d3de0c797bf9b65f90bc65c30cb7b303ebeda341f6fc80af33628c4b26b95632", "kind": "config"},
+            {"path": "preprocessor_config.json", "size": 159, "sha256": "b225d617c025463b9e157e06afea8b90dc7078fc70b013c533328423e0486b4a", "kind": "config"},
+            {"path": "special_tokens_map.json", "size": 85, "sha256": "bb7068de1150661a10b55f9e4b12a0e77af8bf91f5e45e1b58afaf1d0e17f675", "kind": "config"},
+            {"path": "tokenizer_config.json", "size": 163, "sha256": "dc790594f5bc351a4311c6624f40acd95850d4aaf2a5cb3c656c9b610720b608", "kind": "config"},
+            {"path": "vocab.json", "size": 291, "sha256": "19727f8944fe6459fc3f240ae2c198395b740f6a029bd23e06656266b83bcf64", "kind": "config"},
+        ],
+    },
 }
 
 
@@ -305,6 +349,10 @@ class ModelManager:
                 moved.append(e["path"])
                 self._set(pack_id, status="downloading")
             if not failures:
+                if pack.get("hf_cache"):  # Hugging Face cache layout: refs/main -> the pinned snapshot, so offline lookups resolve
+                    ref = tgt.parent.parent / "refs" / "main"
+                    ref.parent.mkdir(parents=True, exist_ok=True)
+                    ref.write_text(pack["revision"], encoding="utf-8")
                 self._record_version(pack_id, pack, moved, vdir)
                 shutil.rmtree(self.tmp_root / pack_id, ignore_errors=True)
             self._set(pack_id, status="failed" if failures else "installed", failures=failures,

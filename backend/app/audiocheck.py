@@ -135,8 +135,10 @@ def validate_file(path: Union[Path, str], ext: str) -> dict:
 # htdemucs stems of 12 real 5090 takes (qa/evidence/5090/audit/d005_threshold/), isolated stems reach |r| = 0.88 and 3 of
 # 48 are >= 0.8, so 0.8 flagged real stems. Copies of the mix (identical, -6 dB, mp3/flac/ogg re-encodes, the stem sum)
 # measure >= 0.99 and the one recorded failed extract (audit D-005) 0.982. 0.93 sits 0.05 above the highest genuine
-# stem and 0.05 below the lowest copy. Calibrated on Demucs stems as a proxy: no ACE-Step base-model extract output
-# exists yet, so the criterion is reported as "measured_proxy_demucs" and is configurable (env, bounded).
+# stem and 0.05 below the lowest copy. Calibrated on Demucs stems as a proxy, so the criterion is reported as
+# "measured_proxy_demucs" and is configurable (env, bounded). Re-checked 2026-12-18 with 8 real ACE-Step base extract takes
+# (qa/evidence/5090/audit/batchV_acebase/d005_base_extract.json): |r| with the input mix 0.06-0.85 (median 0.64), none at or
+# above 0.93, and none a copy of the mix; the default is therefore unchanged. This does not prove the take is isolated.
 EXTRACT_CORR_DEFAULT = 0.93
 EXTRACT_CORR_MIN, EXTRACT_CORR_MAX = 0.5, 0.999
 EXTRACT_CORR_ENV = "L23_EXTRACT_NOT_ISOLATED_CORR"

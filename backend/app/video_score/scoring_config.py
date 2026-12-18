@@ -17,6 +17,8 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 from fractions import Fraction
+import contextlib
+import contextvars
 from typing import Optional
 
 CONFIG_VERSION = 1
@@ -24,8 +26,9 @@ POLICY_SAMPLE_RATE = 48000
 
 EMOTIONAL_STRETCH_LIMIT = 0.03
 SCENE_SYNC_STRETCH_LIMIT = 0.06       # owner requirement
-PRECISION_STRETCH_LIMIT = 0.08        # PENDING_OWNER_APPROVAL: design proposal, not an owner-approved number
-PRECISION_STRETCH_LIMIT_STATUS = "PENDING_OWNER_APPROVAL"
+PRECISION_DEFAULT_STRETCH_LIMIT = 0.06   # Precision default (same strict value as Scene Sync)
+PRECISION_STRETCH_LIMIT = 0.08        # OPT-IN maximum for Precision only (owner decision 2026-12-18; no listening approval)
+PRECISION_STRETCH_LIMIT_STATUS = "OWNER_AUTHORISED_OPTIONAL_8PCT"
 ABSOLUTE_STRETCH_CEILING = 0.12       # no mode may be configured above this (PRD R8)
 SLEW_LIMIT = 0.03                     # relative tempo step per interior breakpoint, all modes
 MIN_RAMP_SPACING_S = 0.150            # min breakpoint spacing: max(1 beat, this)
@@ -200,6 +203,7 @@ class ModePolicy:
     max_bar_edits: int
     min_hit_confidence: float
     stretch_limit_status: str = "OWNER_REQUIREMENT"
+    extended: bool = False                # True only for the opt-in Precision 8 % policy
 
     def __post_init__(self):
         if not 0 < self.stretch_limit <= ABSOLUTE_STRETCH_CEILING:
@@ -211,18 +215,51 @@ class ModePolicy:
 _POLICIES = {
     "emotional": ModePolicy("emotional", EMOTIONAL_STRETCH_LIMIT, SLEW_LIMIT, 0, 0.5, "DESIGN_PROPOSAL"),
     "scene_sync": ModePolicy("scene_sync", SCENE_SYNC_STRETCH_LIMIT, SLEW_LIMIT, 2, 0.6, "OWNER_REQUIREMENT"),
-    "precision": ModePolicy("precision", PRECISION_STRETCH_LIMIT, SLEW_LIMIT, 4, 0.7, PRECISION_STRETCH_LIMIT_STATUS),
+    "precision": ModePolicy("precision", PRECISION_DEFAULT_STRETCH_LIMIT, SLEW_LIMIT, 4, 0.7, "DEFAULT_6PCT"),
 }
+_PRECISION_EXTENDED = ModePolicy("precision", PRECISION_STRETCH_LIMIT, SLEW_LIMIT, 4, 0.7,
+                                 PRECISION_STRETCH_LIMIT_STATUS, extended=True)
+
+# Opt-in scope: the project setting `precision_extended_stretch` (Precision only) is applied for the duration of a job /
+# request with `extended_stretch(True)`. Outside any scope Precision is the strict 6 % default. The scope can only ever
+# select the 8 % policy for mode == "precision"; no other mode or value is reachable through it.
+_EXTENDED: contextvars.ContextVar = contextvars.ContextVar("l23_precision_extended_stretch", default=False)
+
+
+@contextlib.contextmanager
+def extended_stretch(flag: bool):
+    tok = _EXTENDED.set(bool(flag))
+    try:
+        yield
+    finally:
+        _EXTENDED.reset(tok)
+
+
+def extended_active() -> bool:
+    return bool(_EXTENDED.get())
+
+
+def extended_requested(mode: str, settings) -> bool:
+    """True when the project opted in (Precision only). `settings` is a ProjectSettings or its dict."""
+    if mode != "precision":
+        return False
+    v = settings.get("precision_extended_stretch") if isinstance(settings, dict) else getattr(
+        settings, "precision_extended_stretch", False)
+    return v is True
 
 
 def _pct(x: float) -> str:
     return f"{x * 100:g}"
 
 
-def policy_for(mode: str) -> ModePolicy:
-    """Policy of a mode; an unknown mode is a hard error, never a silent default."""
+def policy_for(mode: str, extended: Optional[bool] = None) -> ModePolicy:
+    """Policy of a mode; an unknown mode is a hard error, never a silent default. Precision returns the opt-in 8 %
+    policy only when `extended` is True or the ambient `extended_stretch(True)` scope is active."""
     try:
-        return _POLICIES[mode]
+        pol = _POLICIES[mode]
+        if mode == "precision" and (_EXTENDED.get() if extended is None else extended):
+            return _PRECISION_EXTENDED
+        return pol
     except KeyError:
         raise ValueError(f"unknown scoring mode {mode!r}; expected one of {MODES}") from None
 
@@ -245,7 +282,9 @@ def table_rows() -> list[tuple]:
     p = [policy_for(m) for m in MODES]
     S = _STATIC_ROWS
     return [
-        ("stretch limit L (abs, %)", *[_pct(x.stretch_limit) for x in p]),
+        ("stretch limit L (abs, %)", *[_pct(_POLICIES[x.mode].stretch_limit) +
+                                       (f" ({_pct(PRECISION_STRETCH_LIMIT)} opt-in)" if x.mode == "precision" else "")
+                                       for x in p]),
         ("slew limit S (relative, % per breakpoint)", *[_pct(x.slew_limit) for x in p]),
         ("min breakpoint spacing", *S["min breakpoint spacing"]),
         ("max bar edits per cue", *[str(x.max_bar_edits) + ("" if x.max_bar_edits == 0 else
@@ -297,6 +336,9 @@ class ScoringConfig:
                 "modes": {p.mode: {"stretch_limit": p.stretch_limit, "slew_limit": p.slew_limit,
                                    "max_bar_edits": p.max_bar_edits, "min_hit_confidence": p.min_hit_confidence,
                                    "stretch_limit_status": p.stretch_limit_status} for p in self.policies},
+                "precision_opt_in": {"setting": "precision_extended_stretch", "stretch_limit": PRECISION_STRETCH_LIMIT,
+                                     "slew_limit": SLEW_LIMIT, "status": PRECISION_STRETCH_LIMIT_STATUS,
+                                     "default_stretch_limit": PRECISION_DEFAULT_STRETCH_LIMIT},
                 "table": [list(r) for r in table_rows()], "arrangement": arrangement_dict()}
 
     def canonical_json(self) -> str:

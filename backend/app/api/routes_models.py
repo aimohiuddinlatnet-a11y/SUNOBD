@@ -20,7 +20,11 @@ _mgr: Optional[model_manager.ModelManager] = None
 def _pack_dir(pack_id: str) -> Path:
     if pack_id == "ace_base":
         return Path(config.ACE_STEP_DIR) / "checkpoints" / model_manager.PACKS[pack_id]["subdir"]
-    return voice_models_dir() / model_manager.PACKS[pack_id]["subdir"]
+    pack = model_manager.PACKS[pack_id]
+    if pack.get("hf_cache"):  # Demucs reads its weights from the Hugging Face cache (offline, pinned snapshot)
+        from ..features import _hf_hub_dir
+        return _hf_hub_dir() / f"models--{pack['repo'].replace('/', '--')}" / "snapshots" / pack["revision"]
+    return voice_models_dir() / pack["subdir"]
 
 
 def get_manager() -> model_manager.ModelManager:

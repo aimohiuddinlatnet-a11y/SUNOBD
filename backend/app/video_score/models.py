@@ -233,6 +233,9 @@ class ProjectSettings(Strict):
     reference_traits: list[StrictStr] = Field(default_factory=list)  # text descriptors only
     sync_strength: float = Field(default=0.5, ge=0.0, le=1.0)
     ducking: Ducking = Field(default_factory=Ducking)
+    # Opt-in (Precision mode only): allow up to 8 % local stretch instead of the strict 6 % default. Off unless the user
+    # turns it on; recorded in every sync report and export metadata (scoring_config.extended_stretch).
+    precision_extended_stretch: StrictBool = False
 
 
 class ScoreProject(Strict):
