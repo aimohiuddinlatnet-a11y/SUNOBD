@@ -5,7 +5,7 @@ Nothing here produces audio. An adapter is `available` only when every piece is 
   - its upstream checkout at the pinned commit (read from .git/HEAD, git is not run),
   - its worker script (scripts/voice_worker_<runtime>.py, runs in that venv as a subprocess),
   - every required weight file, with the sha256 recorded from the official hub metadata,
-  - for GPL runtimes, a written owner approval in config/voice_runtime_approvals.json.
+  - for GPL runtimes and owner-gated runtimes (RVC), a written owner approval in config/voice_runtime_approvals.json.
 Anything missing -> L23Error(NOT_AVAILABLE) listing what is missing. There is no fallback and no fake output.
 Licences and hashes: docs/VOICE_RUNTIME_DECISION.md, docs/VOICE_MODEL_APPROVAL_REQUEST.md.
 """
@@ -60,6 +60,7 @@ class RuntimeSpec:
     gpl: bool
     tasks: tuple[str, ...]
     weights: tuple[WeightSpec, ...] = field(default_factory=tuple)
+    owner_approval: bool = False   # RVC: also needs config/voice_runtime_approvals.json (installer gate, see docs/RVC_INSTALL_PLAN.md)
 
     @property
     def checkout(self) -> Path:
@@ -77,7 +78,7 @@ RUNTIMES: dict[str, RuntimeSpec] = {
     "rvc": RuntimeSpec(
         name="rvc", repo="https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI",
         pinned_sha="81eed5e8f68b6bed1789f682fe78cdd324495afc", licence="MIT", gpl=False,
-        tasks=("voice_train", "voice_infer"),
+        tasks=("voice_train", "voice_infer"), owner_approval=True,
         weights=(
             WeightSpec("hubert_base", "hubert_base.pt", "f54b40fd2802423a5643779c4861af1e9ee9c1564dc9d32f54f20b5ffba7db96", 189507909, "MIT", _LJ),
             WeightSpec("rmvpe", "rmvpe.pt", "6d62215f4306e3ca278246188607209f09af3dc77ed4232efdd069798c4ec193", 181184272, "MIT", _LJ),
@@ -151,7 +152,7 @@ def availability(runtime: str, verify_hashes: bool = True) -> dict:
     if spec is None:
         return {"runtime": runtime, "available": False, "missing": ["unknown runtime"]}
     missing: list[str] = []
-    if spec.gpl and not _owner_approved(runtime):
+    if (spec.gpl or spec.owner_approval) and not _owner_approved(runtime):
         missing.append(f"owner approval for the {spec.licence} runtime (config/voice_runtime_approvals.json)")
     if not venv_python().is_file():
         missing.append("voice venv (source/external/voice-venv)")
