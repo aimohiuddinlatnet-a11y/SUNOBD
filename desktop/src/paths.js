@@ -28,6 +28,7 @@ function resourcePaths(isPackaged) {
       aceMusicPatch: path.join(base, 'patches', 'ace-music.patch'),
       sa3Server: path.join(base, 'sa3-server'),
       promptAssistant: path.join(base, 'prompt-assistant'),
+      mcp: path.join(base, 'mcp'),
       locks: path.join(base, 'locks'),
       legal: path.join(base, 'legal'),
     };
@@ -40,6 +41,7 @@ function resourcePaths(isPackaged) {
     aceMusicPatch: path.join(root, 'external', 'patches', 'ace-music.patch'),
     sa3Server: path.join(root, 'external', 'sa3-server'),
     promptAssistant: path.join(root, 'external', 'prompt-assistant'),
+    mcp: path.join(root, 'mcp'),
     locks: path.join(root, 'desktop', 'locks'),
     legal: path.join(root, 'desktop', 'resources', 'legal'),
   };

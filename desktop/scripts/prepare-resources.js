@@ -68,6 +68,20 @@ fs.cpSync(assistantSrc, path.join(out, 'prompt-assistant'), {
   },
 });
 
+// The MCP server (stdio, loopback only): sources and its metadata, not the tests, the venv or caches. The venv is made on
+// the user's machine by Help > Set up Claude connection, from locks/mcp/requirements.lock.txt (hashes).
+const mcpSrc = path.join(root, 'mcp');
+const MCP_SOURCES = new Set(['src', 'pyproject.toml', 'uv.lock', 'README.md', 'claude_config_example.json']);
+fs.cpSync(mcpSrc, path.join(out, 'mcp'), {
+  recursive: true,
+  filter: (src) => {
+    const rel = path.relative(mcpSrc, src);
+    if (!rel) return true;
+    if (!MCP_SOURCES.has(rel.split(path.sep)[0])) return false;
+    return !rel.split(path.sep).includes('__pycache__') && !rel.endsWith('.pyc');
+  },
+});
+
 // Hash lockfiles of every Python environment the installer creates (uv --require-hashes / --locked).
 fs.cpSync(path.join(root, 'desktop', 'locks'), path.join(out, 'locks'), { recursive: true });
 

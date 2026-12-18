@@ -34,6 +34,9 @@ extraResources:
     to: sa3-server
   - from: resources/prompt-assistant
     to: prompt-assistant
+  # The MCP server (package l23_mcp): its venv is made on the user's machine by Help > Set up Claude connection
+  - from: resources/mcp
+    to: mcp
 
 win:
   target:

@@ -1512,6 +1512,7 @@
       "demucs:darwin": "locks/demucs-mac/uv.lock",
       "video-score-env": "locks/video-score-requirements.lock.txt",
       "video-score-env-nodeps": "locks/video-score-nodeps.lock.txt",
+      "mcp-env": "locks/mcp/requirements.lock.txt",
       "ace-step": "(upstream uv.lock inside the pinned source archive)",
       "ace-music-env": "(upstream uv.lock inside the pinned source archive, uv sync --frozen)"
     }

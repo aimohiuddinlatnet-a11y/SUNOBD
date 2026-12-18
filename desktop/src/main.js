@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, clipboard } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { PLATFORM, resourcePaths, resolveDataRoot, layout, DATA_FOLDER } = require('./paths');
@@ -13,6 +13,9 @@ const { loadConfig, updateConfig, ensureWritableDir } = require('./config');
 const { FEATURE_IDS, PRECISIONS, ACE_MUSIC_LMS, ACE_MUSIC_DEFAULT_LMS, detectInstalled, resolveSelection, featureSizes, sa3Offered, sa3Defaults, coverOffered, aceMusicOffered, aceMusicMlx, aceMusicNoVllmMarker, settledAceMusicLms } = require('./bootstrap/features');
 const { signInWithHuggingFace } = require('./hfLogin');
 const storage = require('./storage');
+const mcpSetup = require('./mcpSetup');
+const { uvEnv } = require('./bootstrap/components');
+const { runCommand } = require('./proc');
 
 // Only these links can be opened from the first-run screen.
 const EXTERNAL = {
@@ -286,6 +289,45 @@ async function startSetup() {
   }
 }
 
+let claudeSetupRunning = false;
+/**
+ * Help > Set up Claude connection: user-initiated only. Makes the bundled MCP server's venv (internet needed, said in the
+ * first dialog; refused while Offline mode is on), then shows the `claude mcp add` command and the config JSON.
+ * No renderer API: the menu click is the only trigger, nothing comes from a web page.
+ */
+async function setupClaude() {
+  if (claudeSetupRunning || !ctx) return;
+  claudeSetupRunning = true;
+  const parent = win && !win.isDestroyed() ? win : undefined;
+  const box = (opts) => dialog.showMessageBox(parent, { type: 'info', title: 'L23 Music Studio', noLink: true, ...opts });
+  try {
+    const port = (server && server.port) || savedPort;
+    const baseUrl = server && server.url;
+    const fetchOffline = baseUrl ? async () => (await (await fetch(`${baseUrl}api/system/offline`, { signal: AbortSignal.timeout(3000) })).json()).offline : null;
+    if (await mcpSetup.isOffline({ L: ctx.L, fetchOffline })) {
+      await box({ message: 'Offline mode is on.', detail: 'Setting up the Claude connection downloads a few small Python packages, so nothing was done. Turn Offline mode off in Settings, run this again, then turn it back on.' });
+      return;
+    }
+    const go = await box({ type: 'question', buttons: ['Set up', 'Cancel'], defaultId: 1, cancelId: 1, message: 'Set up the Claude connection?',
+      detail: 'This uses the internet once: it downloads the MCP server\'s Python packages (about 50 MB, each checked against a fixed hash) into a private folder in your data folder. Nothing else is installed or changed, and no private data is sent. Afterwards you get a command to give to Claude.' });
+    if (go.response !== 0) return;
+    parent && parent.setProgressBar(2);
+    const result = await mcpSetup.setupClaudeConnection({ L: ctx.L, resources: ctx.resources, port, run: runCommand, uvEnv: uvEnv(ctx.L), fetchOffline });
+    parent && parent.setProgressBar(-1);
+    if (!result.ok) { await box({ type: 'warning', message: 'The Claude connection was not set up.', detail: result.message }); return; }
+    const shown = await box({ buttons: ['Copy command', 'Copy config JSON', 'Open folder', 'Close'], defaultId: 0, cancelId: 3, message: 'Claude connection ready.',
+      detail: `Run this once in a terminal, or paste the config JSON into Claude's MCP settings:\n\n${result.command}\n\nIt points at the studio on port ${result.port}; if the studio later starts on another port, run this menu item again. Config file: ${result.configFile}` });
+    if (shown.response === 0) clipboard.writeText(result.command);
+    else if (shown.response === 1) clipboard.writeText(result.config);
+    else if (shown.response === 2) shell.showItemInFolder(result.configFile);
+  } catch (err) {
+    parent && parent.setProgressBar(-1);
+    dialog.showErrorBox('L23 Music Studio', String((err && err.message) || err));
+  } finally {
+    claudeSetupRunning = false;
+  }
+}
+
 function registerIpc() {
   ipcMain.on('l23:bootstrap-token', (event) => {
     const url = event.senderFrame && event.senderFrame.url ? event.senderFrame.url : '';
@@ -458,7 +500,7 @@ async function boot() {
     ctx = buildContext(ctx.L.root);
   }
   registerIpc();
-  const helpMenu = { label: 'Help', submenu: [{ label: 'About L23 Music Studio and licences', accelerator: 'F1', click: () => openAbout() }] };
+  const helpMenu = { label: 'Help', submenu: [{ label: 'About L23 Music Studio and licences', accelerator: 'F1', click: () => openAbout() }, { label: 'Set up Claude connection (MCP)...', click: () => setupClaude() }] };
   Menu.setApplicationMenu(Menu.buildFromTemplate(process.platform === 'darwin'
     ? [{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }, helpMenu]
     : [helpMenu]));
