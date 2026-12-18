@@ -89,6 +89,11 @@ class FakeStudioBackend:
                 if x["id"] == int(p.split("/")[3]):
                     x["deleted_at"] = "2030-01-01T00:00:00Z"
             return J({"trashed": True})
+        if p.startswith("/api/collections/") and p.endswith("/order") and m == "PUT":
+            if sorted(body["track_ids"]) != sorted(self.collections[0]["track_ids"]):
+                return httpx.Response(422, json={"detail": "track_ids must list exactly the tracks in the collection"})
+            self.collections[0]["track_ids"] = body["track_ids"]
+            return J(self.collections[0])
         if p.startswith("/api/collections/") and p.endswith("/tracks/2") and m == "PUT":
             self.collections[0]["track_ids"].append(2)
             return J(self.collections[0])
@@ -127,8 +132,15 @@ class FakeStudioBackend:
             return J({"demucs": True, "root": SECRET})
         if p == "/api/system/resources":
             return J({"ram": {"used": 1}})
+        if p == "/api/system/gpu-probe":
+            return J({"status": "ok", "arch": "sm_120", "capability": "12.0", "device": "NVIDIA GeForce RTX 5090", "vram_mib": 32579,
+                      "torch": "2.7.1+cu128", "torch_cuda": "12.8", "kernel_ran": True})
+        if p == "/api/system/engine-versions":
+            return J({"engines": {"ace_step": {"engine_version": "1.5.0", "model": "acestep-v15-turbo", "model_revision": "config.json sha256:abc"},
+                                  "demucs": {"engine_version": "4.1.0", "model": "htdemucs", "model_revision": "hf snapshot cbc8"}}})
         if p == "/api/engines":
             return J({"engines": {"ace_step": {"status": "stopped", "ready": True, "on_disk": 1}, "demucs": {"ready": True},
+                                  "cover": {"status": "stopped", "ready": True},
                                   "yue2": {"status": "stopped", "ready": False}}})
         return J({"detail": "nope"}, 404)
 
@@ -239,6 +251,16 @@ async def test_library_scoped_kinds_and_refusals(env):
     pr = await t(c, "library_propose_change", kind="collection_add_track", collection_id=1, track_id=2)
     assert (await t(c, "library_apply_change", approval_id=pr["approval_id"], expected_hash=pr["change_hash"]))["applied"]
     assert be.collections[0]["track_ids"] == [1, 2]
+    # MCP-006 / LIB-002: reorder with revision check
+    ro = await t(c, "library_propose_change", kind="collection_reorder", collection_id=1, track_ids=[2, 1])
+    assert (await t(c, "library_apply_change", approval_id=ro["approval_id"], expected_hash=ro["change_hash"]))["applied"]
+    assert be.collections[0]["track_ids"] == [2, 1]
+    stale = await t(c, "library_propose_change", kind="collection_reorder", collection_id=1, track_ids=[1, 2])
+    be.collections[0]["track_ids"] = [1, 2]   # changed elsewhere between propose and apply
+    conf = await t(c, "library_apply_change", approval_id=stale["approval_id"], expected_hash=stale["change_hash"])
+    assert conf["error"]["code"] == "ARRANGEMENT_CONFLICT" and conf["error"]["details"]["reason"] == "STALE_REVISION"
+    for bad in ([1, 1], [], [1, True], "x"):
+        assert (await t(c, "library_propose_change", kind="collection_reorder", collection_id=1, track_ids=bad))["error"]["code"] == "INVALID_INPUT"
     trash = await t(c, "library_propose_change", kind="track_trash", track_id=2)
     assert "permanent" not in trash["summary"]["request"]
     cl = await t(c, "collections_list")
@@ -329,7 +351,10 @@ async def test_capability_report_and_provenance(env):
     _, c = env
     r = (await t(c, "capability_report"))["report"]
     assert r["licence_flags"]["demucs"]["bug"] == "B016" and r["licence_flags"]["yue2"]["company_use_blocked"] is True
-    assert r["sm_120_probe"]["state"] == "NOT_AVAILABLE" and r["engines"]["ace_step"]["engine_version"] is None
+    assert r["sm_120_probe"]["state"] == "VERIFIED" and r["sm_120_probe"]["arch"] == "sm_120"
+    assert r["engines"]["ace_step"]["engine_version"] == "1.5.0" and r["engines"]["ace_step"]["model_revision"].startswith("config.json")
+    # features has no `cover` flag: the album-art engine is not ready even though /api/engines said so
+    assert r["engines"]["cover"]["ready"] is False and r["engines"]["cover"]["ready_sources"]["features.cover"] is False
     assert r["engines"]["ace_step"]["ai_output"] is True and r["engines"]["demucs"]["licence"]["release_blocker"] is True
     assert SECRET not in json.dumps(r) and r["gaps"]
     pv = await t(c, "resource_provenance", track_id=2)
@@ -404,4 +429,18 @@ async def test_real_routers_voice_library_timeline(real_backend):
         up = await t(c, "timeline_propose_undo", project_id=pid)
         assert (await t(c, "timeline_apply_edit", project_id=pid, approval_id=up["approval_id"], expected_hash=up["change_hash"]))["applied"]
         assert httpx.get(f"{base}/api/projects/{pid}").json()["data"]["lanes"][0]["clips"][1]["timelineStart"] == 5.0
-        assert (await t(c, "library_get_track", track_id=1))["error"]["code"] == "NOT_FOUND"
+        assert (await t(c, "library_get_track", track_id=9999))["error"]["code"] == "NOT_FOUND"
+        # MCP-006 / LIB-002 on the real routers: add three tracks, reorder through MCP, stale revision refused, REST agrees
+        cid = next(x["id"] for x in httpx.get(f"{base}/api/collections").json()["data"] if x["name"] == "Real playlist")
+        for tid in (1, 2, 3):
+            ap = await t(c, "library_propose_change", kind="collection_add_track", collection_id=cid, track_id=tid)
+            assert (await t(c, "library_apply_change", approval_id=ap["approval_id"], expected_hash=ap["change_hash"]))["applied"]
+        assert httpx.get(f"{base}/api/collections").json()["data"][0]["track_ids"] == [1, 2, 3]
+        ro = await t(c, "library_propose_change", kind="collection_reorder", collection_id=cid, track_ids=[3, 1, 2])
+        stale = await t(c, "library_propose_change", kind="collection_reorder", collection_id=cid, track_ids=[2, 3, 1])
+        assert (await t(c, "library_apply_change", approval_id=ro["approval_id"], expected_hash=ro["change_hash"]))["applied"]
+        assert httpx.get(f"{base}/api/collections").json()["data"][0]["track_ids"] == [3, 1, 2]
+        rej = await t(c, "library_apply_change", approval_id=stale["approval_id"], expected_hash=stale["change_hash"])
+        assert rej["error"]["details"]["reason"] == "STALE_REVISION" and httpx.get(f"{base}/api/collections").json()["data"][0]["track_ids"] == [3, 1, 2]
+        page1 = await t(c, "collections_list", limit=1)
+        assert page1["total"] >= 1 and len(page1["collections"]) == 1

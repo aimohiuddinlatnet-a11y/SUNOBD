@@ -105,6 +105,27 @@
    ],
    "optional": []
   },
+  "add_lane": {
+   "required": [
+    "lane_id",
+    "name",
+    "kind"
+   ],
+   "optional": []
+  },
+  "add_note_clip": {
+   "required": [
+    "lane_id",
+    "new_clip_id",
+    "timeline_start",
+    "bars",
+    "pattern"
+   ],
+   "optional": [
+    "root",
+    "mode"
+   ]
+  },
   "set_loop_region": {
    "required": [
     "enabled",
@@ -137,6 +158,25 @@
     "mix"
    ],
    "optional": []
+  },
+  "set_lane_effect": {
+   "required": [
+    "lane_id",
+    "effect",
+    "enabled"
+   ],
+   "optional": [
+    "filter_type",
+    "frequency",
+    "resonance",
+    "amount",
+    "mix",
+    "time",
+    "feedback",
+    "rate",
+    "depth",
+    "bits"
+   ]
   },
   "set_lane_gate": {
    "required": [
@@ -398,6 +438,97 @@
   },
   "route": {
    "kind": "id"
+  },
+  "effect": {
+   "kind": "enum",
+   "values": [
+    "filter",
+    "distortion",
+    "delay",
+    "chorus",
+    "bitcrusher"
+   ]
+  },
+  "filter_type": {
+   "kind": "enum",
+   "values": [
+    "lowpass",
+    "highpass"
+   ]
+  },
+  "frequency": {
+   "kind": "num",
+   "lo": 20,
+   "hi": 20000
+  },
+  "resonance": {
+   "kind": "num",
+   "lo": 0.1,
+   "hi": 20
+  },
+  "amount": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 1
+  },
+  "time": {
+   "kind": "num",
+   "lo": 0.01,
+   "hi": 1.5
+  },
+  "feedback": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 0.9
+  },
+  "rate": {
+   "kind": "num",
+   "lo": 0.1,
+   "hi": 10
+  },
+  "depth": {
+   "kind": "num",
+   "lo": 0,
+   "hi": 0.01
+  },
+  "bits": {
+   "kind": "num",
+   "lo": 1,
+   "hi": 16
+  },
+  "kind": {
+   "kind": "enum",
+   "values": [
+    "instrument",
+    "drums"
+   ]
+  },
+  "pattern": {
+   "kind": "enum",
+   "values": [
+    "chords",
+    "bass",
+    "arpeggio",
+    "drums_basic",
+    "drums_four"
+   ]
+  },
+  "mode": {
+   "kind": "enum",
+   "values": [
+    "major",
+    "minor"
+   ]
+  },
+  "root": {
+   "kind": "num",
+   "lo": 24,
+   "hi": 96
+  },
+  "bars": {
+   "kind": "num",
+   "lo": 1,
+   "hi": 32
   }
  }
 }

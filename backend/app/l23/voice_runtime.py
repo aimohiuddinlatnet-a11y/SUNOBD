@@ -207,9 +207,9 @@ class SubprocessAdapter:
         a = self.check()
         if not a["available"]:
             raise L23Error(ErrorCode.NOT_AVAILABLE, f"{self.name} runtime not available: " + "; ".join(a["missing"]))
-        # The worker protocol is defined in docs/VOICE_RUNTIME_DECISION.md; the worker itself is not written until the
-        # weights are approved, so availability() above always refuses today.
-        raise L23Error(ErrorCode.NOT_AVAILABLE, f"{self.name} worker execution is not implemented yet")
+        # scripts/voice_worker_rvc.py exists (JSON-lines protocol, gates, weights_only) but its real inference backend is
+        # deliberately not wired until the owner approves weights (docs/RVC_INSTALL_PLAN.md): no silent fallback.
+        raise L23Error(ErrorCode.NOT_AVAILABLE, f"{self.name} inference is not wired yet (worker gate only)")
 
 
 _registry: dict[str, VoiceAdapter] = {}

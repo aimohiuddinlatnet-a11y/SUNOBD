@@ -287,6 +287,10 @@ async function startSetup() {
 }
 
 function registerIpc() {
+  ipcMain.on('l23:bootstrap-token', (event) => {
+    const url = event.senderFrame && event.senderFrame.url ? event.senderFrame.url : '';
+    event.returnValue = server && server.url && server.uiSession && url.startsWith(server.url) ? server.uiSession.bootstrap : '';
+  });
   ipcMain.handle('setup:context', async () => {
     const plan = await describePlan(ctx);
     const always = plan.filter((c) => ['uv', 'ffmpeg', 'backend-env', 'ace-step', 'ace-models'].includes(c.id));

@@ -86,12 +86,20 @@ def _ffmpeg_check(path: Path) -> dict:
     ff = get_ffmpeg_bin()
     if not ff:
         raise AudioInvalid("no audio decoder is available to verify this file (install ffmpeg)")
-    r = subprocess.run([ff, "-hide_banner", "-v", "error", "-i", str(path), "-f", "null", "-"],
+    r = subprocess.run([ff, "-hide_banner", "-v", "error", "-nostats", "-progress", "pipe:1", "-i", str(path), "-f", "null", "-"],
                        capture_output=True, timeout=300)
     if r.returncode != 0 or r.stderr.strip():
         msg = (r.stderr.decode("utf-8", "replace").strip().splitlines() or ["decode failed"])[-1][:120]
         raise AudioInvalid(f"the file is not valid audio ({msg})")
-    return {"decoder": "ffmpeg"}
+    facts: dict = {"decoder": "ffmpeg"}
+    for line in reversed(r.stdout.decode("utf-8", "replace").splitlines()):  # REF-001: the decoded length (M4A has no libsndfile facts)
+        if line.startswith("out_time_us="):
+            try:
+                facts["duration_s"] = round(int(line.split("=", 1)[1]) / 1e6, 3)
+            except ValueError:
+                pass
+            break
+    return facts
 
 
 # containers libsndfile does not read: decoded by the fixed-argument ffmpeg check (M4A from uploads)

@@ -182,7 +182,55 @@ def get_db() -> sqlite3.Connection:
             " added_at TEXT NOT NULL)"
         )
         _db.commit()
+        _ensure_library_schema(_db)
     return _db
+
+
+def _ensure_library_schema(c: sqlite3.Connection) -> None:
+    """Library/project additions (DAW-012, LIB-002..005): saved project revisions, folders, ordered playlists/albums,
+    track descriptions and metadata revisions. Additive only; old databases are upgraded in place."""
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS project_revisions ("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,"
+        " created_at TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'save', name TEXT NOT NULL DEFAULT '',"
+        " data_json TEXT NOT NULL, sha256 TEXT NOT NULL)"
+    )
+    c.execute("CREATE INDEX IF NOT EXISTS idx_project_revisions_project ON project_revisions(project_id, id DESC)")
+    c.execute("CREATE TABLE IF NOT EXISTS folders (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL,"
+              " name TEXT NOT NULL, parent_id INTEGER REFERENCES folders(id) ON DELETE SET NULL)")
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS track_revisions ("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " track_id INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,"
+        " created_at TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',"
+        " tags_json TEXT NOT NULL DEFAULT '[]')"
+    )
+    c.execute("CREATE INDEX IF NOT EXISTS idx_track_revisions_track ON track_revisions(track_id, id DESC)")
+    pcols = {r["name"] for r in c.execute("PRAGMA table_info(projects)").fetchall()}
+    if "folder_id" not in pcols:
+        c.execute("ALTER TABLE projects ADD COLUMN folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL")
+    tcols = {r["name"] for r in c.execute("PRAGMA table_info(tracks)").fetchall()}
+    if "description" not in tcols:
+        c.execute("ALTER TABLE tracks ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+    ccols = {r["name"] for r in c.execute("PRAGMA table_info(collection_tracks)").fetchall()}
+    if "position" not in ccols:
+        c.execute("ALTER TABLE collection_tracks ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
+        # keep the order the lists already had (added_at, then track id)
+        for (cid,) in c.execute("SELECT id FROM collections").fetchall():
+            rows = c.execute("SELECT track_id FROM collection_tracks WHERE collection_id = ? ORDER BY added_at, track_id",
+                             (cid,)).fetchall()
+            for pos, r in enumerate(rows, 1):
+                c.execute("UPDATE collection_tracks SET position = ? WHERE collection_id = ? AND track_id = ?",
+                          (pos, cid, r["track_id"]))
+    kcols = {r["name"] for r in c.execute("PRAGMA table_info(collections)").fetchall()}
+    if "kind" not in kcols:
+        c.execute("ALTER TABLE collections ADD COLUMN kind TEXT NOT NULL DEFAULT 'playlist'")
+    if "artwork_track_id" not in kcols:
+        c.execute("ALTER TABLE collections ADD COLUMN artwork_track_id INTEGER")
+    if "description" not in kcols:
+        c.execute("ALTER TABLE collections ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+    c.commit()
 
 
 def model_dir(model: str) -> Path:
@@ -277,6 +325,117 @@ def set_track_favorite(track_id: int, favorite: bool) -> bool:
 
 
 @_locked
+def record_track_revision(track_id: int) -> Optional[int]:
+    """Keeps the track's current title/description/tags as a metadata revision (LIB-005); no-op when equal to the newest.
+    Called after an edit (and once before the first edit, so the original is recoverable)."""
+    row = get_track(track_id)
+    if not row:
+        return None
+    db = get_db()
+    tags = json.dumps(tags_by_track().get(track_id, []), ensure_ascii=False)
+    desc = row["description"] if "description" in row.keys() else ""
+    last = db.execute("SELECT title, description, tags_json FROM track_revisions WHERE track_id = ? ORDER BY id DESC LIMIT 1",
+                      (track_id,)).fetchone()
+    if last is not None and (last["title"], last["description"], last["tags_json"]) == (row["title"], desc, tags):
+        return None
+    cur = db.execute("INSERT INTO track_revisions (track_id, created_at, title, description, tags_json) VALUES (?, ?, ?, ?, ?)",
+                     (track_id, _now(), row["title"], desc, tags))
+    db.execute("DELETE FROM track_revisions WHERE track_id = ? AND id NOT IN ("
+               " SELECT id FROM track_revisions WHERE track_id = ? ORDER BY id DESC LIMIT 100)", (track_id, track_id))
+    db.commit()
+    return cur.lastrowid
+
+
+@_locked
+def list_track_revisions(track_id: int) -> list[sqlite3.Row]:
+    return get_db().execute("SELECT * FROM track_revisions WHERE track_id = ? ORDER BY id DESC", (track_id,)).fetchall()
+
+
+@_locked
+def set_track_description(track_id: int, description: str) -> bool:
+    db = get_db()
+    if not get_track(track_id):
+        return False
+    db.execute("UPDATE tracks SET description = ? WHERE id = ?", (description, track_id))
+    db.commit()
+    return True
+
+
+@_locked
+def set_collection_order(collection_id: int, track_ids: list[int]) -> bool:
+    """Reorders a collection: `track_ids` must be exactly its current members (any order). False when it is not."""
+    db = get_db()
+    members = [r["track_id"] for r in db.execute("SELECT track_id FROM collection_tracks WHERE collection_id = ?",
+                                                 (collection_id,)).fetchall()]
+    if sorted(members) != sorted(track_ids) or len(set(track_ids)) != len(track_ids):
+        return False
+    for pos, tid in enumerate(track_ids, 1):
+        db.execute("UPDATE collection_tracks SET position = ? WHERE collection_id = ? AND track_id = ?", (pos, collection_id, tid))
+    db.commit()
+    return True
+
+
+@_locked
+def update_collection_meta(collection_id: int, *, kind: Optional[str] = None, artwork_track_id: Optional[int] = None,
+                           description: Optional[str] = None, clear_artwork: bool = False) -> bool:
+    db = get_db()
+    if not db.execute("SELECT 1 FROM collections WHERE id = ?", (collection_id,)).fetchone():
+        return False
+    if kind is not None:
+        db.execute("UPDATE collections SET kind = ? WHERE id = ?", (kind, collection_id))
+    if description is not None:
+        db.execute("UPDATE collections SET description = ? WHERE id = ?", (description, collection_id))
+    if clear_artwork:
+        db.execute("UPDATE collections SET artwork_track_id = NULL WHERE id = ?", (collection_id,))
+    elif artwork_track_id is not None:
+        db.execute("UPDATE collections SET artwork_track_id = ? WHERE id = ?", (artwork_track_id, collection_id))
+    db.commit()
+    return True
+
+
+@_locked
+def list_folders() -> list[dict]:
+    return [dict(r) for r in get_db().execute("SELECT id, created_at, name, parent_id FROM folders ORDER BY name COLLATE NOCASE, id").fetchall()]
+
+
+@_locked
+def insert_folder(name: str, parent_id: Optional[int] = None) -> int:
+    db = get_db()
+    cur = db.execute("INSERT INTO folders (created_at, name, parent_id) VALUES (?, ?, ?)", (_now(), name, parent_id))
+    db.commit()
+    return cur.lastrowid
+
+
+@_locked
+def rename_folder(folder_id: int, name: str) -> bool:
+    db = get_db()
+    cur = db.execute("UPDATE folders SET name = ? WHERE id = ?", (name, folder_id))
+    db.commit()
+    return cur.rowcount > 0
+
+
+@_locked
+def delete_folder(folder_id: int) -> bool:
+    """Projects inside go back to the top level (ON DELETE SET NULL); they are never deleted with the folder."""
+    db = get_db()
+    cur = db.execute("DELETE FROM folders WHERE id = ?", (folder_id,))
+    db.commit()
+    return cur.rowcount > 0
+
+
+@_locked
+def set_project_folder(project_id: int, folder_id: Optional[int]) -> bool:
+    db = get_db()
+    if not get_project(project_id):
+        return False
+    if folder_id is not None and not db.execute("SELECT 1 FROM folders WHERE id = ?", (folder_id,)).fetchone():
+        return False
+    db.execute("UPDATE projects SET folder_id = ? WHERE id = ?", (folder_id, project_id))
+    db.commit()
+    return True
+
+
+@_locked
 def set_track_cover(track_id: int, path: Optional[Path]) -> bool:
     """Points the track at its cover PNG (None: no cover). False when the track does not exist."""
     db = get_db()
@@ -325,11 +484,12 @@ def list_collections() -> list[dict]:
     # A track in the trash is not counted as a member (it is back in the collection when restored).
     for r in db.execute(
         "SELECT ct.collection_id, ct.track_id FROM collection_tracks ct JOIN tracks t ON t.id = ct.track_id"
-        " WHERE t.deleted_at IS NULL ORDER BY ct.added_at, ct.track_id"
+        " WHERE t.deleted_at IS NULL ORDER BY ct.position, ct.added_at, ct.track_id"
     ).fetchall():
         members.setdefault(r["collection_id"], []).append(r["track_id"])
     return [
-        {"id": r["id"], "name": r["name"], "created_at": r["created_at"], "track_ids": members.get(r["id"], [])}
+        {"id": r["id"], "name": r["name"], "created_at": r["created_at"], "track_ids": members.get(r["id"], []),
+         "kind": r["kind"], "artwork_track_id": r["artwork_track_id"], "description": r["description"]}
         for r in db.execute("SELECT * FROM collections ORDER BY id").fetchall()
     ]
 
@@ -370,7 +530,10 @@ def set_collection_track(collection_id: int, track_id: int, present: bool) -> bo
     if not get_track(track_id) or not db.execute("SELECT 1 FROM collections WHERE id = ?", (collection_id,)).fetchone():
         return False
     if present:
-        db.execute("INSERT OR IGNORE INTO collection_tracks (collection_id, track_id, added_at) VALUES (?, ?, ?)", (collection_id, track_id, _now()))
+        nxt = db.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM collection_tracks WHERE collection_id = ?",
+                         (collection_id,)).fetchone()[0]
+        db.execute("INSERT OR IGNORE INTO collection_tracks (collection_id, track_id, added_at, position) VALUES (?, ?, ?, ?)",
+                   (collection_id, track_id, _now(), nxt))
     else:
         db.execute("DELETE FROM collection_tracks WHERE collection_id = ? AND track_id = ?", (collection_id, track_id))
     db.commit()
@@ -449,21 +612,98 @@ def delete_track_midi(track_id: int) -> bool:
 
 
 @_locked
-def insert_project(*, name: str, data: dict) -> int:
+def insert_project(*, name: str, data: dict, folder_id: Optional[int] = None) -> int:
     db = get_db()
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    data_json = json.dumps(data, ensure_ascii=False)
     cur = db.execute(
-        "INSERT INTO projects (created_at, updated_at, name, data_json) VALUES (?, ?, ?, ?)",
-        (now, now, name, json.dumps(data, ensure_ascii=False)),
+        "INSERT INTO projects (created_at, updated_at, name, data_json, folder_id) VALUES (?, ?, ?, ?, ?)",
+        (now, now, name, data_json, folder_id),
     )
+    _record_revision(cur.lastrowid, name, data_json, "create")
     db.commit()
     return cur.lastrowid
+
+
+# Saved states of a project (DAW-012): every save that changes the project keeps its state, newest REVISION_KEEP stay.
+REVISION_KEEP = 100
+AUTOSAVE_KEEP = 10
+
+
+def _record_revision(project_id: int, name: str, data_json: str, source: str) -> Optional[int]:
+    """Keeps a state of the project as a revision (not when it equals the newest one of the same source family).
+    Caller commits. Returns the revision id or None when nothing new."""
+    import hashlib
+    db = get_db()
+    sha = hashlib.sha256(data_json.encode("utf-8")).hexdigest()
+    last = db.execute("SELECT sha256, name, source FROM project_revisions WHERE project_id = ? AND source != 'autosave'"
+                      " ORDER BY id DESC LIMIT 1", (project_id,)).fetchone() if source != "autosave" else \
+        db.execute("SELECT sha256, name, source FROM project_revisions WHERE project_id = ? ORDER BY id DESC LIMIT 1",
+                   (project_id,)).fetchone()
+    if last is not None and last["sha256"] == sha and last["name"] == name:
+        return None
+    cur = db.execute("INSERT INTO project_revisions (project_id, created_at, source, name, data_json, sha256)"
+                     " VALUES (?, ?, ?, ?, ?, ?)", (project_id, _now(), source, name, data_json, sha))
+    # retention: autosaves are thinned harder than deliberate saves
+    db.execute("DELETE FROM project_revisions WHERE project_id = ? AND source = 'autosave' AND id NOT IN ("
+               " SELECT id FROM project_revisions WHERE project_id = ? AND source = 'autosave' ORDER BY id DESC LIMIT ?)",
+               (project_id, project_id, AUTOSAVE_KEEP))
+    db.execute("DELETE FROM project_revisions WHERE project_id = ? AND id NOT IN ("
+               " SELECT id FROM project_revisions WHERE project_id = ? ORDER BY id DESC LIMIT ?)",
+               (project_id, project_id, REVISION_KEEP))
+    return cur.lastrowid
+
+
+@_locked
+def list_project_revisions(project_id: int, include_autosave: bool = True) -> list[sqlite3.Row]:
+    q = "SELECT id, project_id, created_at, source, name, sha256, length(data_json) AS size FROM project_revisions WHERE project_id = ?"
+    if not include_autosave:
+        q += " AND source != 'autosave'"
+    return get_db().execute(q + " ORDER BY id DESC", (project_id,)).fetchall()
+
+
+@_locked
+def get_project_revision(project_id: int, revision_id: int) -> Optional[sqlite3.Row]:
+    return get_db().execute("SELECT * FROM project_revisions WHERE project_id = ? AND id = ?", (project_id, revision_id)).fetchone()
+
+
+@_locked
+def autosave_project(project_id: int, name: str, data: dict) -> Optional[int]:
+    """A server-side autosave: kept as an 'autosave' revision, the saved project itself is not changed."""
+    if not get_project(project_id):
+        return None
+    rid = _record_revision(project_id, name, json.dumps(data, ensure_ascii=False), "autosave")
+    get_db().commit()
+    return rid
+
+
+@_locked
+def latest_autosave(project_id: int) -> Optional[sqlite3.Row]:
+    """The newest autosave revision when it is newer than the saved project and differs from it, else None."""
+    row = get_project(project_id)
+    if not row:
+        return None
+    rev = get_db().execute("SELECT * FROM project_revisions WHERE project_id = ? AND source = 'autosave' ORDER BY id DESC LIMIT 1",
+                           (project_id,)).fetchone()
+    if rev is None or rev["created_at"] < row["updated_at"]:
+        return None
+    return None if rev["data_json"] == row["data_json"] else rev
+
+
+@_locked
+def restore_project_revision(project_id: int, revision_id: int) -> bool:
+    """Makes a kept state the project's current one (itself recorded as a new 'restore' revision, so it can be undone)."""
+    rev = get_project_revision(project_id, revision_id)
+    if rev is None or not get_project(project_id):
+        return False
+    update_project(project_id, name=rev["name"], data=json.loads(rev["data_json"]), source="restore")
+    return True
 
 
 @_locked
 def list_projects() -> list[sqlite3.Row]:
     db = get_db()
-    return db.execute("SELECT id, created_at, updated_at, name FROM projects ORDER BY updated_at DESC").fetchall()
+    return db.execute("SELECT id, created_at, updated_at, name, folder_id FROM projects ORDER BY updated_at DESC").fetchall()
 
 
 @_locked
@@ -473,7 +713,7 @@ def get_project(project_id: int) -> Optional[sqlite3.Row]:
 
 
 @_locked
-def update_project(project_id: int, *, name: Optional[str], data: Optional[dict]) -> None:
+def update_project(project_id: int, *, name: Optional[str], data: Optional[dict], source: str = "save") -> None:
     db = get_db()
     row = get_project(project_id)
     if not row:
@@ -485,6 +725,7 @@ def update_project(project_id: int, *, name: Optional[str], data: Optional[dict]
         "UPDATE projects SET name = ?, data_json = ?, updated_at = ? WHERE id = ?",
         (new_name, new_data_json, now, project_id),
     )
+    _record_revision(project_id, new_name, new_data_json, source)
     db.commit()
 
 
@@ -847,7 +1088,10 @@ def _bulk_apply_locked(ids: list[int], action: str, *, tag: Optional[str] = None
             elif action == "untag":
                 db.execute("DELETE FROM track_tags WHERE track_id = ? AND tag = ?", (tid, tag))
             elif action == "collect":
-                db.execute("INSERT OR IGNORE INTO collection_tracks (collection_id, track_id, added_at) VALUES (?, ?, ?)", (collection_id, tid, now))
+                nxt = db.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM collection_tracks WHERE collection_id = ?",
+                                 (collection_id,)).fetchone()[0]
+                db.execute("INSERT OR IGNORE INTO collection_tracks (collection_id, track_id, added_at, position) VALUES (?, ?, ?, ?)",
+                           (collection_id, tid, now, nxt))
             elif action == "uncollect":
                 db.execute("DELETE FROM collection_tracks WHERE collection_id = ? AND track_id = ?", (collection_id, tid))
             elif action == "purge":

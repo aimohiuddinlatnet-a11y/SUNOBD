@@ -18,7 +18,7 @@ from typing import Any, Optional
 import httpx
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 
-from .. import ace_checks, audiocheck, db, engine_settings, gen_queue
+from .. import ace_checks, audiocheck, db, engine_settings, gen_queue, preflight
 from ..gen_queue import queue
 from ..l23 import trust as l23_trust
 from ..l23 import wiring as l23_wiring  # rights + idempotency hooks (app/l23/wiring.py)
@@ -154,6 +154,13 @@ async def submit(spec: Optional[str] = Form(None), audio: Optional[UploadFile] =
                  idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
                  ui_session: Optional[str] = Header(None, alias=l23_trust.UI_SESSION_HEADER)):
     engine, entries = _parse_spec(spec)
+    # GPU-009: actual free VRAM / RAM / disk admission; refused with a structured, readable body (409 INSUFFICIENT_RESOURCES)
+    try:
+        await asyncio.to_thread(preflight.require, engine)
+    except preflight.ResourcesInsufficient as exc:
+        raise HTTPException(status_code=409, detail={"code": "INSUFFICIENT_RESOURCES", "message": str(exc),
+                                                     "problems": exc.report["problems"], "have": exc.report["have"],
+                                                     "needs": exc.report["needs"]}) from exc
     ref: Optional[tuple[bytes, str]] = None
     if audio is not None and audio.filename is not None:
         check_upload_size(audio)
@@ -182,6 +189,12 @@ async def submit(spec: Optional[str] = Form(None), audio: Optional[UploadFile] =
     marks = db.collection_ids_by_track()
     tags = db.tags_by_track()
     return {"jobs": [_job_dict(db.get_job(i), marks, tags) for i in ids]}
+
+
+@router.get("/preflight")
+async def preflight_report(engine: str = "ace_step"):
+    """What a job on this engine would be checked against right now (free VRAM / RAM / disk)."""
+    return await asyncio.to_thread(preflight.check, engine)
 
 
 @router.get("")

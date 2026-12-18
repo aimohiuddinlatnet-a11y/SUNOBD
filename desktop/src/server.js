@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const net = require('node:net');
@@ -47,7 +48,7 @@ function offlineUvEnv(setupComplete) {
 }
 
 /** Environment of the backend and, through it, of the model servers it starts. */
-function backendEnv({ L, manifest, platform, storageFile, installDir, setupComplete }) {
+function backendEnv({ L, manifest, platform, storageFile, installDir, setupComplete, uiSession }) {
   const sep = path.delimiter;
   const ffmpegBin = path.dirname(ffmpegExecutable(L, manifest, platform));
   const pathParts = [L.uvDir, ffmpegBin, L.yue2Bin, process.env.PATH || ''];
@@ -69,6 +70,10 @@ function backendEnv({ L, manifest, platform, storageFile, installDir, setupCompl
     // and the dev-server ports) is on by default here. A developer who needs the old check sets REMIQORA_STRICT_ORIGIN=0.
     // Dev runs of the backend (run.bat, dev.sh, uvicorn by hand) do not go through this and keep the lenient default.
     REMIQORA_STRICT_ORIGIN: process.env.REMIQORA_STRICT_ORIGIN || '1',
+    // SYS-007: per-launch rights secret + bootstrap token, generated here and delivered to the window only over Electron IPC
+    // (preload). The backend then refuses POST /api/l23/ui-session without the token, so a local process that merely forges
+    // an Origin header cannot obtain the secret.
+    ...(uiSession ? { L23_UI_SESSION_SECRET: uiSession.secret, L23_UI_BOOTSTRAP_TOKEN: uiSession.bootstrap } : {}),
     ACE_STEP_DIR: L.aceStep,
     YUE2_DIR: L.yue2,
     DEMUCS_DIR: L.demucs,
@@ -97,6 +102,7 @@ class BackendServer extends EventEmitter {
     this.url = null;
     this.port = null;
     this.pendingOptional = [];
+    this.uiSession = { secret: crypto.randomBytes(32).toString('base64url'), bootstrap: crypto.randomBytes(32).toString('base64url') };
   }
 
   async start({ timeoutMs = 90000, preferredPort } = {}) {
@@ -118,7 +124,7 @@ class BackendServer extends EventEmitter {
 
     const child = spawnTree(L.backendPython, ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(port)], {
       cwd: resources.backend,
-      env: backendEnv({ ...this.ctx, setupComplete }),
+      env: backendEnv({ ...this.ctx, setupComplete, uiSession: this.uiSession }),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     this.child = child;

@@ -86,6 +86,9 @@ _YUE2_MODELS = YUE2_DIR / "models"
 # Separate uv-managed venv for Demucs (stem separation) - not a "model" in
 # MODELS below since it's a one-shot CLI job, not a persistent HTTP server.
 DEMUCS_DIR = _env_path("DEMUCS_DIR", str(_REPO / "external" / "Demucs"))
+# Optional: a working venv to run Demucs in instead of DEMUCS_DIR/.venv (uv's UV_PROJECT_ENVIRONMENT). Unset in the
+# packaged app; a dev box whose original venv is damaged points it at a rebuilt one (e.g. `.venv-new`) via backend/.env.
+DEMUCS_VENV = os.getenv("DEMUCS_VENV", "").strip()
 # Stable Audio 3: our own small HTTP server (external/sa3-server, a uv project) around
 # Stability's package. Weights live in the Hugging Face cache, see features.has_stable_audio.
 STABLE_AUDIO_DIR = _env_path("STABLE_AUDIO_DIR", str(_REPO / "external" / "sa3-server"))
@@ -161,7 +164,20 @@ CUDA_BIN_DIR = _env_path("CUDA_BIN_DIR", r"C:\Program Files\NVIDIA GPU Computing
 CUDA_BIN64_DIR = CUDA_BIN_DIR / "x64"
 
 UV_BIN = os.getenv("UV_BIN", "uv")
-ACE_STEP_DEVICE = os.getenv("ACE_STEP_DEVICE", "").strip()
+def _gpu_pref() -> str:
+    """The GPU the owner picked in Settings (GPU-021): data/gpu_device.json {"device": "<index or GPU-uuid>"}. An engine's own
+    *_DEVICE environment variable still wins. Validated against nvidia-smi when an engine starts (app/gpu_select.py)."""
+    import json as _json
+    base = os.getenv("REMIQORA_DATA_DIR") or str(Path(__file__).resolve().parent.parent / "data")
+    try:
+        return str(_json.loads((Path(base) / "gpu_device.json").read_text(encoding="utf-8")).get("device") or "").strip()
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+_GPU_PREF = _gpu_pref()
+
+ACE_STEP_DEVICE = os.getenv("ACE_STEP_DEVICE", "").strip() or _GPU_PREF
 ACE_STEP_API_PORT = int(os.getenv("ACE_STEP_API_PORT", "8001"))
 # Checkpoint folder names under ACE_STEP_DIR/checkpoints. acestep-api has no
 # DiT CLI flag; it reads ACESTEP_CONFIG_PATH and otherwise loads turbo.
@@ -192,9 +208,9 @@ def _ace_offload_dit() -> bool:
 ACE_STEP_OFFLOAD_DIT = _ace_offload_dit()
 YUE2_SERVER_PORT = int(os.getenv("YUE2_SERVER_PORT", "8080"))
 YUE2_SERVER_HOST = os.getenv("YUE2_SERVER_HOST", "127.0.0.1")
-YUE2_DEVICE = os.getenv("YUE2_DEVICE", "").strip()
+YUE2_DEVICE = os.getenv("YUE2_DEVICE", "").strip() or _GPU_PREF
 STABLE_AUDIO_API_PORT = int(os.getenv("STABLE_AUDIO_API_PORT", "8002"))
-STABLE_AUDIO_DEVICE = os.getenv("STABLE_AUDIO_DEVICE", "").strip()
+STABLE_AUDIO_DEVICE = os.getenv("STABLE_AUDIO_DEVICE", "").strip() or _GPU_PREF
 # A second sa3-server on the CPU for the editor's Samples panel (app/sfx_cpu.py): it runs next to whatever
 # engine holds the GPU. Off until switched on in the panel's settings.
 STABLE_AUDIO_CPU_PORT = int(os.getenv("STABLE_AUDIO_CPU_PORT", "8003"))
@@ -207,7 +223,7 @@ COVER_SERVER_PORT = int(os.getenv("COVER_SERVER_PORT", "8005"))
 # (git-ignored; a junction to a bigger drive works); the desktop app points ACE_MUSIC_DIR at its own copy.
 ACE_MUSIC_DIR = _env_path("ACE_MUSIC_DIR", str(Path(__file__).resolve().parents[2] / "external" / "acemusic"))
 ACE_MUSIC_PORT = int(os.getenv("ACE_MUSIC_PORT", "8006"))
-ACE_MUSIC_DEVICE = os.getenv("ACE_MUSIC_DEVICE", "").strip()
+ACE_MUSIC_DEVICE = os.getenv("ACE_MUSIC_DEVICE", "").strip() or _GPU_PREF
 # Apple silicon (macOS) runs all three of ACE Music's models on MLX: the executor's `--backend mlx --lm-backend mlx`,
 # its `--extra mlx` environment, and the language model MLX quantized ahead of time (models/lm-mlx-4bit) with the draft
 # model (models/drafter). There is no other runtime to choose there (engine_settings: the `lm` choice is fixed).

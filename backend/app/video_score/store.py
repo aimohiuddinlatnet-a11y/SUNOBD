@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import sqlite3
 import uuid
 from typing import Any, Iterator, Optional
@@ -228,8 +229,31 @@ _ASSET_COLS = ("id", "created_at", "path", "sha256", "container", "video_codec",
 _PATH_COLS = ("path", "proxy_path", "thumbs_dir")
 
 
+_RELOC_SUBS = ("assets", "takes", "arrangements", "exports", "previews")
+
+
+def relocate_path(p: Optional[str]) -> Optional[str]:
+    """Return ``p`` unchanged if it exists. If the app-owned data root was moved (storage role migrate/relink) and ``p`` has
+    the app layout ``<sub>/<32 hex id>/...`` it is re-based onto the current data root when that file exists there."""
+    if not p or os.path.exists(p):
+        return p
+    try:
+        from pathlib import PurePath
+        from . import jobs
+        parts = PurePath(p).parts
+        hexid = set("0123456789abcdef")
+        for i in range(len(parts) - 2, -1, -1):
+            nxt = parts[i + 1]
+            if parts[i] in _RELOC_SUBS and len(nxt) == 32 and set(nxt) <= hexid:
+                cand = jobs.data_root().joinpath(*parts[i:])
+                return str(cand) if cand.exists() else p
+    except (OSError, ValueError):
+        pass
+    return p
+
+
 def _asset_dict(r: sqlite3.Row, include_path: bool) -> dict:
-    d = {k: r[k] for k in _ASSET_COLS}
+    d = {k: (relocate_path(r[k]) if include_path and k in _PATH_COLS else r[k]) for k in _ASSET_COLS}
     d["vfr"], d["audio_present"] = bool(d["vfr"]), bool(d["audio_present"])
     d["schema_version"] = SCHEMA_VERSION
     if not include_path:
@@ -456,7 +480,7 @@ def get_take(take_id: str, include_path: bool = False) -> Optional[dict]:
          "ace_model": r["ace_model"], "params": json.loads(r["params_json"]), "seed": r["seed"],
          "onsets": json.loads(r["onsets_json"]), "beats": json.loads(r["beats_json"]), "created_at": r["created_at"]}
     if include_path:
-        d["audio_path"] = r["audio_path"]
+        d["audio_path"] = relocate_path(r["audio_path"])
     return d
 
 

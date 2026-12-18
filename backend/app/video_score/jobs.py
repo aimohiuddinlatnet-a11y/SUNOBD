@@ -191,7 +191,7 @@ def get_artifact(artifact_id: str, include_path: bool = False) -> Optional[dict]
          "kind": r["kind"], "name": r["name"], "bytes": r["bytes"], "sha256": r["sha256"],
          "meta": json.loads(r["meta_json"]), "created_at": r["created_at"]}
     if include_path:
-        d["path"] = r["path"]
+        d["path"] = store.relocate_path(r["path"])
     return d
 
 

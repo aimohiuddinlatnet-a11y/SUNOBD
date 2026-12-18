@@ -129,6 +129,12 @@ def _file(path: Path, root: Path, *, media_type: Optional[str] = None, filename:
 
 
 # --- status ----------------------------------------------------------------------------------------------------
+def _vlm_weights() -> dict:
+    import os
+    from .analysis import vlm as _vlm
+    return _vlm.weights_status(jobs.config.vlm_model_dir or os.environ.get("VS_VLM_MODEL_DIR"))
+
+
 @router.get("/status")
 def status():
     pid, holder = gpu.read_lock(gpu.DEFAULT_LOCK) if gpu.DEFAULT_LOCK.exists() else (0, "")
@@ -138,7 +144,8 @@ def status():
         gpu_gate={"held": bool(pid and gpu.pid_alive(pid)), "holder": holder if pid and gpu.pid_alive(pid) else ""},
         generation={"adapter": getattr(adapter, "label", "ace-step-harness"),
                     "real": bool(getattr(adapter, "is_real", True))},
-        vlm={"stub": jobs.config.vlm_stub, "model_configured": bool(jobs.config.vlm_model_dir)},
+        vlm={"stub": jobs.config.vlm_stub, "model_configured": bool(jobs.config.vlm_model_dir),
+             "weights": _vlm_weights()},
         queue=jobs.concurrency_stats(), ffmpeg=vs_export.export_capabilities(),
         media_roots=len(jobs.media_roots()) - 1, network_egress=False)
 

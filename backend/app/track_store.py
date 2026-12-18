@@ -12,6 +12,7 @@ import uuid
 import sqlite3
 import time
 from pathlib import Path
+import unicodedata
 from typing import Any, BinaryIO, Optional, Union
 
 from . import db
@@ -21,9 +22,22 @@ ALLOWED_AUDIO_EXT = {"wav", "mp3", "flac"}
 log = logging.getLogger("track_store")
 
 
+def keep_word_char(ch: str) -> bool:
+    """Letters, digits and combining marks (Mn/Mc/Me). Python's \\w drops the marks, which mangles Bangla, Hindi, Thai and
+    Arabic names (SYS-010: "গান" became "গ_ন")."""
+    return ch == "_" or ch.isalnum() or unicodedata.category(ch)[0] == "M"
+
+
 def _sanitize(text: str) -> str:
-    text = re.sub(r"\W+", "_", (text or "")[:40], flags=re.UNICODE)
-    return text.strip("_") or "track"
+    out, gap = [], False
+    for ch in (text or "")[:40]:
+        if keep_word_char(ch):
+            out.append(ch)
+            gap = False
+        elif not gap:
+            out.append("_")
+            gap = True
+    return "".join(out).strip("_") or "track"
 
 
 def _create_unique(target_dir: Path, base: str, ext: str, with_abc: bool):

@@ -244,3 +244,36 @@ def analyze_scenes(scenes: list[dict], *, model_dir: Optional[Path | str] = None
     return {"stub": is_stub, "source": source, "scenes": clean, "rejected": rejected,
             "elapsed_s": round(time.time() - t0, 3), "load_s": res.get("load_s"),
             "vram_peak_mb": vram if isinstance(vram, int) else None}
+
+
+# ---- weights presence (no download, no hashing: sizes pinned to the desktop manifest revision) ------------------
+EXPECTED_WEIGHT_FILES = {
+    "config.json": 1505, "generation_config.json": 269, "merges.txt": 1671839,
+    "model-00001-of-00002.safetensors": 4967229296, "model-00002-of-00002.safetensors": 3908490048,
+    "model.safetensors.index.json": 64742, "preprocessor_config.json": 390, "tokenizer.json": 7032403,
+    "tokenizer_config.json": 10868, "video_preprocessor_config.json": 385, "vocab.json": 2776833,
+}
+
+
+def weights_status(model_dir: Optional[Path | str]) -> dict:
+    """Presence/size check of the pinned Qwen3-VL-4B-Instruct files. Never discloses paths, never touches the network.
+
+    ``complete`` means every pinned file exists with the pinned size (sha256 is verified by the installer part, not here).
+    """
+    out = {"model": "Qwen/Qwen3-VL-4B-Instruct", "configured": bool(model_dir), "present": False, "complete": False,
+           "missing": [], "wrong_size": [], "bytes_present": 0, "bytes_expected": sum(EXPECTED_WEIGHT_FILES.values())}
+    if not model_dir:
+        return out
+    d = Path(model_dir)
+    out["present"] = d.is_dir()
+    for name, size in EXPECTED_WEIGHT_FILES.items():
+        try:
+            n = (d / name).stat().st_size
+        except OSError:
+            out["missing"].append(name)
+            continue
+        out["bytes_present"] += n
+        if n != size:
+            out["wrong_size"].append(name)
+    out["complete"] = out["present"] and not out["missing"] and not out["wrong_size"]
+    return out

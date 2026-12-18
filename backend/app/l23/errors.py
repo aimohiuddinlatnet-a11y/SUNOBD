@@ -42,6 +42,8 @@ class ErrorCode(str, Enum):
     LORA_UNAVAILABLE = "LORA_UNAVAILABLE"
     GPU_DEVICE_INVALID = "GPU_DEVICE_INVALID"
     FFMPEG_MISSING = "FFMPEG_MISSING"
+    OFFLINE_MODE = "OFFLINE_MODE"
+    MODEL_INTEGRITY = "MODEL_INTEGRITY"
 
 
 HTTP_STATUS = {
@@ -70,6 +72,8 @@ HTTP_STATUS = {
     ErrorCode.LORA_UNAVAILABLE: 503,
     ErrorCode.GPU_DEVICE_INVALID: 409,
     ErrorCode.FFMPEG_MISSING: 503,
+    ErrorCode.OFFLINE_MODE: 409,
+    ErrorCode.MODEL_INTEGRITY: 422,
 }
 
 DEFAULT_HINTS = {
@@ -98,6 +102,8 @@ DEFAULT_HINTS = {
     ErrorCode.LORA_UNAVAILABLE: "The LoRA could not be loaded or unloaded on ACE-Step; restart the engine from the Models page and retry. Nothing was generated with the LoRA.",
     ErrorCode.GPU_DEVICE_INVALID: "Set the engine's device to a GPU index or GPU-<uuid> that nvidia-smi lists (or clear the setting), then restart the engine.",
     ErrorCode.FFMPEG_MISSING: "Install ffmpeg, put its bin folder on PATH or set FFMPEG_BIN_DIR, then retry. WAV needs no ffmpeg.",
+    ErrorCode.OFFLINE_MODE: "Offline mode blocks network access. Turn it off in Settings if you want this download or login.",
+    ErrorCode.MODEL_INTEGRITY: "A downloaded model file failed its size or sha256 check and was discarded; nothing was installed. Retry, or roll back to the previous version.",
 }
 
 # --- redaction -------------------------------------------------------------------------------------------------

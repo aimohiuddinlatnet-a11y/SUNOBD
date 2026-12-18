@@ -31,6 +31,9 @@ contextBridge.exposeInMainWorld('remiqora', {
     choose: () => ipcRenderer.invoke('storage:choose'),
     set: (picked) => ipcRenderer.invoke('storage:set', picked),
   },
+  // SYS-007: the per-launch token that lets the served UI fetch the rights session secret (main answers only a frame
+  // that shows our own backend, never a web page). Not available in the setup page.
+  l23Bootstrap: () => ipcRenderer.sendSync('l23:bootstrap-token'),
   onEvent: (callback) => {
     const handler = (_event, payload) => callback(payload);
     ipcRenderer.on('setup:event', handler);

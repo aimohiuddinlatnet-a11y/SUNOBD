@@ -25,7 +25,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from . import config as _config
-from . import db, gpu_select
+from . import db, gpu_compat, gpu_select
 from .config import (ACE_MUSIC_MLX, ACE_STEP_DIR, ACE_STEP_DIT_MODEL, ACE_STEP_LM_MODEL, MODELS,
                      STABLE_AUDIO_PRELOAD, ProcessSpec)
 
@@ -180,6 +180,7 @@ def processes_for(model_id: str, overrides: dict[str, str] | None = None) -> lis
                       "ace_music": "ACE_MUSIC_DEVICE"}.get(model_id)
     if device_setting:  # D-007: an env-set GPU that nvidia-smi does not list is refused, not started
         gpu_select.require_device(model_id, getattr(_config, device_setting, ""))
+        gpu_compat.require_compatible(model_id)  # SYS-004: the installer's probe says this torch build / GPU cannot run kernels
     if model_id == "ace_step":
         s = {**get("ace_step"), **(overrides or {})}
         specs = [dataclasses.replace(p, cmd=_replace_arg(p.cmd, "--lm-model-path", s["lm_model"]),

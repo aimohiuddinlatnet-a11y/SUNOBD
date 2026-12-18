@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Body, Header, HTTPException
+from fastapi import APIRouter, Body, Depends, Header, HTTPException
 
-from .. import db
+from .. import db, local_perms
 from ..l23 import wiring as l23_wiring
 
 router = APIRouter(prefix="/api/collections", tags=["collections"])
@@ -41,7 +41,7 @@ async def rename_collection(collection_id: int, name: str = Body(..., embed=True
     return db.get_collection(collection_id)
 
 
-@router.delete("/{collection_id}")
+@router.delete("/{collection_id}", dependencies=[Depends(local_perms.guard("library.collection_delete"))])
 async def delete_collection(collection_id: int, x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor")):
     """Removes the collection; its tracks stay in the library."""
     if not db.delete_collection(collection_id):

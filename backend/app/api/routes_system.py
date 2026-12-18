@@ -5,9 +5,15 @@ import asyncio
 import json
 from pathlib import Path
 
-from fastapi import APIRouter
+from typing import Optional
 
-from .. import features, stems, sysinfo
+from fastapi import APIRouter, Header
+from pydantic import BaseModel
+
+from ..l23 import trust
+from ..l23.errors import ErrorCode, L23Error
+
+from .. import egress, features, gpu_compat, stems, sysinfo
 from ..config import LOG_DIR
 from ..sfx_cpu import sampler
 from ..orchestrator.manager import manager
@@ -59,6 +65,88 @@ def read_gpu_probe(log_dir=None) -> dict:
     }
 
 
+def _project_version(directory: Path) -> Optional[str]:
+    """`version = "x.y.z"` of a project's pyproject.toml, or None."""
+    import re
+    try:
+        text = (directory / "pyproject.toml").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    m = re.search(r'(?m)^version\s*=\s*"([^"]+)"', text)
+    return m.group(1) if m else None
+
+
+def _engine_versions() -> dict:
+    """Engine versions and model revisions as installed (MCP-010 provenance). Read from the engine folders and the
+    Hugging Face cache; nothing here starts an engine or touches the network. A field that cannot be read is None."""
+    import hashlib
+    from .. import engine_settings
+    from ..config import ACE_STEP_DIR, DEMUCS_DIR
+    out: dict = {}
+    dit = engine_settings.get("ace_step").get("dit_model")
+    rev = None
+    cfg = Path(ACE_STEP_DIR) / "checkpoints" / str(dit) / "config.json"
+    try:
+        rev = "config.json sha256:" + hashlib.sha256(cfg.read_bytes()).hexdigest()[:16]
+    except OSError:
+        pass
+    out["ace_step"] = {"engine_version": _project_version(Path(ACE_STEP_DIR)), "model": dit, "model_revision": rev}
+    snap = None
+    try:
+        for folder in sorted(features._hf_hub_dir().glob("models--adefossez--HTDemucs/snapshots/*")):  # noqa: SLF001
+            snap = folder.name
+    except OSError:
+        pass
+    dem = None
+    for d in sorted(Path(DEMUCS_DIR).glob(".venv/Lib/site-packages/demucs-*.dist-info")):
+        dem = d.name[len("demucs-"):-len(".dist-info")]
+    out["demucs"] = {"engine_version": dem or _project_version(Path(DEMUCS_DIR)), "model": engine_settings.get("demucs").get("model"),
+                     "model_revision": f"hf snapshot {snap}" if snap else None}
+    return out
+
+
+@router.get("/engine-versions")
+async def engine_versions() -> dict:
+    return {"engines": await asyncio.to_thread(_engine_versions)}
+
+
 @router.get("/gpu-probe")
 async def gpu_probe() -> dict:
     return await asyncio.to_thread(read_gpu_probe)
+
+
+class OfflineBody(BaseModel):
+    offline: bool
+
+
+class GpuDeviceBody(BaseModel):
+    device: str = ""
+
+
+@router.get("/offline")
+async def offline_status() -> dict:
+    return egress.status()
+
+
+@router.put("/offline")
+async def offline_set(body: OfflineBody, x_ui: Optional[str] = Header(None, alias=trust.UI_SESSION_HEADER)) -> dict:
+    """Offline mode switch (SYS-003). Only the trusted UI flips it (MCP / other clients cannot re-enable the network)."""
+    trust.require_trusted(x_ui, "changing Offline mode")
+    egress.set_offline(body.offline)
+    return egress.status()
+
+
+@router.get("/gpus")
+async def gpus() -> dict:
+    """Detected GPUs with real capabilities and a per-GPU verdict (SYS-004). No silent CPU fallback."""
+    return await asyncio.to_thread(lambda: gpu_compat.report(read_gpu_probe()))
+
+
+@router.put("/gpu-device")
+async def gpu_device(body: GpuDeviceBody, x_ui: Optional[str] = Header(None, alias=trust.UI_SESSION_HEADER)) -> dict:
+    """Pick the local GPU by index or GPU-<uuid> (GPU-021). A device nvidia-smi does not list is refused (409)."""
+    trust.require_trusted(x_ui, "choosing the GPU")
+    r = await asyncio.to_thread(gpu_compat.set_preference, body.device)
+    if not r["ok"]:
+        raise L23Error(ErrorCode.GPU_DEVICE_INVALID, r["error"])
+    return r

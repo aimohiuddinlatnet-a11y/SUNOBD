@@ -339,7 +339,7 @@ def test_cover_jobs_run(fresh_db, monkeypatch):
                 job = (await client.post("/api/covers", json={"track_ids": [b]})).json()["jobs"][0]
                 await _wait(lambda: db.get_job(job["id"])["status"] not in db.JOB_ACTIVE)
                 row = db.get_job(job["id"])
-                assert row["status"] == "failed" and row["error"] == "CUDA out of memory"
+                assert row["status"] == "failed" and ("CUDA out of memory" in row["error"] or "GPU_OOM" in row["error"])
                 assert db.get_track(b)["cover_path"] is None
                 sd.fail = False
 

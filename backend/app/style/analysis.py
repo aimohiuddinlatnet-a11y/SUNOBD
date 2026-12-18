@@ -242,3 +242,34 @@ def traits_from_analysis(a: dict) -> dict:
         "structure": a["structure"]["form"],
         "mood_hint": ("bright, open" if key.get("mode") == "major" else "darker, introspective") if key.get("mode") else "",
     }
+
+
+def tags_from_analysis(a: dict) -> dict:
+    """REF-006: instrument and mood tags estimated from the same spectral / rhythm features. Heuristic, CPU only:
+    these are labelled as estimates in the UI, never as ground truth."""
+    sp, rh, dy, key, tempo = a["spectral"], a["rhythm"], a["dynamics"], a["key"], a["tempo"]
+    be = sp["band_energy"]
+    inst: list[str] = []
+    if (tempo["confidence"] >= 0.5 and rh["onsets_per_sec"] >= 1.5) or rh["percussive_ratio"] > 0.45:
+        inst.append("drums / percussion (steady pulse)")
+    if be["low"] > 0.85:
+        inst.append("bass-heavy low end")
+    if rh["percussive_ratio"] < 0.3 and rh["onsets_per_sec"] < 3.0:
+        inst.append("sustained harmonic instruments (pads, strings, keys)")
+    if be["high"] > 0.12:
+        inst.append("cymbals / hi-hats / bright top end")
+    if sp["flatness"] > 0.05:
+        inst.append("distorted guitar or noisy texture")
+    if not inst:
+        inst.append("mixed ensemble")
+    bpm, mode, conf = tempo["bpm"], key.get("mode"), key.get("confidence", 0.0)
+    mood: list[str] = []
+    if mode == "minor" and conf >= 0.2:
+        mood.append("dark / introspective")
+    elif mode == "major" and conf >= 0.2:
+        mood.append("bright / open")
+    mood.append("high energy" if bpm >= 125 and rh["texture"] in ("busy", "dense") else "calm" if bpm < 85 and rh["texture"] in ("sparse", "moderate") else "moderate energy")
+    if dy["character"] == "dynamic":
+        mood.append("expressive dynamics")
+    return {"instruments": inst, "mood": mood, "estimated": True,
+            "note": "Estimated from tempo, key, spectrum and rhythm; not a label from a listener."}

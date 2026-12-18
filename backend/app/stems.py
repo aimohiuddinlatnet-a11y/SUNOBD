@@ -15,6 +15,7 @@ other), independent of orchestrator.manager's model-switching lock.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shutil
 import subprocess
@@ -25,12 +26,19 @@ from typing import Literal, Optional
 
 from . import aproc, bg
 from . import db, engine_settings
-from .config import DEMUCS_DIR, FFMPEG_BIN_DIR, LOG_DIR
+from .config import DEMUCS_DIR, DEMUCS_VENV, FFMPEG_BIN_DIR, LOG_DIR
 from .orchestrator.process import tail_log
 
 IS_WINDOWS = sys.platform == "win32"
 
 STEM_NAMES = ("vocals", "drums", "bass", "other")
+# htdemucs_6s adds two stems; the 4-stem taxonomy is what quick/advanced (htdemucs, htdemucs_ft) produce. No 12-stem claim.
+SIX_STEM_NAMES = ("vocals", "drums", "bass", "guitar", "piano", "other")
+DERIVED_NAMES = ("instrumental",)  # the sum of every non-vocal stem, written next to the stems (STEM-001)
+SEPARATED_NAMES = tuple(dict.fromkeys((*STEM_NAMES, *SIX_STEM_NAMES)))
+# quality choice -> the Demucs model it routes to (STU-030): quick = htdemucs; advanced = fine-tuned (about 4x slower);
+# sixstem = htdemucs_6s. A model whose weights are not on this machine is refused with a reason, never silently swapped.
+QUALITY_MODELS = {"quick": "htdemucs", "advanced": "htdemucs_ft", "sixstem": "htdemucs_6s"}
 
 _gpu_lock = asyncio.Lock()
 
@@ -43,6 +51,8 @@ class StemJob:
     error: Optional[str] = None
     proc: Optional[asyncio.subprocess.Process] = None
     cancel_requested: bool = False
+    quality: str = "quick"
+    model: str = "htdemucs"
 
 
 _jobs: dict[int, StemJob] = {}
@@ -53,13 +63,34 @@ def running_pids() -> list[int]:
     return [j.proc.pid for j in _jobs.values() if j.proc is not None and j.proc.returncode is None]
 
 
-async def start(track_id: int, *, force: bool = False) -> StemJob:
+class StemError(ValueError):
+    pass
+
+
+def model_for(quality: str) -> str:
+    """The Demucs model a quality choice routes to; raises StemError for an unknown quality or when the weights are
+    not installed (a missing model is reported, not replaced by another one)."""
+    if quality not in QUALITY_MODELS:
+        raise StemError(f"unknown quality '{quality}' (quick / advanced / sixstem)")
+    if quality == "quick":
+        return engine_settings.get("demucs")["model"]  # the saved Settings choice (htdemucs by default); as before
+    name = QUALITY_MODELS[quality]
+    from . import features
+
+    if not features.demucs_weights_installed(name):
+        raise StemError(f"{name} weights are not installed on this machine; downloading them needs the owner's approval. "
+                        "Use quick separation (htdemucs).")
+    return name
+
+
+async def start(track_id: int, *, force: bool = False, quality: str = "quick") -> StemJob:
     job = _jobs.get(track_id)
     if job and job.status in ("queued", "running"):
         return job
     if job and job.status == "done" and not force:
         return job
-    job = StemJob(status="queued")
+    model = model_for(quality)
+    job = StemJob(status="queued", quality=quality, model=model)
     _jobs[track_id] = job
     bg.spawn(_run(track_id), name=f"demucs-{track_id}")
     return job
@@ -157,10 +188,11 @@ async def _run(track_id: int) -> None:
             log_path = LOG_DIR / f"{log_name}.log"
             env = os.environ.copy()
             env["PATH"] = f"{FFMPEG_BIN_DIR}{os.pathsep}{env.get('PATH', '')}"
+            env.update(uv_env())
 
             with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:
                 proc = await aproc.create_subprocess_exec(
-                    "uv", "run", "demucs", "-n", engine_settings.get("demucs")["model"], "-o", str(out_dir), str(audio_path),
+                    "uv", "run", "demucs", "-n", job.model, "-o", str(out_dir), str(audio_path),
                     cwd=str(DEMUCS_DIR),
                     env=env,
                     stdout=log_file,
@@ -180,14 +212,114 @@ async def _run(track_id: int) -> None:
             stems = {
                 wav.stem: str(wav)
                 for wav in out_dir.rglob("*.wav")
-                if wav.stem in STEM_NAMES
+                if wav.stem in SEPARATED_NAMES
             }
             if not stems:
                 job.status = "failed"
                 job.error = f"demucs finished but produced no stem files\n{tail_log(log_name)}"
                 return
+            try:  # derived files + QC are additive: a failure here must not lose the separation itself
+                stems.update(await asyncio.to_thread(_postprocess, audio_path, out_dir, stems, job.model, job.quality))
+            except Exception as exc:  # noqa: BLE001
+                (out_dir / "qc.json").write_text(json.dumps({"error": f"post-processing failed: {exc}", "model": job.model,
+                                                             "quality": job.quality}), encoding="utf-8")
             db.update_track_stems(track_id, stems)
             job.status = "done"
     except Exception as exc:  # noqa: BLE001 - any failure must surface to the UI
         job.status = "failed"
         job.error = str(exc)
+
+
+# ------------------------------------------------------------------ environment + post-processing (STEM-001/STU-029)
+def uv_env() -> dict[str, str]:
+    """Extra environment for `uv run demucs`: DEMUCS_VENV (dev override for a damaged .venv) becomes uv's
+    UV_PROJECT_ENVIRONMENT and UV_NO_SYNC stops uv from touching it. Empty in the packaged app."""
+    if not DEMUCS_VENV:
+        return {}
+    venv = Path(DEMUCS_VENV)
+    return {"UV_PROJECT_ENVIRONMENT": str(venv if venv.is_absolute() else DEMUCS_DIR / venv), "UV_NO_SYNC": "1"}
+
+
+LEAKAGE_NOTE = ("Separation is an AI estimate, not a studio multitrack: some vocal can remain in the instrumental and some "
+                "instrumental in the vocal. The measured values below describe this track; stems also play at 44.1 kHz "
+                "whatever the source rate.")
+
+
+def qc_path(track_id: int) -> Optional[Path]:
+    row = db.get_track(track_id)
+    if not row or not row["stems_json"]:
+        return None
+    for p in json.loads(row["stems_json"]).values():
+        q = Path(p).parent / "qc.json"
+        if q.is_file():
+            return q
+    return None
+
+
+def read_qc(track_id: int) -> Optional[dict]:
+    q = qc_path(track_id)
+    if q is None:
+        return None
+    try:
+        return json.loads(q.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _postprocess(audio_path: Path, out_dir: Path, stems: dict[str, str], model: str, quality: str) -> dict[str, str]:
+    """instrumental.wav = sum of the non-vocal stems (same sample grid, so lag 0 to the vocals) and qc.json: null test of
+    the stem sum against the mix, and vocal/instrumental leakage numbers. Returns {'instrumental': path}."""
+    from . import remix_metrics as rm
+
+    loaded = {n: rm.load_audio(p) for n, p in stems.items()}
+    sr = next(iter(loaded.values()))[1]
+    mix, _ = rm.load_audio(audio_path, sr=sr)
+    parts = [rm.to_stereo(y) for n, (y, _s) in loaded.items()]
+    qc: dict = {"model": model, "quality": quality, "sample_rate": sr, "stems": sorted(stems),
+                "null_test": rm.null_test(mix, parts, sr), "note": LEAKAGE_NOTE}
+    derived: dict[str, str] = {}
+    others = [rm.to_stereo(y) for n, (y, _s) in loaded.items() if n != "vocals"]
+    if "vocals" in loaded and others:
+        n = min(o.shape[1] for o in others)
+        inst = np_sum(others, n)
+        path = out_dir / "instrumental.wav"
+        rm.write_wav(path, inst, sr)
+        derived["instrumental"] = str(path)
+        voc = rm.to_stereo(loaded["vocals"][0])
+        qc["leakage"] = rm.stem_leakage(voc, inst, sr)
+        qc["instrumental_is"] = "sum of " + " + ".join(n_ for n_ in loaded if n_ != "vocals")
+    (out_dir / "qc.json").write_text(json.dumps(qc, indent=1), encoding="utf-8")
+    return derived
+
+
+def np_sum(arrs: list, n: int):
+    import numpy as np
+
+    total = np.zeros((2, n), np.float64)
+    for a in arrs:
+        total += a[:, :n]
+    return total.astype(np.float32)
+
+
+def make_remainder(track_id: int, target: str) -> dict:
+    """STU-029: remainder = original mix - the chosen stem (aligned), written beside the stems as remainder_<target>.wav
+    and registered in stems_json. Returns the QC (lag, levels, leakage correlation, sum check)."""
+    from . import remix_metrics as rm
+
+    row = db.get_track(track_id)
+    if not row or not row["stems_json"]:
+        raise StemError("no stems for this track: separate it first")
+    paths = json.loads(row["stems_json"])
+    if target not in SEPARATED_NAMES or target not in paths:
+        raise StemError(f"stem '{target}' is not available for this track")
+    t, sr = rm.load_audio(paths[target])
+    mix, _ = rm.load_audio(Path(row["audio_path"]), sr=sr)
+    rem, qc = rm.remainder(mix, t, sr)
+    out = Path(paths[target]).parent / f"remainder_{target}.wav"
+    rm.write_wav(out, rem, sr)
+    paths[f"remainder_{target}"] = str(out)
+    db.update_track_stems(track_id, paths)
+    qc.update({"target": target, "sample_rate": sr, "path_name": out.name, "note": LEAKAGE_NOTE})
+    q = out.parent / f"remainder_{target}.qc.json"
+    q.write_text(json.dumps(qc, indent=1), encoding="utf-8")
+    return qc

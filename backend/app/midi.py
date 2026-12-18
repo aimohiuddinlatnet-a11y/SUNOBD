@@ -267,6 +267,7 @@ async def _run(track_id: int, source: str) -> None:
             out_dir.mkdir(parents=True, exist_ok=True)
             out_path = out_dir / f"{source}.mid"
             out_path.write_bytes(midi_bytes)
+            Path(str(out_path) + ".json").unlink(missing_ok=True)  # a quick local transcription label no longer applies
             db.set_track_midi_entry(track_id, source, out_path)
             job.status = "done"
             job.error = None

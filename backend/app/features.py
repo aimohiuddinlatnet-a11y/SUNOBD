@@ -22,7 +22,7 @@ import os
 import sys
 
 from .config import (ACE_MUSIC_BIN, ACE_MUSIC_MLX, ACE_MUSIC_MODELS_DIR, ACE_MUSIC_PYTHON, ACE_STEP_DIR,
-                     COVER_DIFFUSION_MODEL, COVER_LLM_MODEL, COVER_VAE_MODEL, DEMUCS_DIR, MODELS, SDCPP_BIN,
+                     COVER_DIFFUSION_MODEL, COVER_LLM_MODEL, COVER_VAE_MODEL, DEMUCS_DIR, DEMUCS_VENV, MODELS, SDCPP_BIN,
                      SDCPP_DIR, STABLE_AUDIO_DIR, YUE2_MODEL_PATH)
 
 ACE_BASE_MODEL = "acestep-v15-base"
@@ -64,7 +64,19 @@ def has_cover() -> bool:
 
 
 def has_demucs() -> bool:
+    if DEMUCS_VENV:  # dev override: a rebuilt venv beside the damaged one
+        venv = Path(DEMUCS_VENV)
+        return (venv if venv.is_absolute() else DEMUCS_DIR / venv).is_dir()
     return (DEMUCS_DIR / ".venv").is_dir()
+
+
+def demucs_weights_installed(model: str) -> bool:
+    """A Demucs model's weights are on this machine: its <model>.yaml sits in a Hugging Face cache snapshot (the
+    newer demucs reads weights from there). Nothing else proves a specific model, so nothing else counts."""
+    hub = _hf_hub_dir()
+    if hub.is_dir() and any(hub.glob(f"models--*/snapshots/*/{model}.yaml")):
+        return True
+    return False
 
 
 def has_ace_base() -> bool:

@@ -33,8 +33,8 @@ STUDIO_TOOL_NAMES = (
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 PURPOSES = ("render", "preview", "training", "export")
 LIBRARY_KINDS = ("track_update", "track_trash", "track_restore", "collection_create", "collection_rename",
-                 "collection_delete", "collection_add_track", "collection_remove_track", "project_create",
-                 "project_rename")
+                 "collection_delete", "collection_add_track", "collection_remove_track", "collection_reorder",
+                 "project_create", "project_rename")
 ANALYSIS_KINDS = ("stems", "midi")
 MIDI_SOURCES = ("full", "vocals", "drums", "bass", "other")  # "full" is the backend's whole-mix source (midi.FULL_SOURCE)
 DRAFT_TASKS = ("ace-song", "ace-instrumental", "yue2-song", "ace-music-song", "ace-music-instrumental", "sa3")
@@ -336,8 +336,12 @@ def register_studio_tools(mcp: Any, api: Api, approvals: ApprovalStore) -> None:
         lic = {k: v for k, v in LICENCE_FLAGS.items() if k == model}
         return {"model": model or None, "ai_output": ai, "origin": ("generated" if ai else "imported" if model in HUMAN_ORIGIN_MODELS else "unknown"),
                 "created_at": t.get("created_at"), "licence_flags": lic,
+                "effective_model": clean_text(str((t.get("params") or {}).get("model") or ""), 120) or None,
+                "model_source": (t.get("params") or {}).get("model_source"),
+                "seed": t.get("seed"),
                 "engine_version": None, "model_revision": None,
-                "note": "engine_version/model_revision are not exposed by the backend (NOT_AVAILABLE)"}
+                "note": "effective_model is the checkpoint the take was made with; engine versions and revisions are in "
+                        "capability_report (live install state, not recorded per take)"}
 
     # ======================= MCP-004 voice profile selection (list/select only) =====================================
     async def _profiles() -> list[dict[str, Any]]:
@@ -484,6 +488,13 @@ def register_studio_tools(mcp: Any, api: Api, approvals: ApprovalStore) -> None:
             return {"track_id": tid}, {"method": "POST", "path": "/api/tracks/bulk", "json": {"ids": [tid], "action": "restore"}}
         if kind == "collection_create":
             return {}, {"method": "POST", "path": "/api/collections", "json": {"name": _name(a.get("name"))}}
+        if kind == "collection_reorder":   # LIB-002 playlist order; revision = hash of the collection incl. its current order
+            cid = _int_id(a.get("collection_id"), "collection_id")
+            ids = a.get("track_ids")
+            if not isinstance(ids, list) or not 1 <= len(ids) <= 1000 or any(isinstance(i, bool) or not isinstance(i, int) or i < 1 for i in ids) \
+                    or len(set(ids)) != len(ids):
+                raise PlanError("track_ids must be the collection's track ids, each once, in the new order")
+            return {"collection_id": cid}, {"method": "PUT", "path": f"/api/collections/{cid}/order", "json": {"track_ids": ids}}
         if kind in ("collection_rename", "collection_delete", "collection_add_track", "collection_remove_track"):
             cid = _int_id(a.get("collection_id"), "collection_id")
             if kind == "collection_rename":
@@ -505,16 +516,17 @@ def register_studio_tools(mcp: Any, api: Api, approvals: ApprovalStore) -> None:
     @tool
     async def library_propose_change(kind: str, track_id: int | None = None, collection_id: int | None = None,
                                      project_id: int | None = None, name: str | None = None, title: str | None = None,
-                                     favorite: bool | None = None, tags: list[str] | None = None) -> dict[str, Any]:
+                                     favorite: bool | None = None, tags: list[str] | None = None,
+                                     track_ids: list[int] | None = None) -> dict[str, Any]:
         """Propose a library/collection/project change; nothing changes until library_apply_change.
 
         kind: track_update (title/favorite/tags) | track_trash | track_restore | collection_create | collection_rename |
-        collection_delete | collection_add_track | collection_remove_track | project_create | project_rename.
-        Permanent deletion and project deletion are not available over MCP."""
+        collection_delete | collection_add_track | collection_remove_track | collection_reorder (track_ids in the new
+        order) | project_create | project_rename. Permanent deletion and project deletion are not available over MCP."""
         if kind not in LIBRARY_KINDS:
             raise PlanError(f"kind must be one of {list(LIBRARY_KINDS)}", "Project deletion and permanent track deletion are desktop-only.")
         tgt, req = _lib_request(kind, dict(track_id=track_id, collection_id=collection_id, project_id=project_id, name=name,
-                                           title=title, favorite=favorite, tags=tags))
+                                           title=title, favorite=favorite, tags=tags, track_ids=track_ids))
         rev = await _target_rev(kind, tgt)
         summary = {"action": kind, "target": tgt, "request": f"{req['method']} {req['path']}", "fields": sorted((req["json"] or {}).keys()),
                    "reversible": kind not in ("collection_delete", "project_create", "collection_create")}
@@ -788,7 +800,23 @@ def register_studio_tools(mcp: Any, api: Api, approvals: ApprovalStore) -> None:
         feats = redact(await api.get("/api/system/features"))
         eng = (await api.get("/api/engines")).get("engines") or {}
         gaps: list[str] = []
-        sm120: dict[str, Any] = {"state": "NOT_AVAILABLE", "reason": "backend exposes no GPU/sm_120 probe route"}
+        sm120: dict[str, Any] = {"state": "NOT_AVAILABLE", "reason": "backend GPU probe route unavailable"}
+        try:
+            pr = redact(await api.get("/api/system/gpu-probe"))
+            if isinstance(pr, dict) and pr.get("status") == "ok":
+                sm120 = {"state": "VERIFIED", "arch": pr.get("arch"), "capability": pr.get("capability"), "device": pr.get("device"),
+                         "vram_mib": pr.get("vram_mib"), "torch": pr.get("torch"), "torch_cuda": pr.get("torch_cuda"),
+                         "kernel_ran": pr.get("kernel_ran")}
+            elif isinstance(pr, dict):
+                sm120 = {"state": "NOT_PROBED" if pr.get("status") == "not_probed" else "FAILED", "status": pr.get("status"),
+                         "reason": clean_text(str(pr.get("message") or ""), 200) or None}
+        except ApiError:
+            gaps.append("GET /api/system/gpu-probe unavailable")
+        versions: dict[str, Any] = {}
+        try:
+            versions = redact((await api.get("/api/system/engine-versions")).get("engines") or {})
+        except ApiError:
+            gaps.append("GET /api/system/engine-versions unavailable")
         gen: dict[str, Any] = {"state": "NOT_AVAILABLE"}
         try:
             vs = await api.get("/api/video-score/status")
@@ -801,13 +829,25 @@ def register_studio_tools(mcp: Any, api: Api, approvals: ApprovalStore) -> None:
         except ApiError:
             res = {}
         engines = {n: {"status": e.get("status"), "ready": e.get("ready"), "on_disk_bytes": e.get("on_disk"),
-                       "engine_version": None, "model_revision": None,
+                       "engine_version": (versions.get(n) or {}).get("engine_version"),
+                       "model": (versions.get(n) or {}).get("model"),
+                       "model_revision": (versions.get(n) or {}).get("model_revision"),
                        "licence": LICENCE_FLAGS.get(n), "ai_output": n in AI_OUTPUT_MODELS}
                    for n, e in eng.items()}
+        # `cover` in /api/engines is the album-art image engine (sd-server + Z-Image-Turbo), the same thing as
+        # features.cover; it is not cover-song generation (that is ACE-Step's `cover` task). One truth: ready only
+        # when both say so, and the entry says what it is.
+        if "cover" in engines:
+            both = bool(eng["cover"].get("ready")) and bool(feats.get("cover"))
+            engines["cover"].update(ready=both, kind="album art image engine (not the cover-song task)",
+                                    ready_sources={"engines": bool(eng["cover"].get("ready")), "features.cover": bool(feats.get("cover"))})
         if "demucs" in engines:
             engines["demucs"]["licence"] = LICENCE_FLAGS["demucs"]
-        gaps += ["engine versions and model revisions are not exposed by the backend",
-                 "no sm_120/CUDA probe route; the probe is recorded in qa/ evidence, not served"]
+        if sm120.get("state") == "NOT_PROBED":
+            gaps.append("no GPU probe recorded on this install (the desktop installer writes it)")
+        for name in ("ace_step", "demucs"):
+            if versions and not (versions.get(name) or {}).get("engine_version"):
+                gaps.append(f"{name}: engine version could not be read")
         return {"ok": True, "report": {
             "engines": engines, "features": feats, "resources": res, "generation_adapter": gen, "sm_120_probe": sm120,
             "licence_flags": LICENCE_FLAGS, "release_blockers": [k for k, v in LICENCE_FLAGS.items() if v.get("release_blocker")],

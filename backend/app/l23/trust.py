@@ -66,8 +66,27 @@ class McpNeverTrustedMiddleware:
         await self.app(scope, receive, send)
 
 
-def bootstrap_allowed(client_host: Optional[str], origin: Optional[str], host: Optional[str]) -> bool:
-    """Loopback peer plus an allowed Origin (loopback host, or equal to the request's own Host)."""
+BOOTSTRAP_HEADER = "X-L23-Bootstrap"
+
+
+def bootstrap_token_required() -> bool:
+    """True when the desktop shell launched the backend with a private per-launch bootstrap token (SYS-007)."""
+    return bool(os.getenv("L23_UI_BOOTSTRAP_TOKEN", "").strip())
+
+
+def bootstrap_token_ok(value: Optional[str]) -> bool:
+    expected = os.getenv("L23_UI_BOOTSTRAP_TOKEN", "").strip()
+    if not expected:
+        return True  # dev / browser run: the loopback + Origin check is the whole boundary (documented residual risk)
+    return bool(value) and hmac.compare_digest(value.encode("utf-8"), expected.encode("utf-8"))
+
+
+def bootstrap_allowed(client_host: Optional[str], origin: Optional[str], host: Optional[str],
+                      token: Optional[str] = None) -> bool:
+    """Loopback peer plus an allowed Origin (loopback host, or equal to the request's own Host). When the desktop shell
+    set L23_UI_BOOTSTRAP_TOKEN, the token (delivered to the window over Electron IPC only) is also required."""
+    if not bootstrap_token_ok(token):
+        return False
     if (client_host or "").lower() not in _LOOPBACK:
         return False
     if not origin:

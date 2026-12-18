@@ -15,10 +15,10 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Body, File, Form, Header, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
-from .. import audiocheck, covers, db, tagging
+from .. import audiocheck, covers, db, local_perms, tagging
 from ..config import MODELS
 from ..track_store import ALLOWED_AUDIO_EXT, _create_unique, _sanitize, store_track
 
@@ -84,6 +84,7 @@ def _row_to_dict(row, collections: Optional[dict[int, list[int]]] = None, tags: 
         "model": row["model"],
         "created_at": row["created_at"],
         "title": row["title"],
+        "description": row["description"] if "description" in row.keys() else "",
         "lyrics": row["lyrics"],
         "seed": row["seed"],
         "duration_ms": row["duration_ms"],
@@ -253,7 +254,8 @@ async def tracks_usage(ids: str = Query(..., description="comma-separated track 
 
 
 @router.post("/trash/empty")
-async def empty_trash(x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor")):
+async def empty_trash(request: Request, x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor")):
+    local_perms.enforce(request, "library.purge")
     purged = await asyncio.to_thread(db.purge_trash)
     l23_wiring.library_audit(x_l23_actor, "library.trash_empty", "trash", {"purged": purged})
     return {"purged": purged}
@@ -267,7 +269,7 @@ def _bad(detail: str) -> HTTPException:
 
 
 @router.post("/bulk")
-async def bulk_action(body: dict = Body(...), x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor")):
+async def bulk_action(request: Request, body: dict = Body(...), x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor")):
     """One action on many tracks at once (see db.BULK_ACTIONS), all in one transaction. Answers with the tracks as
     they are afterwards and the ids that were not found."""
     ids = body.get("ids")
@@ -278,6 +280,8 @@ async def bulk_action(body: dict = Body(...), x_l23_actor: Optional[str] = Heade
     action = body.get("action")
     if action not in db.BULK_ACTIONS:
         raise _bad(f"action must be one of {list(db.BULK_ACTIONS)}")
+    if action in ("purge", "delete"):
+        local_perms.enforce(request, "library.purge")
     tag = collection_id = None
     if action in ("tag", "untag"):
         try:
@@ -489,10 +493,18 @@ async def update_track(
     title: Optional[str] = Body(None, embed=True),
     favorite: Optional[bool] = Body(None, embed=True),
     tags: Optional[list[str]] = Body(None, embed=True),
+    description: Optional[str] = Body(None, embed=True),
 ):
-    """Renames the track, marks it as a favourite and/or replaces its tags; a field left out stays as it is."""
+    """Renames the track, sets its description, marks it as a favourite and/or replaces its tags; a field left out stays
+    as it is. Title/description/tag changes keep a metadata revision (GET /api/tracks/{id}/revisions)."""
     if not db.get_track(track_id):
         raise HTTPException(status_code=404, detail="track not found")
+    if description is not None and len(description) > 5000:
+        raise _bad("the description is longer than 5000 characters")
+    if title is not None and len(title) > 300:
+        raise _bad("the title is longer than 300 characters")
+    if title is not None or tags is not None or description is not None:
+        db.record_track_revision(track_id)  # the state before the edit (no-op when it is already the newest)
     if tags is not None:
         try:
             db.set_track_tags(track_id, tags)
@@ -500,8 +512,12 @@ async def update_track(
             raise _bad(str(exc)) from exc
     if title is not None:
         db.update_track_title(track_id, title)
+    if description is not None:
+        db.set_track_description(track_id, description)
     if favorite is not None:
         db.set_track_favorite(track_id, favorite)
+    if title is not None or tags is not None or description is not None:
+        db.record_track_revision(track_id)
     return _row_to_dict(db.get_track(track_id))
 
 
@@ -523,10 +539,11 @@ async def put_mix_settings(track_id: int, settings: dict = Body(...)):
 
 
 @router.delete("/{track_id}")
-async def delete_track(track_id: int, permanent: bool = Query(False),
+async def delete_track(track_id: int, request: Request, permanent: bool = Query(False),
                        x_l23_actor: Optional[str] = Header(None, alias="X-L23-Actor")):
     """Moves the track to the trash; `?permanent=true` deletes it for good (files, stems, midi, row)."""
     if permanent:
+        local_perms.enforce(request, "library.purge")
         if not await asyncio.to_thread(db.delete_track, track_id):
             return JSONResponse({"error": "not found"}, status_code=404)
         l23_wiring.library_audit(x_l23_actor, "library.track_purge", f"track:{track_id}", {"track_id": track_id})

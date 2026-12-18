@@ -437,7 +437,7 @@ async def run_all() -> None:
         assert len(aj["tracks"]) == 2 and all(t["model"] == "ace_step" and t["duration_ms"] == 12500.0 for t in aj["tracks"])
         assert [t["seed"] for t in aj["tracks"]] == [11, 22], "each take keeps its own seed from seed_value"
         # D-008: the take records the DiT it was made with (the job named none: the engine's default)
-        assert aj["tracks"][0]["filename"].endswith(".mp3") and aj["tracks"][0]["params"] == {**ace_req, "model": "acestep-v15-turbo", "model_source": "default"} and aj["tracks"][0]["title"] == "Rock"
+        assert aj["tracks"][0]["filename"].endswith(".mp3") and {k: v for k, v in aj["tracks"][0]["params"].items() if k != "analysis"} == {**ace_req, "model": "acestep-v15-turbo", "model_source": "default"} and aj["tracks"][0]["params"]["analysis"]["status"] == "unavailable" and aj["tracks"][0]["title"] == "Rock"
         assert not Path(ref).exists() and not gen_queue.job_dir(ace_job["id"]).exists(), "reference audio left behind"
         assert engines.lora_loaded == {"gigi": "E:/loras/gigi/adapter"}
 
@@ -576,7 +576,7 @@ async def run_all() -> None:
         manager.state.models["ace_step"].error_message = "CUDA out of memory"
         manager.state.active_model = None
         await wait_for(lambda: status_of(dj["id"]) in db.JOB_FINISHED, what="engine stopped")
-        assert db.get_job(dj["id"])["status"] == "failed" and db.get_job(dj["id"])["error"].startswith("engine stopped"), dict(db.get_job(dj["id"]))
+        assert db.get_job(dj["id"])["status"] == "failed" and ("engine stopped" in db.get_job(dj["id"])["error"] or "GPU_OOM" in db.get_job(dj["id"])["error"] or "ran out of memory" in db.get_job(dj["id"])["error"]), dict(db.get_job(dj["id"]))
         engines.ace_hold = False
 
         # -- a backend shutdown mid-job leaves it running; the next start requeues it once, then it fails "interrupted"

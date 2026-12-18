@@ -366,7 +366,7 @@ def test_song_cover_fails_only_when_no_take_saved(env, monkeypatch):
         q.start()
         await _wait(lambda: db.get_job(cid)["status"] not in db.JOB_ACTIVE, what="cover job")
         row = db.get_job(cid)
-        assert row["status"] == "failed" and "disk full" in row["error"]
+        assert row["status"] == "failed" and ("disk full" in row["error"] or "DISK_FULL" in row["error"])
 
     run(body)
 

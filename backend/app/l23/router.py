@@ -38,7 +38,8 @@ class ReviewIn(BaseModel):
 def ui_session(request: Request):
     """Bootstrap for the served UI / desktop shell only: loopback peer + loopback Origin. MCP never calls this."""
     client = request.client.host if request.client else None
-    if not trust.bootstrap_allowed(client, request.headers.get("origin"), request.headers.get("host")):
+    if not trust.bootstrap_allowed(client, request.headers.get("origin"), request.headers.get("host"),
+                                  request.headers.get(trust.BOOTSTRAP_HEADER)):
         raise L23Error(ErrorCode.RIGHTS_REQUIRED, "the UI session secret is only issued to the served UI",
                        hint="Call from the app window (loopback origin).", status=403)
     return _wrap(header=trust.UI_SESSION_HEADER, secret=trust.session_secret())

@@ -298,6 +298,19 @@ def continuation_options(options: dict, prefix: list[int], abc: Optional[str], e
     return opts
 
 
+
+def _analyse_audio(audio: bytes, ext: str, request: dict, lyrics: str) -> dict:
+    """take_analysis on the saved bytes (a temp file: the decoder needs a path). Never raises."""
+    import tempfile
+    from . import take_analysis
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / f"take.{ext or 'wav'}"
+            f.write_bytes(audio)
+            return take_analysis.analyse_take(str(f), request, lyrics)
+    except Exception as exc:  # noqa: BLE001
+        return {"status": "unavailable", "reason": f"{type(exc).__name__}: {exc}"[:200]}
+
 def yue2_session_options(precision: str, instrumental_lora: Optional[str] = None) -> dict[str, str]:
     """The session options YuE2 is loaded with: the precision's main model (q8_0 is the default) and, for an
     instrumental, the AR adapter merged at load. The page builds the same ones (api/yue2.ts), so a load from the
@@ -382,7 +395,8 @@ def _continue_source(track_id: Any) -> tuple[list[int], Optional[str], bool]:
 
 
 def _text_error(exc: BaseException) -> str:
-    return str(exc) or exc.__class__.__name__
+    from .failures import humanize  # SYS-006: disk-full / out-of-memory get a clear message and a stable [CODE]
+    return humanize(exc)
 
 
 async def sheetsage_transcribe(audio: Path, wav: Path) -> str:
@@ -717,6 +731,12 @@ class GenQueue:
         from .l23 import wiring as _l23  # voice rights re-checked at use time; raises JobError("CONSENT_REVOKED: ...")
         save = json.loads(row["save_json"] or "{}")
         request = _l23.start_gate(cur.id, request, has_audio=bool(row["ref_path"]), save=save)
+        # GPU-009: actual free VRAM / RAM / disk before the engine is started; a clear refusal instead of a mid-job crash
+        from . import preflight
+        try:
+            await asyncio.to_thread(preflight.require, cur.engine)
+        except preflight.ResourcesInsufficient as exc:
+            raise JobError(f"{exc} [INSUFFICIENT_RESOURCES]") from exc
         # ACE Music's runner starts its engine itself once the song's score is ready: a cover of a track without notes
         # first borrows the GPU for SheetSage2, which would stop an ACE Music started here only to start it again.
         # ACE-Step started for this job starts with the DiT the job asks for, not the saved one and a swap after
@@ -1121,6 +1141,8 @@ class GenQueue:
             if lang_check is not None:
                 params["language_check"] = lang_check
                 params["warnings"] = [*params.get("warnings", []), *ace_checks.take_warnings(lang_check)]
+            # GEN-005/010/011: measured tempo / key / meter / structure against the request, kept on the take
+            params["analysis"] = await asyncio.to_thread(_analyse_audio, audio, ext, request, lyrics)
             if extract_src is not None:
                 corr = await asyncio.to_thread(audiocheck.input_correlation, extract_src,
                                                ref.suffix.lstrip(".") or "wav", audio, ext)
@@ -1137,6 +1159,18 @@ class GenQueue:
                     params["extract_check"] = {"status": "below_mix_threshold", "correlation": round(corr, 3),
                                                "threshold": audiocheck.extract_threshold(),
                                                "calibration": audiocheck.extract_calibration()}
+            if request.get("task_type") == "repaint" and ref is not None and ref.is_file() \
+                    and isinstance(request.get("repainting_start"), (int, float)) and isinstance(request.get("repainting_end"), (int, float)):
+                # REM-007: the original, sample-exact, outside the repainted interval (the engine round trip alone is not)
+                from . import remix_metrics
+                try:
+                    audio, splice = await asyncio.to_thread(remix_metrics.splice_repaint_bytes, ref, audio, ext,
+                                                            float(request["repainting_start"]), float(request["repainting_end"]))
+                except Exception as exc:  # noqa: BLE001 - a splice problem must not lose the take
+                    splice = {"applied": False, "reason": f"splice failed: {exc}"}
+                params["repaint_splice"] = splice
+                if not splice.get("applied"):
+                    params["warnings"] = [*params.get("warnings", []), f"repaint_not_spliced: {splice.get('reason')}"]
             await _store(
                 cur.id,
                 model="ace_step",

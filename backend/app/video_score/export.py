@@ -51,6 +51,7 @@ SOFTWARE = "L23 Cinematic Score Studio"
 AI_COMMENT = "AI-generated music (L23 Cinematic Score Studio)"
 MASTER_NAME = "music_mix.wav"          # media name referenced by EDL / FCPXML / OTIO
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,120}$")
+_WIN_RESERVED = re.compile(r"^(con|prn|aux|nul|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])$", re.I)
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -104,7 +105,8 @@ def _out_dir(out_dir) -> Path:
 def safe_out_path(out_dir, name: str) -> Path:
     """``out_dir/name`` where ``name`` is a plain file name. Traversal, separators, absolute/drive names are rejected."""
     d = _out_dir(out_dir)
-    if not isinstance(name, str) or not _NAME_RE.match(name) or ".." in name or name.endswith((".", " ")):
+    if not isinstance(name, str) or not _NAME_RE.match(name) or ".." in name or name.endswith((".", " ")) \
+            or _WIN_RESERVED.match(name.split(".", 1)[0].rstrip(" ")):
         raise MediaError("PATH_DENIED", "output file name must be a plain file name")
     p = (d / name).resolve()
     if p.parent != d:
