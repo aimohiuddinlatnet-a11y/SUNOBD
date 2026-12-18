@@ -205,3 +205,12 @@ test('bus-path alignment: direct paths are delayed by one compressor look-ahead 
   assert.equal(X.proLatencyFrames(both, 48000), 288 + D.limiterLatencyFrames(48000))
   assert.equal(X.busesInUse(undefined), false)
 })
+
+test('built-in master limiter switch: on by default, off is a pro-active opt-in, junk stays on', () => {
+  assert.equal(X.defaultProMix().master.builtInLimiter, true)
+  assert.equal(X.isProActive(X.defaultProMix()), false)
+  const off = norm({ master: { builtInLimiter: false } }, [])
+  assert.equal(off.master.builtInLimiter, false)
+  assert.equal(X.isProActive(off), true)
+  for (const junk of [undefined, null, 0, 'no', {}]) assert.equal(norm({ master: { builtInLimiter: junk } }, []).master.builtInLimiter, true)
+})

@@ -30,6 +30,20 @@ async function saveTiming() {
 async function estimateTiming() {
   try { const r = await api.estimateLyricTiming(props.trackId); timingSource.value = r.source; lrc.value = r.lines.map((l) => `[${fmt(l.t)}]${l.text}`).join('\n'); error.value = '' } catch (e) { error.value = e instanceof Error ? e.message : String(e) }
 }
+const confidences = ref<(number | null)[]>([])
+const aligning = ref(false)
+const unalignedCount = ref(0)
+async function alignTiming() {
+  aligning.value = true
+  try {
+    const r = await api.alignLyricTiming(props.trackId)
+    timingSource.value = r.source
+    lrc.value = r.lines.map((l) => `[${fmt(l.t)}]${l.text}`).join('\n')
+    confidences.value = r.lines.map((l) => l.confidence)
+    unalignedCount.value = r.unaligned?.length ?? 0
+    error.value = ''
+  } catch (e) { error.value = e instanceof Error ? e.message : String(e) } finally { aligning.value = false }
+}
 async function save() {
   try {
     await api.updateTrackMeta(props.trackId, { description: text.value })
@@ -55,9 +69,14 @@ onMounted(load)
       <h4 class="text-xs font-medium text-text-dim">{{ t('libraryMeta.timing') }}</h4>
       <p class="text-xs text-text-dim">{{ t('libraryMeta.timingHint') }}<span v-if="timingSource"> ({{ timingSource }})</span></p>
       <textarea v-model="lrc" rows="4" :disabled="readonly" class="mt-1 w-full rounded-lg border border-border bg-panel-2 p-2 font-mono text-xs text-text" placeholder="[00:12.50]first line" data-testid="lrc-text"></textarea>
+      <p v-if="confidences.length" class="mt-1 text-xs tabular-nums text-text-dim" data-testid="lrc-confidence">
+        {{ t('libraryMeta.confidence') }}: <span v-for="(c, i) in confidences" :key="i" :class="(c ?? 0) < 0.3 ? 'text-status-failed' : ''">{{ i + 1 }}={{ c === null ? '-' : c.toFixed(2) }}<span v-if="i < confidences.length - 1">, </span></span>
+      </p>
+      <p v-if="unalignedCount" class="text-xs text-text-dim" data-testid="lrc-unaligned">{{ t('libraryMeta.unaligned', { n: unalignedCount }) }}</p>
       <div v-if="!readonly" class="mt-1 flex flex-wrap gap-2">
         <button type="button" class="rounded-lg border border-border px-2 py-1 text-xs text-text hover:bg-accent1/10" data-testid="lrc-save" @click="saveTiming">{{ t('libraryMeta.save') }}</button>
         <button type="button" class="rounded-lg border border-border px-2 py-1 text-xs text-text hover:bg-accent1/10" data-testid="lrc-estimate" @click="estimateTiming">{{ t('libraryMeta.estimate') }}</button>
+        <button type="button" :disabled="aligning" class="rounded-lg border border-border px-2 py-1 text-xs text-text hover:bg-accent1/10" data-testid="lrc-align" @click="alignTiming">{{ aligning ? t('libraryMeta.aligning') : t('libraryMeta.align') }}</button>
         <a :href="`/api/tracks/${trackId}/lyrics-timing.lrc`" class="rounded-lg border border-border px-2 py-1 text-xs text-text hover:bg-accent1/10" download>{{ t('libraryMeta.exportLrc') }}</a>
       </div>
     </div>

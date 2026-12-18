@@ -189,6 +189,8 @@ export interface ProjectSettings {
   reference_traits: string[]
   sync_strength: number
   ducking: { depth_db: number; attack_ms: number; release_ms: number }
+  /** Precision only, opt-in: allow up to 8 % stretch (default off = 6 %). Shown in the UI and recorded in export metadata. */
+  precision_extended_stretch?: boolean
 }
 
 export interface ScoreProject {

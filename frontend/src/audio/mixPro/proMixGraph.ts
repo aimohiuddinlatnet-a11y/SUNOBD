@@ -260,7 +260,7 @@ export function attachProMix(graph: TimelineGraph, opts: { meter: boolean } = { 
       graph.master.output.connect(ctx.destination)
       masterNode = null
     }
-    setLegacyLimiter(graph.master, !lim.enabled)
+    setLegacyLimiter(graph.master, !lim.enabled && state.master.builtInLimiter)
     graph.master.comp.attack.value = state.master.compAttackMs / 1000
     graph.master.comp.release.value = state.master.compReleaseMs / 1000
   }

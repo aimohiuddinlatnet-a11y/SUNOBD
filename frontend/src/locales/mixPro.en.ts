@@ -12,6 +12,7 @@ export default {
     master: {
       title: 'Master chain and meter',
       limiter: 'Limiter with ceiling',
+      builtIn: 'Built-in master limiter (default on; off only for comparison)',
       ceiling: 'Ceiling',
       release: 'Limiter release',
       compAttack: 'Bus compressor attack',

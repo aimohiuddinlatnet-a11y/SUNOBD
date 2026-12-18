@@ -251,7 +251,7 @@ export default {
     draft: { prompt: 'Brief for the cue sheet', promptPh: 'For example: tense, sparse start, big hit at the reveal', llm: 'Use the assistant to write the draft', run: 'Draft cue sheet', replaces: 'A new draft is saved as a revision; Undo brings the previous cue sheet back.' },
     controls: {
       title: 'Creative controls', genre: 'Genre', mood: 'Mood', instruments: 'Instruments', instrumentsPh: 'strings, piano', tempo: 'Tempo (BPM)', intensity: 'Overall intensity',
-      opening: 'Opening', development: 'Development', climax: 'Climax time', climaxPh: 'm:ss, empty for none', ending: 'Ending', vocal: 'Vocals', sync: 'Sync strength', ducking: 'Dialogue ducking (dB)',
+      opening: 'Opening', development: 'Development', climax: 'Climax time', climaxPh: 'm:ss, empty for none', ending: 'Ending', vocal: 'Vocals', extendedStretch: 'Allow up to 8 % stretch (optional, default 6 %)', extendedStretchHint: 'Precision mode only. Reaches more hits but a larger stretch can add audible artefacts. The setting is recorded in the sync report and the export.', sync: 'Sync strength', ducking: 'Dialogue ducking (dB)',
     },
     ending: { hard_stop: 'Hard stop', ring_out: 'Ring out', fade: 'Fade' },
     cue: {
@@ -569,7 +569,7 @@ export default {
       title: 'Stretch and slew policy', source: 'From the backend scoring config', none: 'The scoring configuration could not be loaded, so no limit is shown.',
       mode: 'Mode', stretch: 'Stretch limit', slew: 'Slew limit', bars: 'Bar edits per cue', conf: 'Min event confidence',
       pending: 'pending owner approval', slewDef: 'Stretch: how far a warp segment may slow or speed the music (output duration over source duration, minus 1). Slew: the relative tempo step at each breakpoint. Both are hard limits; a violating plan is refused.',
-      precisionNote: 'Precision 8 % is a proposal and is pending owner approval.',
+      precisionNote: 'Precision uses the strict 6 % limit by default. Up to 8 % is an opt-in setting (Creative controls); it has not been listening-approved.',
     },
     gate: {
       title: 'Export blocked: unresolved mandatory hits',

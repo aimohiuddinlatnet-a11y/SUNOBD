@@ -208,6 +208,10 @@ void MASTER_ROUTE
           <input type="checkbox" :checked="pro.master.limiter.enabled" data-testid="limiter-on" @change="edit((s) => (s.master.limiter.enabled = ($event.target as HTMLInputElement).checked))" />
           {{ t('mixPro.master.limiter') }}
         </label>
+        <label class="flex items-center gap-2 text-[11px] text-text">
+          <input type="checkbox" :checked="pro.master.builtInLimiter" data-testid="builtin-limiter-on" @change="edit((s) => (s.master.builtInLimiter = ($event.target as HTMLInputElement).checked))" />
+          {{ t('mixPro.master.builtIn') }}
+        </label>
         <ProSlider :model-value="pro.master.limiter.ceilingDb" :label="t('mixPro.master.ceiling')" :min="-12" :max="0" :step="0.1" unit="dB" :disabled="!pro.master.limiter.enabled" @update:model-value="(v) => edit((s) => (s.master.limiter.ceilingDb = v), false)" @commit="commit" />
         <ProSlider :model-value="pro.master.limiter.releaseMs" :label="t('mixPro.master.release')" :min="5" :max="1000" :step="1" unit="ms" :digits="0" :disabled="!pro.master.limiter.enabled" @update:model-value="(v) => edit((s) => (s.master.limiter.releaseMs = v), false)" @commit="commit" />
         <ProSlider :model-value="pro.master.compAttackMs" :label="t('mixPro.master.compAttack')" :min="0.1" :max="100" :step="0.1" unit="ms" @update:model-value="(v) => edit((s) => (s.master.compAttackMs = v), false)" @commit="commit" />

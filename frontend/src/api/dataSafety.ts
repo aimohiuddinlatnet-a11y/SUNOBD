@@ -76,5 +76,7 @@ export const moveProject = (id: number, folderId: number | null) => apiJson(`/ap
 export interface LyricTiming { track_id: number; lines: { t: number; text: string; confidence: number | null }[]; source: string | null }
 export const getLyricTiming = (id: number) => apiFetch<LyricTiming>(`/api/tracks/${id}/lyrics-timing`)
 export const putLyricTiming = (id: number, lrc: string) => apiJson<LyricTiming>(`/api/tracks/${id}/lyrics-timing`, { lrc }, 'PUT')
+export interface AlignedTiming extends LyricTiming { unaligned?: { line: number; reason: string }[]; audio_used?: string }
+export const alignLyricTiming = (id: number) => apiJson<AlignedTiming>(`/api/tracks/${id}/lyrics-timing/align`, {}, 'POST')
 export const estimateLyricTiming = (id: number) => apiFetch<LyricTiming>(`/api/tracks/${id}/lyrics-timing/estimate`, { method: 'POST' })
 export const getPreflight = (engine: string) => apiFetch<PreflightReport>(`/api/jobs/preflight?engine=${encodeURIComponent(engine)}`)

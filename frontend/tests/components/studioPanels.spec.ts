@@ -156,6 +156,21 @@ describe('Scene Sync / Precision mode controls', () => {
   })
 })
 
+describe('Precision optional 8 % stretch', () => {
+  const base = { mode: 'precision', settings: { tempo_bpm: null, climax_us: null, climax_scene_id: null, instruments: [], genre: '', mood: '', intensity: 0.5, opening: 'fade_in', development: 'steady', ending: 'fade', vocal: false, reference_traits: [], sync_strength: 0.5, ducking: { depth_db: 12, attack_ms: 50, release_ms: 300 } } as never, busy: false }
+  it('is shown only in Precision, off by default, and emits the opt-in setting', async () => {
+    const w = mountWith(CreativeControls, base)
+    const box = w.find('#vs-c-ext')
+    expect(box.exists()).toBe(true)
+    expect((box.element as HTMLInputElement).checked).toBe(false)
+    expect(w.text()).toContain('Allow up to 8 % stretch (optional, default 6 %)')
+    await box.setValue(true)
+    expect(w.emitted('settings')![0]).toEqual([{ precision_extended_stretch: true }])
+    expect(mountWith(CreativeControls, { ...base, mode: 'scene_sync' }).find('#vs-c-ext').exists()).toBe(false)
+    expect(mountWith(CreativeControls, base, 'bn').text()).toContain('৮ % পর্যন্ত')
+  })
+})
+
 describe('Export gate and export panel', () => {
   const items = f60.export_gate.unresolved_mandatory as never
   const ids = (items as { hit_id: string }[]).map((i) => i.hit_id)

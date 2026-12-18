@@ -209,6 +209,17 @@ describe('pro mixer panel', () => {
     expect(store.project.proMix!.buses).toEqual([])
   })
 
+  it('the built-in master limiter is on by default and the panel can switch it off (comparison opt-in)', async () => {
+    const { w, store } = mountPanel()
+    await open(w)
+    const box = w.get('[data-testid=builtin-limiter-on]')
+    expect((box.element as HTMLInputElement).checked).toBe(true)
+    await box.setValue(false)
+    expect(store.project.proMix!.master.builtInLimiter).toBe(false)
+    store.undo()
+    expect(store.project.proMix?.master.builtInLimiter ?? true).toBe(true)
+  })
+
   it('a sidechain cannot make a loop through the panel: the source list leaves out the lane itself', async () => {
     const { w } = mountPanel()
     await open(w)

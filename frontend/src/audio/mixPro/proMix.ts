@@ -47,6 +47,8 @@ export interface MasterProState {
   /** The master strip's compressor times (the "bus compression"), milliseconds. */
   compAttackMs: number
   compReleaseMs: number
+  /** The built-in master limiter (a browser compressor at -2 dB plus a soft clip). On by default; off only for a comparison or when the pro limiter is used. */
+  builtInLimiter: boolean
 }
 /** A user impulse response: where the audio is kept is the impulse store (userImpulse.ts), the project keeps this. */
 export interface ImpulseRef { name: string; sha256: string; durationSec: number; channels: number; sampleRate: number }
@@ -78,7 +80,7 @@ export function defaultLanePro(): LaneProState {
   return { gate: defaultGate(), sidechain: defaultSidechain(), insertOrder: [...DEFAULT_INSERT_ORDER], bypass: {}, route: MASTER_ROUTE, sends: [] }
 }
 export function defaultMasterPro(): MasterProState {
-  return { limiter: { enabled: false, ceilingDb: -1, releaseMs: 100 }, compAttackMs: 3, compReleaseMs: 250 }
+  return { limiter: { enabled: false, ceilingDb: -1, releaseMs: 100 }, compAttackMs: 3, compReleaseMs: 250, builtInLimiter: true }
 }
 export function defaultProMix(): ProMixState {
   return { version: 1, lanes: {}, buses: [], master: defaultMasterPro(), ir: null }
@@ -173,6 +175,7 @@ export function normalizeProMix(
   out.master = {
     limiter: { enabled: bool(lim.enabled), ceilingDb: num(lim.ceilingDb, -24, 0, dm.limiter.ceilingDb), releaseMs: num(lim.releaseMs, 5, 2000, dm.limiter.releaseMs) },
     compAttackMs: num(m.compAttackMs, 0.1, 100, dm.compAttackMs), compReleaseMs: num(m.compReleaseMs, 5, 1000, dm.compReleaseMs),
+    builtInLimiter: m.builtInLimiter !== false,
   }
   const ir = isObj(raw.ir) ? raw.ir : null
   if (ir && typeof ir.sha256 === 'string' && /^[0-9a-f]{64}$/.test(ir.sha256)) {
@@ -193,7 +196,7 @@ export function laneNeedsDynamics(lp: LaneProState | undefined): boolean {
 /** True when the state changes anything a plain project would not have (the pro runtime is only built then). */
 export function isProActive(s: ProMixState | undefined | null): boolean {
   if (!s) return false
-  if (s.buses.length || s.ir || s.master.limiter.enabled) return true
+  if (s.buses.length || s.ir || s.master.limiter.enabled || !s.master.builtInLimiter) return true
   const d = defaultMasterPro()
   if (s.master.compAttackMs !== d.compAttackMs || s.master.compReleaseMs !== d.compReleaseMs) return true
   return Object.values(s.lanes).some((l) => laneNeedsDynamics(l) || sameBypass(l.bypass) || !sameOrder(l.insertOrder) || l.route !== MASTER_ROUTE || l.sends.length > 0)
