@@ -21,6 +21,7 @@ import SyncCompare from '../components/score/studio/SyncCompare.vue'
 import SyncSummary from '../components/score/studio/SyncSummary.vue'
 import { chanceView, compareReports, policyRows } from '../components/score/studio/studioHits'
 import StatusBanner from '../components/score/studio/StatusBanner.vue'
+import PreviewPanel from '../components/score/studio/PreviewPanel.vue'
 import TakePanel from '../components/score/studio/TakePanel.vue'
 import VideoTimeline from '../components/score/studio/VideoTimeline.vue'
 import UndoIcon from '../components/shared/icons/UndoIcon.vue'
@@ -117,6 +118,7 @@ async function openProject(e: Event) {
             <TakePanel :project-id="store.project!.id" :cue="cue" :takes="store.takesOf(cue.id)" :video="videoEl" :busy="busy" :generating="store.generating" @generate="store.generate('cues', [cue.id])" @regenerate="store.regenerate(cue.id, $event)" @select="store.chooseTake($event, cue.id)" />
           </template>
           <p v-else :class="[CARD, 'text-sm text-text-dim']">{{ t('scoreStudio.inspector.pick') }}</p>
+          <PreviewPanel :project-id="store.project!.id" :video="videoEl" :dialogue="store.scenes.dialogue_regions" :duration-us="store.asset.duration_us" :has-takes="hasTakes" :busy="busy" />
           <ExportPanel :capabilities="store.capabilities" :export-state="store.exportState" :busy="busy" :ready="ready" :has-takes="hasTakes" :conflict="store.exportConflict" :fallback-ids="fallbackIds" :hit-times="hitTimes" :gate="store.arrangementGate" :freeze-bad="classFreezeState(store.arrangementRec?.report.class_freeze) === 'bad' || !!store.arrangementGate?.class_freeze_violation?.length" @export="store.exportAll($event)" @accept="(ids, author) => store.exportAcceptingUnresolved(ids, author)" @cancel-gate="store.dismissExportConflict()" />
         </div>
       </div>

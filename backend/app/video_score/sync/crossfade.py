@@ -57,9 +57,12 @@ def crossfade_at(a, b, start_s: float, sr: int, n: int):
 
 
 def beat_aligned_crossfade(a, b, a_beats_s, b_beats_s, sr: int, beats: float = 1.0, start_s=None):
-    """Join b after a so that b's first beat lands on one of a's beats, fading over `beats` beats (80..1500 ms).
+    """Join b after a so that b's first beat lands on one of a's beats, fading over `beats` beats (80..1500 ms) CENTRED
+    on that beat (the fade runs from beat - L/2 to beat + L/2; `meta["join_s"]` is the fade START, `meta["beat_s"]` the
+    centre beat). L is shortened symmetrically (never below 80 ms) when a or b has too little audio on one side of the
+    beat; if even 80 ms does not fit it falls back to a fade that starts on the beat (`meta["centred"]` False).
 
-    a is kept at unity gain up to the join beat; b's pick-up before its first beat is muted (documented loss).
+    a is kept at unity gain up to the fade start; b's pick-up before the fade is muted (documented loss).
     `start_s` (the cue start on a's timeline): when given, the join beat is the one of a that puts b's start nearest
     to it (within one beat period); otherwise the last beat of a that leaves room for the fade (legacy behaviour,
     which ignores cue boundaries: a take generated with a 4 s tail pad then starts the next cue ~4 s late, B018).
@@ -72,7 +75,8 @@ def beat_aligned_crossfade(a, b, a_beats_s, b_beats_s, sr: int, beats: float = 1
     L = int(round(clamp_fade_s(beats, period) * sr))
     na = a.shape[1]
     ok = len(a_beats) >= 1 and len(b_beats) >= 1
-    cand = [x for x in a_beats if int(round(x * sr)) + L <= na] if ok else []
+    half_want = L // 2
+    cand = [x for x in a_beats if int(round(x * sr)) + half_want <= na] if ok else []
     if start_s is not None and cand:
         want = float(start_s) + float(b_beats[0])
         cand = [x for x in cand if abs(x - want) <= period]
@@ -86,6 +90,28 @@ def beat_aligned_crossfade(a, b, a_beats_s, b_beats_s, sr: int, beats: float = 1
         return equal_power_crossfade(a, b, n), {"aligned": False, "join_s": (na - n) / sr, "fade_ms": n / sr * 1000}
     join = int(round(float(cand[-1]) * sr))
     b0 = int(round(float(b_beats[0]) * sr))
+    half = min(half_want, join, na - join, b0 if b0 > 0 else half_want)
+    if 2 * half >= int(round(MIN_FADE_MS / 1000 * sr)):
+        Lc = 2 * half
+        b_start = join - b0
+        if b_start < 0:
+            b = b[:, -b_start:]
+            b0 += b_start
+            b_start = 0
+        total = b_start + b.shape[1]
+        f0 = join - half
+        out = np.zeros((a.shape[0], max(total, join + half)))
+        out[:, :join + half] += a[:, :join + half] * np.concatenate([np.ones(f0), np.cos(np.linspace(0, np.pi / 2, Lc))])
+        gb = np.zeros(b.shape[1])
+        s0 = max(b0 - half, 0)
+        gb[s0:s0 + Lc] = np.sin(np.linspace(0, np.pi / 2, Lc))[:max(0, b.shape[1] - s0)]
+        gb[s0 + Lc:] = 1.0
+        out[:, b_start:b_start + b.shape[1]] += b * gb
+        return out[:, :total], {"aligned": True, "centred": True, "join_s": f0 / sr, "beat_s": join / sr,
+                                "fade_ms": Lc / sr * 1000, "beat_period_s": period}
+    L = int(round(clamp_fade_s(beats, period) * sr))
+    if join + L > na:
+        L = na - join
     b_start = join - b0
     if b_start < 0:
         b = b[:, -b_start:]
@@ -99,7 +125,8 @@ def beat_aligned_crossfade(a, b, a_beats_s, b_beats_s, sr: int, beats: float = 1
     gb[s0:s0 + L] = np.sin(np.linspace(0, np.pi / 2, L))[:max(0, b.shape[1] - s0)]
     gb[s0 + L:] = 1.0
     out[:, b_start:b_start + b.shape[1]] += b * gb
-    return out[:, :total], {"aligned": True, "join_s": join / sr, "fade_ms": L / sr * 1000, "beat_period_s": period}
+    return out[:, :total], {"aligned": True, "centred": False, "join_s": join / sr, "beat_s": join / sr,
+                            "fade_ms": L / sr * 1000, "beat_period_s": period}
 
 
 def discontinuity_ratio(y, center_s: float, sr: int, half_window_ms: float = 20.0) -> float:

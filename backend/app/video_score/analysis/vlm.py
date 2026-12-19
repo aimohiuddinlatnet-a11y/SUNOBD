@@ -42,18 +42,30 @@ _INSTR = re.compile(
 _BAD_CHARS = re.compile(r"[<>`{}$|;&\\^]")
 
 
-def sanitize_text(text: Any, limit: int = MAX_SUMMARY) -> str:
+_DRIVE = re.compile(r"[A-Za-z]:[\\/]")
+
+
+def sanitize_text_flagged(text: Any, limit: int = MAX_SUMMARY) -> tuple[str, bool]:
+    """(clean text, flagged). ``flagged`` means the model text contained a URL, a drive path or instruction-like
+    sentences, i.e. the frame probably carried text aimed at the model; the caller must not trust that scene's labels."""
     if not isinstance(text, str):
-        return ""
+        return "", False
     t = unicodedata.normalize("NFKC", text)
     t = "".join(" " if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") else c for c in t)
+    flagged = bool(_URL.search(t) or _DRIVE.search(t))
     t = _URL.sub(" ", t)
     t = _PATH.sub(" ", t)
     sentences = re.split(r"(?<=[.!?])\s+", t)
-    t = " ".join(s for s in sentences if not _INSTR.search(s))
+    kept = [s for s in sentences if not _INSTR.search(s)]
+    flagged = flagged or len(kept) != len(sentences)
+    t = " ".join(kept)
     t = _BAD_CHARS.sub(" ", t)
     t = re.sub(r"\s+", " ", t).strip()
-    return t[:limit].rstrip()
+    return t[:limit].rstrip(), flagged
+
+
+def sanitize_text(text: Any, limit: int = MAX_SUMMARY) -> str:
+    return sanitize_text_flagged(text, limit)[0]
 
 
 def _num01(v: Any) -> Optional[float]:
@@ -95,8 +107,10 @@ def validate_scene(scene_id: str, obj: Any, source: str = "qwen3-vl") -> dict:
         hp = hp.strip().lower() == "true"
     if not isinstance(hp, bool):
         raise ValueError("has_people is not a bool")
-    return {"scene_id": scene_id, "summary": sanitize_text(obj.get("summary", "")), "mood": moods[:MAX_MOODS],
-            "energy": energy, "tension": tension, "shot_type": shot, "has_people": hp, "source": source}
+    summary, flagged = sanitize_text_flagged(obj.get("summary", ""))
+    return {"scene_id": scene_id, "summary": summary, "mood": moods[:MAX_MOODS],
+            "energy": energy, "tension": tension, "shot_type": shot, "has_people": hp, "source": source,
+            "injection_flagged": flagged}
 
 
 def parse_model_json(text: Any) -> dict:

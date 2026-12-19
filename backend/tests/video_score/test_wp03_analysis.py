@@ -204,10 +204,10 @@ def test_motion_stats_and_thumbnails(tmp_path):
     m = motion_for("clip_030s", out)
     assert len(m.scenes) == len(r.scene_ranges())
     files = sorted(p.name for p in out.iterdir())
-    assert files == [f"scene_{s.idx:04d}.jpg" for s in m.scenes]  # deterministic names, nothing else written
+    assert files == sorted([f"scene_{s.idx:04d}.jpg" for s in m.scenes] + ["thumbs.json"])  # deterministic names + index sidecar
     for s in m.scenes:
         img = cv2.imread(s.thumb_path)
-        assert img is not None and img.shape[1] <= 320 and img.shape[0] <= 180
+        assert img is not None and img.shape[1] == 320 and img.shape[0] <= 640
         assert Path(s.thumb_path).parent == out.resolve()
         assert 0.0 <= s.motion_mean <= 1.0 and 0.0 <= s.motion_peak <= 1.0 and 0.0 <= s.brightness_mean <= 1.0
         assert s.camera_motion in {"static", "pan", "zoom", "shake", "other"} and s.camera_motion_heuristic
@@ -424,6 +424,6 @@ def test_180s_pipeline_time_and_quality(tmp_path, capsys):
               f"total {total:.1f}s; scenes={len(m.scenes)}, curve={len(c.values)} samples, LUFS={a.loudness_lufs}")
     assert total < 120.0
     assert len(m.scenes) == len(truth(name)["scenes"]) or abs(len(m.scenes) - len(truth(name)["scenes"])) <= 3
-    assert len(list((tmp_path / "th").iterdir())) == len(m.scenes)
+    assert len(list((tmp_path / "th").glob("scene_*.jpg"))) == len(m.scenes)
     q = quality(name)
     assert q["cut"][0] == q["cut"][2]

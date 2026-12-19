@@ -7,7 +7,9 @@ export function useLabels() {
   function labelOf(family: string, code: string | number | null | undefined): string {
     if (code === null || code === undefined || code === '') return '-'
     const key = `scoreStudio.${family}.${String(code)}`
-    return te(key) || te(key, 'en') ? t(key) : t('scoreStudio.unknownCode')
+    if (te(key) || te(key, 'en')) return t(key)
+    const more = `scoreStudio2.${family}.${String(code)}` // labels added after the first Score Studio locale (scoreStudio2.en.ts)
+    return te(more) || te(more, 'en') ? t(more) : t('scoreStudio.unknownCode')
   }
   return { labelOf }
 }

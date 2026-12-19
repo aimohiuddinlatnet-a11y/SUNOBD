@@ -390,6 +390,12 @@ export const proxyUrl = (assetId: string): string => `${BASE}/assets/${enc(asset
 export const thumbUrl = (assetId: string, sceneId: string): string => `${BASE}/assets/${enc(assetId)}/thumbs/${enc(sceneId)}`
 export const takeAudioUrl = (projectId: string, takeId: string): string => `${BASE}/projects/${enc(projectId)}/takes/${enc(takeId)}/audio`
 export const previewUrl = (projectId: string): string => `${BASE}/projects/${enc(projectId)}/preview`
+/** The rendered preview mix as bytes (the panel decodes it for the waveform and plays it through Web Audio). */
+export async function previewBytes(projectId: string): Promise<ArrayBuffer> {
+  const res = await fetch(previewUrl(projectId))
+  if (!res.ok) throw new VsError('PREVIEW_UNAVAILABLE', `preview ${res.status}`, res.status)
+  return res.arrayBuffer()
+}
 export const downloadUrl = (artifactId: string): string => `${BASE}/exports/${enc(artifactId)}/download`
 
 // ---- calls ----

@@ -194,3 +194,12 @@ test('a mode change patches the project and drafts on the same project (no new p
   assert.equal(s.project?.id, 'p1')
   assert.equal(s.revisionId, 'r2')
 })
+
+test('an empty file is refused at once with the unsupported-video message: no rights prompt, no request', async () => {
+  const s = useVideoScoreStore()
+  const ok = await s.importVideo(new File([], 'empty.mp4', { type: 'video/mp4' }))
+  assert.equal(ok, false)
+  assert.equal(s.error?.key, 'unsupported')
+  assert.equal(s.attestFor, null)
+  assert.equal(calls.length, 0)
+})

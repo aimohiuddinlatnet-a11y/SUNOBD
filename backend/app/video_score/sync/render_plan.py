@@ -92,6 +92,33 @@ def _prep(seg: MusicSegment, sr: int, ch: int) -> np.ndarray:
     return a[:ch]
 
 
+def _pair_ratios(pairs) -> dict:
+    """Stretch ratio (video s per music s) each anchored hit was reached with: the span from the previous anchored pair
+    (or the origin) to this one. 1.0 = untouched, 1.05 = the music was played 5 % slower there."""
+    out: dict = {}
+    pm, pv = 0.0, 0.0
+    for p in sorted(pairs, key=lambda p: p.video_s):
+        dm = p.music_s - pm
+        out[p.hit_id] = round((p.video_s - pv) / dm, 6) if dm > 1e-9 else 1.0
+        pm, pv = p.music_s, p.video_s
+    return out
+
+
+def _end_error_ms(mono: np.ndarray, sr: int, total: int, info: dict) -> Optional[float]:
+    """Measured audible end of the final buffer (last sample above -50 dB re peak) minus the planned end (hard_stop:
+    marker; ring_out: marker + decay; fade: video end), in ms. None for a silent buffer."""
+    a = np.abs(mono)
+    pk = float(a.max()) if a.size else 0.0
+    if pk <= 0.0:
+        return None
+    idx = np.nonzero(a > pk * 10 ** (-50 / 20))[0]
+    measured = (int(idx[-1]) + 1) / sr
+    style = info.get("style")
+    planned = (info.get("marker_s", total / sr) if style == "hard_stop" else
+               info.get("marker_s", 0.0) + info.get("decay_s", 0.0) if style == "ring_out" else total / sr)
+    return round((measured - planned) * 1000.0, 3)
+
+
 def render_plan(segments: list[MusicSegment], hit_points: list[HitPoint], dialogue_regions: list,
                 duration_s: float, settings: Optional[RenderSettings] = None) -> RenderResult:
     s = settings or RenderSettings()
@@ -150,6 +177,7 @@ def _render_plan(segments: list[MusicSegment], hit_points: list[HitPoint], dialo
     y, dur = force_exact_length(y, sr, duration_s, s.fps)
 
     unreach = {u.hit_id: u for u in wr.unreachable}
+    pair_ratio = _pair_ratios(pairs)
     by_match = {m.hit_id: m for m in matches}
     rep = SyncReport(mode=s.mode, sample_rate=sr, fps=dur.fps, render=s.render_kind)
     mono = y.mean(axis=0)
@@ -163,6 +191,7 @@ def _render_plan(segments: list[MusicSegment], hit_points: list[HitPoint], dialo
         act, rise = measure_onset(mono, sr, T, h.tolerance_ms, floor=floor)      # measured on THIS buffer
         err = None if act is None else act - T * 1000.0
         anchor, akind = chain.chosen.get(h.id, (None, m.anchor_kind if m else ""))
+        ratio = pair_ratio.get(h.id)
         planned = None if anchor is None else (anchor - T) * 1000.0
         if m is None:
             st, rc, det = "NOT_SELECTED", R_MODE, f"not used in {s.mode} mode"
@@ -198,7 +227,7 @@ def _render_plan(segments: list[MusicSegment], hit_points: list[HitPoint], dialo
             st, rc, det = "HONOURED", "", ""
         rep.hits.append(HitResult(h.id, h.kind, T * 1000.0, act, err, st, akind, planned, det, rc, h.tolerance_ms,
                                   None if rise is None else round(rise, 2),
-                                  None if anchor is None else anchor * 1000.0))
+                                  None if anchor is None else anchor * 1000.0, ratio))
     rep.unreachable = unreachable_rows
     rep.policy = {"config_hash": wr.config_hash, "mode": s.mode, "stretch_limit": pol.stretch_limit,
                   "slew_limit": pol.slew_limit, "stretch_limit_status": pol.stretch_limit_status,
@@ -212,6 +241,8 @@ def _render_plan(segments: list[MusicSegment], hit_points: list[HitPoint], dialo
     if float(wr.map.music_to_video(music.shape[1] / sr)) + 1e-9 < duration_s:   # last ratio is held past the anchors
         rep.warnings.append({"code": "MUSIC_SHORT", "music_s": round(music.shape[1] / sr, 3)})
     rep.duration, rep.ending = dur.to_dict(), end_info
+    rep.duration_error_samples = int(dur.error_samples)
+    rep.end_error_ms = _end_error_ms(mono, sr, total, end_info)
     rep.audio = audio_sanity(y, sr)
     rep.max_ratio_deviation = wr.max_ratio_deviation
     finalize_stats(rep)

@@ -190,6 +190,8 @@ export const useVideoScoreStore = defineStore('videoScore', {
 
     // ---- import ----
     async importVideo(file: File): Promise<boolean> {
+      // an empty file can never be a video: say so at once instead of asking for the rights prompt and sending it
+      if (file.size === 0) { this.error = { code: 'UNSUPPORTED_MEDIA', key: 'unsupported', message: 'the file is empty', hint: '' }; return false }
       return this.gate('upload', () => this._upload(file))
     },
     async _upload(file: File) {

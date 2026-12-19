@@ -2,7 +2,8 @@
 
 Gain: (curve - 0.5) * 2 * max_db  (default +/-4 dB), smoothed over ~1 s. Brightness: the band above 3 kHz is scaled
 0.6..1.0 with the curve (a gentle tilt, not a hard filter). Crescendo: +climax_db raised-cosine ramp over `build_s`
-before the climax marker, released over 2 s after it. A look-ahead peak limiter guarantees |y| <= ceiling (no clipping).
+before the climax marker, HELD for `hold_s` (1.2 s) from the marker so the loudest second starts at the climax, then
+released over 2 s. The total gain (curve + crescendo) never exceeds +/-max_db (default 4 dB). A look-ahead peak limiter guarantees |y| <= ceiling (no clipping).
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ def limit_peaks(y, sr: int, ceiling: float = 0.98, window_ms: float = 10.0) -> n
 
 
 def gain_envelope_db(n: int, sr: int, values, hz: int, *, max_db: float = 4.0, smooth_s: float = 1.0,
-                     climax_s=None, build_s: float = 4.0, climax_db: float = 2.0, release_s: float = 2.0):
+                     climax_s=None, build_s: float = 4.0, climax_db: float = 2.0, release_s: float = 2.0, hold_s: float = 1.2):
     t = np.arange(int(np.ceil(n / sr * CTRL_HZ)) + 1) / CTRL_HZ
     v = np.asarray(values, dtype=np.float64)
     if len(v) == 0:
@@ -41,9 +42,10 @@ def gain_envelope_db(n: int, sr: int, values, hz: int, *, max_db: float = 4.0, s
     if climax_s is not None:
         u = np.clip((t - (climax_s - build_s)) / max(build_s, 1e-6), 0.0, 1.0)
         ramp = 0.5 - 0.5 * np.cos(np.pi * u)
-        rel = np.clip((t - climax_s) / max(release_s, 1e-6), 0.0, 1.0)
-        ramp = np.where(t > climax_s, 0.5 + 0.5 * np.cos(np.pi * rel), ramp)
-        db = db + climax_db * ramp
+        rel = np.clip((t - climax_s - hold_s) / max(release_s, 1e-6), 0.0, 1.0)
+        ramp = np.where(t > climax_s + hold_s, 0.5 + 0.5 * np.cos(np.pi * rel), ramp)
+        ramp = np.where((t > climax_s) & (t <= climax_s + hold_s), 1.0, ramp)
+        db = np.clip(db + climax_db * ramp, -max_db, max_db)
     return t, db, c
 
 

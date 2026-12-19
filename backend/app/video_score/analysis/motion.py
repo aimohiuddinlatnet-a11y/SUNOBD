@@ -6,7 +6,8 @@ One sequential decode pass over the clip (frames downscaled to ``width`` = 320 p
 * optical flow: Farneback between adjacent frames, sampled at most ``flow_hz`` (default 2) pairs per second.
   Magnitude is expressed in image widths per second (``|flow| * fps / width``) so it is resolution independent;
 * thumbnails: the frame at the scene midpoint, JPEG, at most 320x180, named ``scene_{idx:04d}.jpg`` inside the given
-  output directory only (the directory is created; nothing is written elsewhere).
+  output directory only (the directory is created; nothing is written elsewhere). ``thumbs.json`` in that directory
+  records, per file, the exact frame index and the SHA-256 of the raw BGR pixels the JPEG was made from.
 
 Normalised motion (0..1): ``m / (m + MOTION_REF)`` with ``MOTION_REF = 0.15`` image widths per second (a clear pan).
 Camera-motion class is a HEURISTIC on global flow statistics, labelled ``camera_motion_heuristic``:
@@ -26,7 +27,8 @@ from .scenes import SceneResult, iter_frames
 
 MOTION_REF = 0.15            # image widths / s that maps to 0.5 normalised motion
 STATIC_MAG = 0.02            # below this mean flow magnitude (widths/s) the camera is "static"
-THUMB_MAX_W, THUMB_MAX_H = 320, 180
+THUMB_MAX_W, THUMB_MAX_H = 640, 640   # frames are decoded at 320 px width, so thumbs are 320 px wide (portrait: taller)
+THUMB_CANDIDATES = 5       # frames examined around the scene midpoint; the sharpest (Laplacian variance) is kept
 SLOW_DUP_RANGE = (0.3, 0.7)  # duplicated-frame fraction typical of 2x slow motion (every frame shown twice)
 SLOW_ALTERNATION = 0.7       # share of duplicates isolated between non-duplicates (static content gives long runs)
 
@@ -53,6 +55,7 @@ class SceneMotion:
     camera_motion: str = "static"  # static | pan | zoom | shake | other  (heuristic)
     camera_motion_heuristic: bool = True
     thumb_path: Optional[str] = None
+    thumb_frame: Optional[int] = None      # decoded display-order index of the thumbnail frame (inside the scene)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -96,7 +99,7 @@ def classify_camera(mags: list[float], vecs: list[tuple[float, float]], divs: li
 
 
 def analyze_motion(path, scenes: SceneResult, thumb_dir=None, *, width: int = 320, flow_hz: float = 2.0,
-                   roots=None) -> MotionResult:
+                   roots=None, cancel=None, progress=None) -> MotionResult:
     """Run the single motion pass and aggregate per scene. ``thumb_dir`` None skips thumbnails."""
     import cv2
     fps = scenes.fps
@@ -105,24 +108,39 @@ def analyze_motion(path, scenes: SceneResult, thumb_dir=None, *, width: int = 32
         tdir = Path(thumb_dir)
         tdir.mkdir(parents=True, exist_ok=True)
         tdir = tdir.resolve()
-    mids = {}
+    cand: dict[int, list[int]] = {}      # frame index -> scene idx that may use it as a thumbnail
+    mid_of: dict[int, int] = {}
     for r in ranges:
-        mids[min(max(r["start_frame"], (r["start_frame"] + r["end_frame"] - 1) // 2), max(0, r["end_frame"] - 1))] = r["idx"]
+        a0, b0 = r["start_frame"], max(r["start_frame"] + 1, r["end_frame"])
+        mid = min(max(a0, (a0 + b0 - 1) // 2), b0 - 1)
+        mid_of[r["idx"]] = mid
+        span = max(1, b0 - a0)
+        offs = {int(round(j * 0.1 * span)) for j in range(-(THUMB_CANDIDATES // 2), THUMB_CANDIDATES // 2 + 1)}
+        for o in sorted(offs):
+            cand.setdefault(min(max(a0, mid + o), b0 - 1), []).append(r["idx"])
+    best: dict[int, tuple] = {}          # scene idx -> (sharpness, -distance to mid, frame index, frame)
     luma, contrast, colour, dup = [], [], [], []
     ft, fm, fv, fd = [], [], [], []
     thumbs: dict[int, str] = {}
     prev_gray = None
     stride = max(1, int(round(fps / max(0.1, flow_hz))))
     gx = gy = None
-    for i, f in iter_frames(path, width, roots=roots):
+    total = max(1, scenes.frame_count)
+    for i, f in iter_frames(path, width, roots=roots, cancel=cancel):
+        if progress is not None and i % 25 == 0:
+            progress(min(1.0, i / total))
         gray = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
         g = gray.astype(np.float32) / 255.0
         luma.append(float(g.mean()))
         contrast.append(float(g.std()))
         colour.append(float(cv2.cvtColor(f, cv2.COLOR_BGR2HSV)[..., 1].mean() / 255.0))
         dup.append(prev_gray is not None and float(np.abs(gray.astype(np.int16) - prev_gray.astype(np.int16)).mean()) < 0.6)
-        if i in mids and thumb_dir is not None:
-            thumbs[mids[i]] = _write_thumb(f, tdir, mids[i])
+        if i in cand and thumb_dir is not None:
+            sharp = float(cv2.Laplacian(gray, cv2.CV_32F).var())
+            for si in cand[i]:
+                key = (round(sharp, 3), -abs(i - mid_of[si]))
+                if si not in best or key > best[si][:2]:
+                    best[si] = (key[0], key[1], i, f.copy())
         if prev_gray is not None and i % stride == 0:
             flow = cv2.calcOpticalFlowFarneback(prev_gray, gray, None, 0.5, 5, 21, 3, 5, 1.2, 0)
             h, w = gray.shape
@@ -139,6 +157,18 @@ def analyze_motion(path, scenes: SceneResult, thumb_dir=None, *, width: int = 32
     n = len(luma)
     if n == 0:
         raise MediaError("CORRUPT", "no video frames could be decoded")
+    thumb_frames: dict[int, int] = {}
+    if thumb_dir is not None:
+        import hashlib
+        import json
+        meta = {}
+        for si in sorted(best):
+            _, _, fi, fr = best[si]
+            thumbs[si] = _write_thumb(fr, tdir, si)
+            thumb_frames[si] = fi
+            meta[Path(thumbs[si]).name] = {"scene_idx": si, "frame": fi, "width": int(fr.shape[1]), "height": int(fr.shape[0]),
+                                           "pixel_sha256": hashlib.sha256(np.ascontiguousarray(fr).tobytes()).hexdigest()}
+        (tdir / "thumbs.json").write_text(json.dumps(meta, indent=1, sort_keys=True), encoding="utf-8")
     res = MotionResult(fps, width, luma, contrast, colour, dup, ft, fm, fv, fd)
     ftarr = np.asarray(ft, dtype=np.int64)
     for r in ranges:
@@ -159,7 +189,7 @@ def analyze_motion(path, scenes: SceneResult, thumb_dir=None, *, width: int = 32
             contrast_mean=round(float(np.mean(contrast[a:b])), 5), colour_energy_mean=round(float(np.mean(colour[a:b])), 5),
             duplicate_frame_ratio=round(dups, 4), slow_motion_like=_slow_like(dup[a:b]),
             camera_motion=classify_camera(mags, [fv[j] for j in sel], [fd[j] for j in sel], fps),
-            thumb_path=thumbs.get(r["idx"]))
+            thumb_path=thumbs.get(r["idx"]), thumb_frame=thumb_frames.get(r["idx"]))
         res.scenes.append(sm)
     return res
 

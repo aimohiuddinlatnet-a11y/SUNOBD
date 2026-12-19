@@ -26,7 +26,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 
 from ..l23.errors import HTTP_STATUS, SCHEMA_VERSION, ErrorCode, L23Error
 from . import export as vs_export
-from . import generate, gpu, jobs, revisions, rights, store
+from . import cleanup, generate, gpu, jobs, revisions, rights, store
+from .ingest import empty_upload_error, validate_video_file
 from .cuesheet import apply_cuesheet, draft_cuesheet
 from .models import Attestation, ProjectSettings, SceneSegment
 
@@ -146,7 +147,7 @@ def status():
                     "real": bool(getattr(adapter, "is_real", True))},
         vlm={"stub": jobs.config.vlm_stub, "model_configured": bool(jobs.config.vlm_model_dir),
              "weights": _vlm_weights()},
-        queue=jobs.concurrency_stats(), ffmpeg=vs_export.export_capabilities(),
+        pending_deletions=len(cleanup.pending()), queue=jobs.concurrency_stats(), ffmpeg=vs_export.export_capabilities(),
         media_roots=len(jobs.media_roots()) - 1, network_egress=False)
 
 
@@ -313,6 +314,8 @@ async def _stream_upload(request: Request, asset_id: str, max_bytes: int) -> dic
         shutil.rmtree(adir, ignore_errors=True)
         if st["att"] is None:
             raise L23Error(ErrorCode.RIGHTS_REQUIRED, "attestation is required")
+        if st["file_done"] and st["size"] == 0:
+            raise empty_upload_error()                         # VID-002: zero-byte file -> 415 UNSUPPORTED_MEDIA
         raise _bad("file is missing or empty")
     return {"att": st["att"], "size": st["size"], "sha256": st["sha"].hexdigest(), "ext": st["ext"]}
 
@@ -336,6 +339,12 @@ async def upload_asset(request: Request, idempotency_key: Optional[str] = Header
     asset_id = store.new_id()
     info = await _stream_upload(request, asset_id, jobs.config.max_upload_bytes)
     adir = jobs.asset_dir(asset_id)
+    try:   # VID-002: judge the CONTENT (magic bytes + ffprobe) before any asset row or job exists
+        from starlette.concurrency import run_in_threadpool
+        await run_in_threadpool(validate_video_file, adir / "source.part", roots=jobs.media_roots())
+    except BaseException:
+        shutil.rmtree(adir, ignore_errors=True)
+        raise
     payload = {"route": "POST /assets", "sha256": info["sha256"], "size": info["size"],
                "attestation": info["att"].model_dump()}
     try:
@@ -384,6 +393,7 @@ def asset_from_root(request: Request, body: dict = Depends(json_body),
     path = media.confine(roots[b.root_index] / rel, roots=[roots[b.root_index]])  # symlink/escape safe
     if not path.is_file():
         raise _nf("media file")
+    validate_video_file(path, roots=[roots[b.root_index]])        # VID-002: 415 UNSUPPORTED_MEDIA, nothing registered
     att = Attestation.model_validate(b.attestation) if _valid_att(b.attestation) else None
     if att is None:
         raise _bad("attestation fields are invalid")
@@ -446,10 +456,11 @@ def delete_asset(asset_id: str):
         raise L23Error(ErrorCode.INVALID_INPUT, "the asset is used by a project", status=409,
                        hint="Delete the projects that use this asset first.")
     adir = jobs.asset_dir(asset_id)
-    shutil.rmtree(adir, ignore_errors=True)  # managed copy, proxy, thumbs, audio; a referenced root file is never touched
+    cleanup.sweep()
+    gone = cleanup.remove_tree(adir)  # managed copy, proxy, thumbs, audio; a referenced root file is never touched
     store.update_video_asset(asset_id, status="deleted", proxy_path=None, thumbs_dir=None)
     with store.transaction() as c:
-        store.audit(c, "ui", "vs.asset.delete", asset_id, {"asset_id": asset_id})
+        store.audit(c, "ui", "vs.asset.delete", asset_id, {"asset_id": asset_id, "pending_files": gone["pending"]})
     return _w(deleted=True)
 
 
@@ -497,6 +508,7 @@ class _Analyze(_In):
     min_scene_len_frames: Optional[int] = Field(default=None, ge=1, le=1000)
     vlm: bool = False
     vlm_frames_per_scene: int = Field(default=1, ge=1, le=3)
+    confirm_overwrite_edits: bool = False   # VID-016: re-analysis replaces hand-edited scene boundaries only if True
 
 
 @router.post("/assets/{asset_id}/analyze")
@@ -508,8 +520,12 @@ def analyze_asset(asset_id: str, body: dict = Depends(json_body),
         raise L23Error(ErrorCode.INVALID_INPUT, "the asset is not ingested yet", status=409,
                        hint="Wait for the ingest job to finish.")
     rights.check_video_attestation(asset_id, "analysis", "api")
+    if not b.confirm_overwrite_edits and any(x.get("user_edited") for x in store.list_scenes(asset_id)):
+        raise L23Error(ErrorCode.INVALID_INPUT, "this video has hand-edited scene boundaries", status=409,
+                       hint="Re-analysis would replace your edits. Send confirm_overwrite_edits=true to proceed.")
     specs = [("vs.analyze_scenes", {"scene_threshold": b.scene_threshold,
-                                    "min_scene_len_frames": b.min_scene_len_frames})]
+                                    "min_scene_len_frames": b.min_scene_len_frames,
+                                    "confirm_overwrite_edits": b.confirm_overwrite_edits})]
     if b.vlm:
         specs.append(("vs.analyze_vlm", {"vlm_frames_per_scene": b.vlm_frames_per_scene}))
     js, extra, rep = jobs.create_jobs(specs, asset_id=asset_id, key=idempotency_key, route="POST /analyze")
@@ -643,7 +659,11 @@ def patch_project(project_id: str, body: dict = Depends(json_body)):
 def delete_project(project_id: str):
     _project_or_404(project_id)
     store.soft_delete_project(project_id, "ui")
-    return _w(deleted=True)
+    cleanup.sweep()
+    pending = 0
+    for sub in ("takes", "previews", "exports", "arrangements"):  # managed outputs; revisions stay (immutable history)
+        pending += cleanup.remove_tree(jobs.project_dir(project_id, sub))["pending"]
+    return _w(deleted=True, pending_files=pending)
 
 
 @router.get("/projects/{project_id}/cuesheet")

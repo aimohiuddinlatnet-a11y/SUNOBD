@@ -6,7 +6,11 @@ import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{ family: string; code: string | number | null | undefined }>()
 const { t, te } = useI18n()
-const key = computed(() => `scoreStudio.${props.family}.${String(props.code)}`)
+const key = computed(() => {
+  const base = `scoreStudio.${props.family}.${String(props.code)}`
+  const more = `scoreStudio2.${props.family}.${String(props.code)}` // labels added after the first Score Studio locale
+  return !te(base) && !te(base, 'en') && (te(more) || te(more, 'en')) ? more : base
+})
 const known = computed(() => props.code !== null && props.code !== undefined && props.code !== '' && (te(key.value) || te(key.value, 'en')))
 </script>
 

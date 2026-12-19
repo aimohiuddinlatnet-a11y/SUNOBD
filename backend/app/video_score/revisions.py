@@ -144,16 +144,27 @@ def commit(project_id: str, base_revision_id: str, op: RevisionOp, op_payload: d
 # --- cue-sheet ops ---------------------------------------------------------------------------------------------
 # Each op mutates the plain-dict sheet in place. `ctx` carries the project id, the settings being edited and the
 # curves to persist once the whole edit validated. Structural ops (delete/split/merge) refuse locked cues.
+_GEN_INPUTS = ("prompt", "tempo_bpm", "key", "instruments", "intensity_start", "intensity_end", "vocal", "lyrics",
+               "seed", "role", "start_us", "end_us")
+
+
 def _op_cue_update(sheet: dict, op: dict, ctx: dict) -> None:
     cue = _find(sheet["cues"], op["cue_id"], "cue")
     patch = op["fields"]
     if not isinstance(patch, dict) or {"id", "idx"} & set(patch):
         raise L23Error(ErrorCode.INVALID_INPUT, "cue.update fields must be a dict without id or idx")
+    before = dict(cue)
     cue.update(patch)
+    # VID-069: a changed generation input makes the cue's existing take stale (this cue only; an explicit gen_status wins)
+    if "gen_status" not in patch and cue.get("gen_status") == "done" and any(
+            k in patch and patch[k] != before.get(k) for k in _GEN_INPUTS):
+        cue["gen_status"] = "stale"
 
 
 def _op_cue_move(sheet: dict, op: dict, ctx: dict) -> None:
     cue = _find(sheet["cues"], op["cue_id"], "cue")
+    if (cue["start_us"], cue["end_us"]) != (op["start_us"], op["end_us"]) and cue.get("gen_status") == "done":
+        cue["gen_status"] = "stale"  # the take was made for another span
     cue["start_us"], cue["end_us"] = op["start_us"], op["end_us"]
 
 
@@ -225,7 +236,8 @@ def _check_class(value: Any) -> None:
 def _op_hit_add(sheet: dict, op: dict, ctx: dict) -> None:
     hit = dict(op["hit"])
     hit.setdefault("id", store.new_id())
-    hit.setdefault("origin", "user")  # a hit the user adds is a manual marker unless the op says otherwise
+    hit.setdefault("origin", "user")
+    ctx["snap_hits"].add(hit["id"])  # a hit the user adds is a manual marker unless the op says otherwise
     if "hit_class" in hit:
         _check_class(hit["hit_class"])
         hit["class_source"] = "user"
@@ -245,6 +257,8 @@ def _op_hit_update(sheet: dict, op: dict, ctx: dict) -> None:
         _check_class(patch["hit_class"])
         patch = {**patch, "class_source": "user"}
     hit.update(patch)
+    if "target_us" in patch:
+        ctx["snap_hits"].add(hit["id"])
 
 
 def _op_hit_remove(sheet: dict, op: dict, ctx: dict) -> None:
@@ -283,6 +297,36 @@ def _op_curve_update(sheet: dict, op: dict, ctx: dict) -> None:
     sheet["target_curve_ref"] = curve.id
 
 
+def _tiles(sheet: dict) -> bool:
+    """True when the cues cover [0, duration] exactly: no gap, no overlap (a sheet that never did is left alone)."""
+    cues = sorted(sheet.get("cues", []), key=lambda c: (c["start_us"], c["end_us"]))
+    if not cues or cues[0]["start_us"] != 0:
+        return False
+    if any(a["end_us"] != b["start_us"] for a, b in zip(cues, cues[1:])):
+        return False
+    d = sheet.get("duration_us") or 0
+    return not d or cues[-1]["end_us"] == d
+
+
+def _snap_hits_to_frame(sheet: dict, hit_ids: set) -> None:
+    """VID-070: a hit/marker the user placed or dragged lands on a video frame boundary (nearest frame)."""
+    from fractions import Fraction
+    fps = sheet.get("fps") or ""
+    if not hit_ids or "/" not in fps:
+        return
+    try:
+        a, b = fps.split("/")
+        f = Fraction(int(a), int(b))
+    except (ValueError, ZeroDivisionError):
+        return
+    if f <= 0:
+        return
+    for h in sheet["hit_points"]:
+        if h["id"] in hit_ids and isinstance(h.get("target_us"), int):
+            frame = round(Fraction(h["target_us"]) * f / 1_000_000)
+            h["target_us"] = int(round(Fraction(frame) * 1_000_000 / f))
+
+
 def _find(items: list[dict], item_id: Any, what: str) -> dict:
     for it in items:
         if it["id"] == item_id:
@@ -312,7 +356,8 @@ def edit(project_id: str, base_revision_id: str, ops: list[dict], author: Author
         raise _stale()
     sheet = json.loads(_sheet(base_revision_id, p["mode"]).to_json())
     ctx: dict[str, Any] = {"project_id": project_id, "settings": dict(p["settings"]), "curves": [],
-                           "mode": p["mode"]}
+                           "mode": p["mode"], "snap_hits": set()}
+    was_tiled = _tiles(sheet)
     for op in ops:
         fn = _OPS.get(op.get("op")) if isinstance(op, dict) else None
         if fn is None:
@@ -321,6 +366,10 @@ def edit(project_id: str, base_revision_id: str, ops: list[dict], author: Author
             fn(sheet, op, ctx)
         except (KeyError, TypeError):
             raise L23Error(ErrorCode.INVALID_INPUT, "op is missing a required field or has a wrong type") from None
+    _snap_hits_to_frame(sheet, ctx["snap_hits"])
+    if was_tiled and any(o["op"] in ("cue.move", "cue.split", "cue.merge") for o in ops) and not _tiles(sheet):
+        raise L23Error(ErrorCode.INVALID_INPUT, "edit leaves a gap or overlap between cues",
+                       hint="Move the neighbouring cue boundaries in the same edit so the cues still cover the video.")
     if any(o["op"] in _STRUCTURAL for o in ops):
         sheet["cues"].sort(key=lambda c: (c["start_us"], c["end_us"], c["id"]))
         for i, c in enumerate(sheet["cues"]):

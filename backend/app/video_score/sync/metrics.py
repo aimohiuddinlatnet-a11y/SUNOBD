@@ -54,6 +54,7 @@ class HitResult:
     tolerance_ms: Optional[int] = None   # | CHAIN_CONFLICT | SLEW | DISPLACED | OUT_OF_TOLERANCE | NO_ONSET_MEASURED
     onset_rise_db: Optional[float] = None
     anchor_music_ms: Optional[float] = None
+    ratio: Optional[float] = None        # local stretch ratio video/music of the warp at this hit's anchor (1.0 = none)
 
 
 def measure_onset(y, sr: int, target_s: float, tolerance_ms: float = 40.0, floor: Optional[float] = None,
@@ -105,6 +106,8 @@ class SyncReport:
     max_ratio_deviation: float = 0.0
     policy: dict = field(default_factory=dict)   # WP-15: config_hash, limits, measured max stretch/slew
     render: str = "final"                  # final (export render) | preview
+    duration_error_samples: int = 0        # rendered samples - exact target samples (0 = frame-exact length)
+    end_error_ms: Optional[float] = None   # audible end of the render (last sample > -50 dB re peak) - planned end, ms
     hits_within_tolerance: int = 0         # == hits_honoured by definition (kept explicit for the UI / QA)
     hits_anchored: int = 0                 # hits the plan anchored (honoured + failed verification)
     anchored_error: dict = field(default_factory=dict)   # |error| stats over every anchored hit, measured or not

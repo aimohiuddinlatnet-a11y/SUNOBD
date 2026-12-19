@@ -62,6 +62,25 @@ def decode_audio(path: Union[str, Path], sr: int, channels: int, *, roots=None, 
 
 TakeLike = Union[MusicSegment, tuple]
 
+TAIL_GUARD_S = 0.005            # VID-064: the last 50 samples of a fade/ring-out must sit below -90 dBFS
+TAIL_GUARD_FLOOR = 10 ** (-100 / 20)
+
+
+def tail_guard(a: np.ndarray, sr: int, ending: str) -> np.ndarray:
+    """Cubic 5 ms taper to exact zero on the last samples of a fade / ring-out ending.
+
+    The sync layer's 2 s equal-power fade is still at about -68 dBFS 50 samples before the end (cosine law); this
+    brings the final samples below -90 dBFS without a step (the taper starts from an already inaudible level).
+    Hard-stop endings and silent tails are returned untouched."""
+    if ending not in ("fade", "ring_out") or a.shape[0] < 8:
+        return a
+    n = min(int(round(TAIL_GUARD_S * sr)), a.shape[0])
+    if float(np.max(np.abs(a[-n:]))) <= TAIL_GUARD_FLOOR:
+        return a
+    out = np.array(a, copy=True)
+    out[-n:] *= ((np.arange(n)[::-1] / n) ** 3)[:, None]
+    return out
+
 
 def _as_segment(t: TakeLike) -> MusicSegment:
     if isinstance(t, MusicSegment):
@@ -152,6 +171,7 @@ def _render_arranged(cuesheet: CueSheet, cues, used, takes, dur: float, s: Rende
     n = target_samples(float(dur), res.sample_rate)
     if m.shape[0] != n:
         raise MediaError("TOOL_FAILED", f"render length {m.shape[0]} != expected {n} samples")
+    m = tail_guard(m, res.sample_rate, s.ending)
     stem = None
     out = m
     if arr.accent_layer is not None and np.any(arr.accent_layer):
@@ -205,6 +225,7 @@ def render_cuesheet(cuesheet: CueSheet, takes: Mapping[str, TakeLike], *, durati
     n = target_samples(float(dur), res.sample_rate)
     if a.shape[0] != n:                                   # defensive: the sync layer already forces this
         raise MediaError("TOOL_FAILED", f"render length {a.shape[0]} != expected {n} samples")
+    a = tail_guard(a, res.sample_rate, s.ending)
     return ScoreRender(a, res.sample_rate, float(dur), res.report, res.hit_points,
                        [(c.id, c.start_us / 1e6, c.end_us / 1e6) for c in cues], [c.id for c in used])
 

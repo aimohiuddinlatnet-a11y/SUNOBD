@@ -535,13 +535,24 @@ def _h_scenes(ctx: JobCtx) -> dict:
         cfg_kw["cut_threshold"] = float(p["scene_threshold"])
     if p.get("min_scene_len_frames") is not None:
         cfg_kw["min_scene_len_frames"] = int(p["min_scene_len_frames"])
+    if not p.get("confirm_overwrite_edits") and any(x.get("user_edited") for x in store.list_scenes(ctx.asset_id)):
+        raise L23Error(ErrorCode.INVALID_INPUT, "hand-edited scene boundaries would be replaced",
+                       hint="Confirm the overwrite explicitly.")        # VID-016 (defence in depth; the route checks too)
     ctx.stage("scenedetect", 0.1)
-    sc = detect_scenes(path, config=SceneConfig(**cfg_kw), roots=roots)
+    # VID-008: the decode loops poll ctx.cancel every few frames; progress is reported inside each stage
+    sc = detect_scenes(path, config=SceneConfig(**cfg_kw), roots=roots, cancel=ctx.cancel,
+                       progress=lambda f: ctx.stage("scenedetect", 0.05 + 0.4 * f))
     ctx.stage("motion", 0.5)
     thumbs = asset_dir(ctx.asset_id) / "thumbs"
-    if thumbs.exists():
-        shutil.rmtree(thumbs, ignore_errors=True)
-    mo = analyze_motion(path, sc, thumb_dir=thumbs, roots=roots)
+    new_thumbs = asset_dir(ctx.asset_id) / "thumbs.new"           # old thumbs stay valid until the new set is complete
+    if new_thumbs.exists():
+        shutil.rmtree(new_thumbs, ignore_errors=True)
+    try:
+        mo = analyze_motion(path, sc, thumb_dir=new_thumbs, roots=roots, cancel=ctx.cancel,
+                            progress=lambda f: ctx.stage("motion", 0.5 + 0.3 * f))
+    except BaseException:
+        shutil.rmtree(new_thumbs, ignore_errors=True)               # cancelled/failed: no partial thumbs, old rows intact
+        raise
     curve = visual_intensity(sc, mo)
     asset = store.get_video_asset(ctx.asset_id)
     dialogue: list[dict] = []
@@ -563,10 +574,12 @@ def _h_scenes(ctx: JobCtx) -> dict:
             id=store.new_id(), video_id=ctx.asset_id, idx=r["idx"], start_frame=r["start_frame"],
             end_frame=r["end_frame"], start_us=int(round(r["start_s"] * 1e6)), end_us=int(round(r["end_s"] * 1e6)),
             boundary_type=r["boundary_type"], boundary_conf=min(1.0, max(0.0, float(r["boundary_conf"]))),
-            thumb_path=(m.thumb_path if m else None), motion_mean=(m.motion_mean if m else None),
+            thumb_path=(m.thumb_path.replace("thumbs.new", "thumbs") if (m and m.thumb_path) else None), motion_mean=(m.motion_mean if m else None),
             motion_peak=(m.motion_peak if m else None), brightness_mean=(m.brightness_mean if m else None),
             brightness_delta=(m.brightness_delta if m else None), vlm_model="none"))
     store.replace_scenes(ctx.asset_id, scenes)
+    shutil.rmtree(thumbs, ignore_errors=True)                      # swap in the complete new thumbnail set
+    os.replace(new_thumbs, thumbs)
     cid = store.new_id()
     store.save_curve(IntensityCurve(id=cid, video_id=ctx.asset_id, kind="visual", sample_hz=curve.sample_hz,
                                     values=list(curve.values)))
@@ -588,10 +601,18 @@ def _h_vlm(ctx: JobCtx) -> dict:
     items = []
     tdir = asset_dir(ctx.asset_id) / "thumbs"
     thumbs = scene_thumbs(ctx.asset_id)
+    multi: dict[int, list[str]] = {}
+    if n > 1:      # VID-021: distinct frames (not the same thumbnail n times)
+        from .analysis.thumbs import extract_scene_frames
+        vdir = asset_dir(ctx.asset_id) / "vlm_frames"
+        shutil.rmtree(vdir, ignore_errors=True)
+        multi = extract_scene_frames(_asset_path(ctx.asset_id), [{"idx": s["idx"], "start_frame": s["start_frame"],
+                                     "end_frame": s["end_frame"]} for s in scenes], n, vdir, roots=media_roots(),
+                                     cancel=ctx.cancel)
     for s in scenes:
         tp = thumbs.get(s["id"])
         if tp and Path(tp).is_file() and tdir.resolve() in Path(tp).resolve().parents:
-            items.append({"scene_id": s["id"], "frames": [tp] * n})
+            items.append({"scene_id": s["id"], "frames": multi.get(s["idx"]) or [tp] * n})
     if not items:
         raise L23Error(ErrorCode.ANALYSIS_FAILED, "no scene frames available for the VLM")
     ctx.stage("vlm", 0.2)
@@ -603,6 +624,8 @@ def _h_vlm(ctx: JobCtx) -> dict:
     upd = []
     for s in scenes:
         r = by_id.get(s["id"])
+        if r and r.get("injection_flagged"):
+            r = None            # the frame carried text aimed at the model: its numbers are untrusted -> heuristics only
         if r:
             s = {**s, "vlm_emotion": ",".join(r["mood"]) or None, "vlm_intensity": r["energy"],
                  "vlm_summary": r["summary"] or None, "vlm_model": ("STUB-NOT-AI" if res["stub"] else r["source"])}
@@ -614,6 +637,7 @@ def _h_vlm(ctx: JobCtx) -> dict:
         store.audit(c, "job", "vs.analysis.vlm", ctx.asset_id, {"asset_id": ctx.asset_id, "scenes": len(by_id),
                                                                  "stub": bool(res["stub"])})
     return {"scenes": len(by_id), "rejected": len(res["rejected"]), "stub": bool(res["stub"]),
+            "injection_flagged": sum(1 for r in res["scenes"] if r.get("injection_flagged")),
             "vram_peak_mb": res.get("vram_peak_mb")}
 
 
@@ -706,9 +730,12 @@ def render_project(project_id: str, *, preview: bool, actor: str = "job", progre
         raise L23Error(ErrorCode.INVALID_INPUT, "no take is selected for any cue", hint="Generate music first.")
     ps = ProjectSettings.model_validate(proj["settings"])
     dlg = [(r["start_us"] / 1e6, r["end_us"] / 1e6) for r in load_analysis(proj["video_id"]).get("dialogue_regions", [])]
+    # VID-072: the user's edited target intensity curve (curve.update) shapes the render; none -> unchanged behaviour
+    tc = revisions._target_curve(cur["revision_id"]) if sheet.target_curve_ref else None
     rs = RenderSettings.from_project(ps, proj["mode"], channels=2, fps=sheet.fps or "25/1",
                                      sample_rate=24000 if preview else 48000,
-                                     render_kind="preview" if preview else "final")
+                                     render_kind="preview" if preview else "final",
+                                     **({"intensity": list(tc["values"]), "intensity_hz": int(tc["sample_hz"])} if tc else {}))
     if progress:
         progress("sync", 0.3)
     if isinstance(arrangement, str) and arrangement == "auto":

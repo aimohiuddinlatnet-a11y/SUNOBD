@@ -56,6 +56,7 @@ const hash = computed(() => (typeof props.report?.policy?.config_hash === 'strin
         <div><dt class="text-xs text-text-dim">{{ t('scoreStudio.sum.maxMandatory') }}</dt><dd class="font-semibold tabular-nums">{{ ms(summary.maxMandatoryAbsMs) }}</dd></div>
       </dl>
       <p class="text-xs text-text-dim">{{ t('scoreStudio.sum.measuredN', { n: summary.measured, m: summary.unmeasured }) }}</p>
+      <p v-if="typeof report.hits_total === 'number' && typeof report.hits_honoured === 'number'" class="text-xs text-text-dim" data-testid="report-totals">{{ t('scoreStudio2.sum.reportTotals', { h: report.hits_honoured, n: report.hits_total }) }}</p>
       <div>
         <h4 class="text-xs font-semibold">{{ t('scoreStudio.sum.targets') }}</h4>
         <ul class="mt-1 space-y-0.5 text-xs">

@@ -87,7 +87,7 @@ fs.cpSync(path.join(root, 'desktop', 'locks'), path.join(out, 'locks'), { recurs
 
 // Licence texts shipped with the installer (own MIT licence, third-party notices, FFmpeg LGPL notice).
 fs.mkdirSync(path.join(out, 'legal'), { recursive: true });
-for (const [from, to] of [[path.join(root, 'LICENSE'), 'LICENSE'], [path.join(root, 'THIRD_PARTY_NOTICES.md'), 'THIRD_PARTY_NOTICES.md'], [path.join(root, '..', 'docs', 'FFMPEG_LICENSING.md'), 'FFMPEG_LICENSING.md']]) {
+for (const [from, to] of [[path.join(root, 'LICENSE'), 'LICENSE'], [path.join(root, 'THIRD_PARTY_NOTICES.md'), 'THIRD_PARTY_NOTICES.md'], [path.join(root, '..', 'docs', 'FFMPEG_LICENSING.md'), 'FFMPEG_LICENSING.md'], [path.join(root, '..', 'docs', 'VID_LICENCES.md'), 'VID_LICENCES.md']]) {
   if (fs.existsSync(from)) fs.copyFileSync(from, path.join(out, 'legal', to)); else console.warn(`warning: ${from} not found, not shipped`);
 }
 

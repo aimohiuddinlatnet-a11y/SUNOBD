@@ -29,10 +29,25 @@ from typing import Iterator, Optional
 import numpy as np
 
 from .. import media
+from app.l23.errors import ErrorCode, L23Error
+
 from ..media import MediaError, confine, ffprobe_json
 from .probe import MediaProbe, probe_media
 
 MAX_FRAMES = 2_000_000  # safety cap on decoded frames (about 18 h at 30 fps)
+CANCEL_EVERY = 4        # frames between cancel polls (a poll is one Event.is_set(); decode of 4 frames is milliseconds)
+
+
+def check_cancel(cancel) -> None:
+    """Raise ``L23Error(CANCELED)`` when ``cancel`` (a ``threading.Event`` or a zero-argument callable) is set.
+
+    Long decode loops call this every few frames so a cancel request ends the analysis within a fraction of a second
+    instead of waiting for the next stage boundary (VID-008)."""
+    if cancel is None:
+        return
+    hit = cancel.is_set() if hasattr(cancel, "is_set") else bool(cancel())
+    if hit:
+        raise L23Error(ErrorCode.CANCELED, "analysis was cancelled")
 
 
 @dataclass(frozen=True)
@@ -66,6 +81,8 @@ class Boundary:
     confidence: float   # 0..1 monotone score
     score: float        # raw detector score
     heuristic: bool = True
+    start_frame: Optional[int] = None   # fades only: first frame of the ramp to black (None for cuts/dissolves)
+    end_frame: Optional[int] = None     # fades only: last frame of the ramp back from black
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -125,7 +142,7 @@ def video_pts(path, probe: Optional[MediaProbe] = None, roots=None) -> list[floa
     return [v - t0 for v in vals]
 
 
-def iter_frames(path, width: int = 320, roots=None) -> Iterator[tuple[int, np.ndarray]]:
+def iter_frames(path, width: int = 320, roots=None, cancel=None) -> Iterator[tuple[int, np.ndarray]]:
     """Yield ``(index, BGR uint8 frame downscaled to ``width``)`` in display order (rotation applied by the decoder)."""
     import cv2
     p = confine(path, roots=roots)
@@ -135,6 +152,8 @@ def iter_frames(path, width: int = 320, roots=None) -> Iterator[tuple[int, np.nd
     try:
         i = 0
         while i < MAX_FRAMES:
+            if i % CANCEL_EVERY == 0:
+                check_cancel(cancel)
             ok, f = cap.read()
             if not ok or f is None:
                 break
@@ -170,7 +189,7 @@ def _hsv_f32(frame: np.ndarray) -> np.ndarray:
 
 
 def detect_scenes(path, probe: Optional[MediaProbe] = None, config: Optional[SceneConfig] = None,
-                  roots=None, pts: Optional[list[float]] = None) -> SceneResult:
+                  roots=None, pts: Optional[list[float]] = None, cancel=None, progress=None) -> SceneResult:
     from scenedetect import AdaptiveDetector, ContentDetector, FrameTimecode, ThresholdDetector
     cfg = config or SceneConfig()
     pr = probe or probe_media(path, roots=roots)
@@ -206,8 +225,11 @@ def detect_scenes(path, probe: Optional[MediaProbe] = None, config: Optional[Sce
     wdiff: dict[int, float] = {}
     prev_hsv = None
     n = 0
-    for i, f in iter_frames(path, cfg.analysis_width, roots=roots):
+    total = max(1, len(pts))
+    for i, f in iter_frames(path, cfg.analysis_width, roots=roots, cancel=cancel):
         n = i + 1
+        if progress is not None and i % 25 == 0:
+            progress(min(1.0, i / total))
         tc = FrameTimecode(i, fps)
         cut_frames += [int(x.frame_num) for x in cut_det.process_frame(tc, f)]
         if cfg.detect_fades:
@@ -233,7 +255,8 @@ def detect_scenes(path, probe: Optional[MediaProbe] = None, config: Optional[Sce
         lo = max(0, fr - 2)
         dip = min(luma[lo:fr + 3])
         conf = float(np.clip(1.0 - dip / max(cfg.fade_threshold, 1e-6), 0.0, 1.0))
-        events.append(Boundary(fr, pts[fr], "fade", round(0.5 + 0.5 * conf, 4), round(float(dip), 3)))
+        fs, fe = _fade_extent(luma, fr, 2 * zone)
+        events.append(Boundary(fr, pts[fr], "fade", round(0.5 + 0.5 * conf, 4), round(float(dip), 3), True, fs, fe))
     cut_set = sorted(set(cut_frames))
     kept_cuts = [c for c in cut_set if all(abs(c - f) > zone for f in fade_set)]
     # consecutive hits (flicker around one cut): keep the strongest, earliest on ties
@@ -288,6 +311,27 @@ def detect_scenes(path, probe: Optional[MediaProbe] = None, config: Optional[Sce
     events.sort(key=lambda b: (b.frame, b.type))
     events = _enforce_min_len(events, cfg.min_scene_len_frames)
     return SceneResult(fps_eff, n, pts, events, cfg, [round(s, 4) for s in step], [round(x, 3) for x in luma])
+
+
+def _fade_extent(luma: list[float], c: int, max_run: int, eps: float = 0.5) -> tuple[int, int]:
+    """First and last frame of the luma ramp around the dark-dip centre ``c``: walk outward while luma keeps rising."""
+    n = len(luma)
+    w0 = max(0, c - 2)
+    lo = int(np.argmin(luma[w0:c + 3])) + w0           # darkest frame of the dip
+    floor = luma[lo] + 1.0
+    p0 = lo
+    while p0 > 0 and luma[p0 - 1] <= floor:             # the dark plateau (black frames)
+        p0 -= 1
+    p1 = lo
+    while p1 < n - 1 and luma[p1 + 1] <= floor:
+        p1 += 1
+    a = p0
+    while a > 0 and p0 - a < max_run and luma[a - 1] > luma[a] + eps:
+        a -= 1
+    b = p1
+    while b < n - 1 and b - p1 < max_run and luma[b + 1] > luma[b] + eps:
+        b += 1
+    return a, b
 
 
 def _enforce_min_len(events: list[Boundary], min_len: int) -> list[Boundary]:

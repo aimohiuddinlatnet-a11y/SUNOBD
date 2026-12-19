@@ -16,6 +16,11 @@ const { t } = useI18n()
 const sel = reactive({ wav: true, mp3: false, flac: false, stems: false, video: false, csv: false, json: false, edl: false, fcpxml: false, otio: false })
 const videoMode = reactive({ mode: 'copy_video_replace_audio' as 'copy_video_replace_audio' | 'reencode', mix: 'music_only' as 'music_only' | 'dialogue_plus_music' })
 const enc = (f: ExportFormat) => { const v = props.capabilities?.encoders?.[f]; return v === true ? 'yes' : v === false ? 'no' : 'unknown' }
+const found = computed(() => {
+  const f = (props.capabilities?.raw as { ffmpeg?: { formats?: Record<string, { available?: boolean; encoder?: string }>; license?: string } } | undefined)?.ffmpeg
+  const names = (['wav', 'flac', 'mp3'] as ExportFormat[]).filter((k) => props.capabilities?.encoders?.[k] === true).map((k) => `${k.toUpperCase()}${f?.formats?.[k]?.encoder ? ` (${f.formats[k].encoder})` : ''}`)
+  return { names, license: f?.license ?? '' }
+})
 const any = computed(() => Object.values(sel).some(Boolean))
 function go() {
   const formats = (['wav', 'mp3', 'flac'] as ExportFormat[]).filter((f) => sel[f] && enc(f) !== 'no')
@@ -41,6 +46,8 @@ const box = `h-4 w-4 shrink-0 ${FOCUS}`
         <label class="flex items-center gap-2 text-sm"><input v-model="sel.stems" type="checkbox" :class="box" />{{ t('scoreStudio.export.stems') }}</label>
       </div>
     </fieldset>
+    <p v-if="capabilities" class="text-xs text-text-dim" data-testid="export-encoders">{{ found.names.length ? t('scoreStudio2.export.encoders', { list: found.names.join(', '), license: found.license ? found.license.toUpperCase() : '?' }) : t('scoreStudio2.export.encodersNone') }}</p>
+    <p v-if="enc('mp3') === 'no'" class="text-xs text-status-failed" role="status" data-testid="export-mp3-off">{{ t('scoreStudio2.export.mp3Off') }}</p>
     <fieldset class="space-y-1.5"><legend class="text-xs font-medium text-text-dim">{{ t('scoreStudio.export.video') }}</legend>
       <label class="flex items-center gap-2 text-sm"><input v-model="sel.video" type="checkbox" :class="box" />{{ t('scoreStudio.export.scored') }}</label>
       <div v-if="sel.video" class="grid gap-2 ps-6 sm:grid-cols-2">

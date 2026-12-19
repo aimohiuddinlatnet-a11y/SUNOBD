@@ -225,15 +225,14 @@ def test_upload_size_cap_413_leaves_no_files(env):
         jobs.config.max_upload_bytes = old
 
 
-def test_corrupt_upload_gives_unsupported_media_job_error(env):
+def test_corrupt_upload_is_rejected_at_upload_with_unsupported_media(env):
+    # VID-002 (Batch V): content is validated before an asset row or ingest job exists -> 415, nothing queued
     c = env.client
+    n = len(c.get(f"{B}/jobs").json()["items"])
     r = upload(c, (FIX / "corrupt_text_named_mp4.mp4").read_bytes())
-    assert r.status_code == 201
-    j = jobs.wait(r.json()["job_id"], 60)
-    assert j["status"] == "failed" and j["error"]["code"] == "UNSUPPORTED_MEDIA"
-    assert c.get(f"{B}/assets/{r.json()['asset_id']}").json()["asset"]["status"] == "failed"
-    # the job endpoint exposes a typed code without a path
-    assert str(env.tmp) not in json.dumps(c.get(f"{B}/jobs/{j['id']}").json())
+    err(r, "UNSUPPORTED_MEDIA", 415)
+    assert len(c.get(f"{B}/jobs").json()["items"]) == n
+    assert str(env.tmp) not in json.dumps(r.json())
 
 
 def test_upload_idempotency(env):

@@ -600,3 +600,79 @@ async def test_real_fastapi_app_arrange_tools_wp25c(real_backend):
         e = await t("vs_apply_change", project_id=proj["id"], approval_id=stale["approval_id"], expected_hash=stale["change_hash"])
         assert e["error"]["code"] == "ARRANGEMENT_CONFLICT", e
     await api.aclose()
+
+
+async def test_real_backend_mcp_data_equals_rest_and_safety_wp4(real_backend):
+    """WP4 / VID-091, VID-092: REAL router (FIXTURE-STUB generation, NOT AI). Every read tool returns the same
+    non-sensitive data as the REST endpoint; refusals (no attestation, path/URL parameters) are enforced; outputs hold
+    ids only (no filesystem path, no prompt text)."""
+    base = real_backend
+    att = json.dumps({"owns_or_licensed": True, "third_party_music_present": False, "allow_reference_audio": False})
+    r = httpx.post(f"{base}{B}/assets", data={"attestation": att}, files={"file": ("movie.mp4", CLIP.read_bytes())},
+                   headers={"Idempotency-Key": "real-upload-wp4", "X-L23-UI-Session": UI_SECRET}, timeout=60)
+    assert r.status_code == 201, r.text
+    asset_id = r.json()["asset_id"]
+    assert _wait_job(base, r.json()["job_id"])["status"] == "done"
+    api = Api(Config(base_url=base), None)
+    async with Client(build_server(api, PlanStore())) as c:
+        async def t(_tool, **a):
+            return (await c.call_tool(_tool, a)).structured_content
+
+        tools = {x.name for x in (await c.list_tools()).tools}
+        assert set(TOOL_NAMES) <= tools and len(TOOL_NAMES) == 14
+        an = await t("vs_analyze", asset_id=asset_id, idempotency_key="real-an-wp4001")
+        for jid in an["job_ids"]:
+            assert _wait_job(base, jid)["status"] == "done"
+        # scenes: MCP == REST
+        mc = await t("vs_get_scenes", asset_id=asset_id)
+        rs = httpx.get(f"{base}{B}/assets/{asset_id}/scenes").json()
+        key = lambda s: [(x["id"], x["start_us"], x["end_us"], x["boundary_type"]) for x in s]  # noqa: E731
+        assert key(mc["scenes"]) == key(rs["scenes"]) and mc["visual_curve"]["n_samples"] == len(rs["visual_curve"]["values"])
+        proj = (await t("vs_create_project", asset_id=asset_id, name="WP4 parity", mode="scene_sync"))["project"]
+        pid = proj["id"]
+        d = await t("vs_draft_cuesheet", project_id=pid, prompt=SECRET_PROMPT)
+        rc = httpx.get(f"{base}{B}/projects/{pid}/cuesheet").json()
+        assert d["revision_id"] == rc["revision_id"] and d["seq"] == rc["seq"]
+        assert [(x["id"], x["start_us"], x["end_us"], x["gen_status"]) for x in d["cuesheet"]["cues"]] == \
+               [(x["id"], x["start_us"], x["end_us"], x["gen_status"]) for x in rc["cuesheet"]["cues"]]
+        assert [(h["id"], h["target_us"], h["kind"]) for h in d["cuesheet"]["hit_points"]] == \
+               [(h["id"], h["target_us"], h["kind"]) for h in rc["cuesheet"]["hit_points"]]
+        e = await t("vs_edit_cuesheet", project_id=pid, base_revision_id=d["revision_id"], ops=[
+            {"op": "cue.update", "cue_id": d["cuesheet"]["cues"][0]["id"], "fields": {"title": "parity"}}])
+        rc2 = httpx.get(f"{base}{B}/projects/{pid}/cuesheet").json()
+        assert e["revision_id"] == rc2["revision_id"] and e["seq"] == rc2["seq"] == d["seq"] + 1
+        st = await t("vs_status", project_id=pid)
+        rp = httpx.get(f"{base}{B}/projects/{pid}").json()["project"]
+        assert st["project"]["cue_count"] == len(rp["cuesheet"]["cues"]) and st["project"]["id"] == pid
+        gen = await t("vs_generate", project_id=pid, scope="all")
+        sub = await t("vs_generate", project_id=pid, plan_id=gen["plan_id"], expected_hash=gen["request_hash"], idempotency_key="real-gen-wp4001")
+        assert _wait_job(base, sub["job_ids"][0], 300)["status"] == "done"
+        jst = await t("vs_status", job_id=sub["job_ids"][0])
+        rj = httpx.get(f"{base}{B}/jobs/{sub['job_ids'][0]}").json()["job"]
+        assert jst["job"]["status"] == rj["status"] == "done" and jst["job"]["type"] == rj["type"]
+        pv = await t("vs_render", project_id=pid, idempotency_key="real-rn-wp4001")
+        assert _wait_job(base, pv["job_ids"][0], 300)["status"] == "done"
+        sr = await t("vs_get_sync_report", project_id=pid)
+        rr = httpx.get(f"{base}{B}/projects/{pid}/sync-report").json()["report"]
+        assert sr["report"]["hits"] and [h.get("error_ms") for h in sr["report"]["hits"]] == [h.get("error_ms") for h in rr["hits"]]
+        # safety: path / URL / consent parameters are refused locally, import never imports, outputs hold ids only
+        for bad in ({"path": r"C:\\x\\movie.mp4"}, {"url": "http://127.0.0.1/x.mp4"}, {"relative_path": "..\\x.mp4"},
+                    {"attestation": {"owns_or_licensed": True}}):
+            try:
+                res = await c.call_tool("vs_import_video", {"asset_id": asset_id, **bad})
+                refused = res.is_error and res.structured_content["error"]["code"] == "UNKNOWN_PARAMETER"
+            except Exception:  # transport-level refusal is equally a refusal
+                refused = True
+            assert refused, bad
+        imp = await t("vs_import_video")
+        assert imp["status"] == "needs_desktop_approval" and imp["ok"] is False
+        att_id = httpx.get(f"{base}{B}/assets/{asset_id}").json()["asset"]["rights_attestation_id"]
+        httpx.post(f"{base}{B}/attestations/{att_id}/revoke", headers={"X-L23-UI-Session": UI_SECRET})
+        for tool, args in (("vs_generate", {"project_id": pid, "scope": "all"}), ("vs_export", {"project_id": pid, "formats": ["wav"]}),
+                           ("vs_render", {"project_id": pid, "idempotency_key": "real-rn-wp4002"})):
+            after = await t(tool, **args)
+            assert after["ok"] is False and after["status"] == "needs_desktop_approval", (tool, after)
+        blob = json.dumps([mc, d, e, st, jst, sr, imp])
+        assert str(CLIP.parent) not in blob and str(CLIP) not in blob and SECRET_PROMPT not in blob and "source.mp4" not in blob
+        assert "audio_path" not in blob and "thumb_path" not in blob
+    await api.aclose()

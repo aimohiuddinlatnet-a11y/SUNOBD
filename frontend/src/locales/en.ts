@@ -6,6 +6,7 @@ import mixPro from './mixPro.en'
 import synthEn from './synth.en'
 import mashupEn from './mashup.en'
 import remixEn from './remix.en'
+import scoreStudio2En from './scoreStudio2.en'
 import storageEn from './storage.en'
 import systemEn from './system.en'
 import dataSafetyEn from './dataSafety.en'
@@ -27,6 +28,7 @@ export default {
   ...synthEn,
   ...mashupEn,
   ...remixEn,
+  ...scoreStudio2En,
   common: {
     help: 'Help',
     helpPickExample: 'Click an example to put it into the field.',

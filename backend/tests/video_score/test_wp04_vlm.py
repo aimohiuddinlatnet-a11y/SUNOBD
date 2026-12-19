@@ -267,7 +267,8 @@ def test_fallback_schema(tmp_path):
     assert r["source"] == "opencv-heuristic" and r["stub"] is False
     s = r["scenes"][0]
     assert s["source"] == "opencv-heuristic" and s["stub"] is False
-    assert set(s) == {"scene_id", "summary", "mood", "energy", "tension", "shot_type", "has_people", "source", "stub"}
+    assert set(s) == {"scene_id", "summary", "mood", "energy", "tension", "shot_type", "has_people", "source", "stub",
+                      "injection_flagged"}
     assert 0 <= s["energy"] <= 1 and 0 <= s["tension"] <= 1 and s["mood"] and set(s["mood"]) <= set(vlm.MOOD_VOCAB)
     assert len(s["summary"]) <= 200
 
