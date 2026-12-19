@@ -3,7 +3,7 @@
 // audio/mixPro/assistantOps.ts. A request becomes a plan (a dry run on a copy of the project, shown line by line with
 // its fingerprint); nothing changes until Confirm; Confirm needs the plan's exact hash and the project to be the one
 // the plan was made on; the change is ONE undo step and has its own Undo.
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEditorStore } from '../../stores/editor'
 import { assistantDeps } from '../../audio/mixPro/assistantDeps'
@@ -12,6 +12,9 @@ import type { Plan } from '../../audio/mixPro/assistantOps'
 import { parseChat } from '../../audio/mixPro/chatParse'
 import { buildContext, receiveEntry } from '../../audio/mixPro/assistantInbox'
 import * as inboxApi from '../../api/assistantInbox'
+import { useGenQueueStore } from '../../stores/genQueue'
+import { buildGenerateEntry, clipForTake, generateOps, specOf, stateFromJob } from '../../audio/mixPro/generateClip'
+import type { Generation } from '../../audio/mixPro/generateClip'
 
 interface Msg {
   id: number
@@ -72,7 +75,10 @@ async function confirm(planId: string, hash: string): Promise<boolean> {
     store.project = project
     store.commitSnapshot()
     if (plan.inboxId) void inboxApi.resolvePlan(plan.inboxId, 'applied').catch(() => undefined)
-    if (plan.afterRevision === plan.revision) push({ role: 'assistant', kind: 'noChange' })
+    const gen = generateOps(plan.ops)
+    if (gen.length) await startGeneration(plan, gen.map(specOf))
+    if (gen.length && plan.afterRevision === plan.revision) push({ role: 'assistant', kind: 'applied', plan, text: 'generating' })
+    else if (plan.afterRevision === plan.revision) push({ role: 'assistant', kind: 'noChange' })
     else push({ role: 'assistant', kind: 'applied', plan })
     return true
   } catch (e) {
@@ -87,6 +93,66 @@ async function confirm(planId: string, hash: string): Promise<boolean> {
     busy.value = false
   }
 }
+
+// ---- generate_clip (DAW-027 / STU-035): Confirm queues the job on the GPU queue; the finished take is placed as its own undo step ----
+const genq = useGenQueueStore()
+const gens = reactive<Generation[]>([])
+const genNote = (g: Generation): string => {
+  const key = `assistantChat.gen.${g.state}`
+  return te(key) ? t(key, { prompt: g.spec.prompt, detail: g.detail ?? '' }) : `${g.state}${g.detail ? `: ${g.detail}` : ''}`
+}
+async function startGeneration(plan: Plan, specs: ReturnType<typeof specOf>[]): Promise<void> {
+  for (const spec of specs) {
+    try {
+      const [job] = await genq.submit('ace_step', [buildGenerateEntry(spec, store.project.bpm)])
+      gens.push({ planId: plan.id, spec, jobId: job.id, state: job.status === 'running' ? 'running' : 'queued' })
+      genq.acquire()
+    } catch (e) {
+      // refused by the backend (rights, engine missing, queue full): nothing was queued, nothing is placed
+      gens.push({ planId: plan.id, spec, jobId: -1, state: 'refused', detail: e instanceof Error ? e.message : String(e) })
+    }
+  }
+}
+async function settleGenerations(): Promise<void> {
+  for (const g of gens) {
+    if (g.state !== 'queued' && g.state !== 'running') continue
+    const job = genq.jobs.find((j) => j.id === g.jobId)
+    if (!job) continue
+    const r = stateFromJob(job)
+    if (r.state !== 'placed' || !r.track) {
+      g.state = r.state
+      g.detail = r.detail
+      if (r.state !== 'queued' && r.state !== 'running') genq.release()
+      continue
+    }
+    const placed = clipForTake(store.project, g.spec, r.track)
+    genq.release()
+    if ('refused' in placed) {
+      g.state = 'refused'
+      g.detail = placed.refused
+      continue
+    }
+    store.addClip(g.spec.laneId, placed.clip)
+    g.state = 'placed'
+    g.placedRevision = await projectRevision(store.project)
+  }
+}
+watch(() => genq.jobs, () => { void settleGenerations() }, { deep: true })
+async function cancelGeneration(g: Generation): Promise<void> {
+  if (g.state !== 'queued' && g.state !== 'running') return
+  await genq.cancel(g.jobId)
+}
+async function undoGeneration(g: Generation): Promise<void> {
+  if (g.state !== 'placed' || g.placedRevision !== (await projectRevision(store.project))) {
+    push({ role: 'assistant', kind: 'cannotUndo' })
+    return
+  }
+  store.undo()
+  g.state = 'cancelled'
+  g.detail = undefined
+  push({ role: 'assistant', kind: 'undone' })
+}
+onBeforeUnmount(() => { for (const g of gens) if (g.state === 'queued' || g.state === 'running') genq.release() })
 
 function cancel(plan: Plan): void {
   cancelPlan(plans, plan.id)
@@ -151,6 +217,17 @@ onBeforeUnmount(() => {
 })
 
 async function undo(plan: Plan): Promise<void> {
+  // a generate_clip of this plan: stop the job that has not finished, or take back the clip it placed (its own undo step)
+  const mine = gens.filter((g) => g.planId === plan.id)
+  for (const g of mine) {
+    if (g.state === 'queued' || g.state === 'running') await cancelGeneration(g)
+    else if (g.state === 'placed') await undoGeneration(g)
+  }
+  if (mine.length && plan.afterRevision === plan.revision) {
+    // the plan changed nothing else: there is no project step of its own to take back
+    plan.state = 'undone'
+    return
+  }
   if (!(await canUndoPlan(plan, store.project))) {
     push({ role: 'assistant', kind: 'cannotUndo' })
     return
@@ -172,7 +249,7 @@ const examples = ['assistantChat.examples.mute', 'assistantChat.examples.duck', 
 function onKey(e: KeyboardEvent): void {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
 }
-defineExpose({ confirm, send, undo, pollInbox })
+defineExpose({ confirm, send, undo, pollInbox, gens, settleGenerations })
 </script>
 
 <template>
@@ -213,6 +290,13 @@ defineExpose({ confirm, send, undo, pollInbox })
         </template>
       </div>
     </div>
+    <ul v-if="gens.length" class="space-y-1 border-t border-border/40 px-3 py-1.5 text-[11px]" data-testid="assistant-generations">
+      <li v-for="(g, i) in gens" :key="i" class="flex items-center gap-2" :data-testid="`assistant-gen-${g.state}`">
+        <span class="min-w-0 flex-1 truncate text-text" :title="g.spec.prompt">{{ genNote(g) }}</span>
+        <button v-if="g.state === 'queued' || g.state === 'running'" type="button" class="rounded border border-border px-2 py-0.5 text-text-dim hover:bg-panel-2" data-testid="assistant-gen-cancel" @click="cancelGeneration(g)">{{ t('assistantChat.plan.cancel') }}</button>
+        <button v-else-if="g.state === 'placed'" type="button" class="rounded border border-border px-2 py-0.5 text-text hover:bg-panel-2" data-testid="assistant-gen-undo" @click="undoGeneration(g)">{{ t('assistantChat.plan.undo') }}</button>
+      </li>
+    </ul>
     <details class="border-t border-border/40 px-3 py-1.5 text-[11px] text-text-dim" data-testid="assistant-claude-box">
       <summary class="cursor-pointer select-none text-text">{{ t('assistantChat.claude.title') }} <span class="ml-1" data-testid="assistant-claude-status">{{ acceptClaude ? t('assistantChat.claude.status') : t('assistantChat.claude.statusOff') }}</span></summary>
       <label class="mt-1 flex items-center gap-2 text-text"><input v-model="acceptClaude" type="checkbox" data-testid="assistant-claude-accept" />{{ t('assistantChat.claude.accept') }}</label>

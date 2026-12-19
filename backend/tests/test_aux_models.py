@@ -99,7 +99,7 @@ def test_align_route_stores_confidence_and_marks_unaligned(client, monkeypatch):
     assert d["source"] == "aligned_wav2vec2_en"
     assert [ln["confidence"] for ln in d["lines"]] == [0.6, 0, 0.3]
     assert d["lines"][1]["t"] == 0.1  # unaligned line keeps the previous time, confidence 0
-    assert d["unaligned"] == [{"line": 2, "reason": "non-Latin"}]
+    assert d["unaligned"][0]["line"] == 2 and d["unaligned"][0]["reason"].startswith("Bengali script")
     assert "[00:00.10]hello world" in client.get(f"/api/tracks/{tid}/lyrics-timing.lrc").text
 
 
@@ -139,3 +139,87 @@ def test_demucs_argv_falls_back_to_venv_exe_when_uv_lock_is_damaged(tmp_path, mo
     (tmp_path / "uv.lock").write_bytes(b"\x24\x1a\x9c\x92\x6d\x85\xce\x6d")  # the B042 damage signature
     argv = stems.demucs_argv("htdemucs_6s", out, tmp_path / "a.wav")
     assert argv[0].endswith(("demucs.exe", "demucs")) and argv[1:3] == ["-n", "htdemucs_6s"]
+
+
+# ---- LIB-013: Bengali is refused / named, anchoring helpers, anchored result is labelled ----
+def _worker():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("aux_worker_under_test", Path(aux_models.__file__).with_name("aux_worker.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_script_detection_names_bengali_and_latin_is_none():
+    from app import lyric_timing as lt
+    assert lt.script_of("সকাল হলো, চায়ের কাপে") == "Bengali"
+    assert lt.script_of("hello world") is None and lt.script_of("") is None and lt.script_of("123 ...") is None
+    assert lt.script_of("Привет") == "Cyrillic"
+    assert "Bengali script" in lt.unsupported_reason("বাংলা") and "never guesses" in lt.unsupported_reason("বাংলা")
+
+
+def test_all_bengali_lyrics_are_refused_with_a_message_and_nothing_is_saved(client, monkeypatch):
+    tid = mk()
+    from app import db
+    db.get_db().execute("UPDATE tracks SET lyrics = ? WHERE id = ?", ("সকাল হলো\nনতুন দিনের গান", tid))
+    db.get_db().commit()
+    monkeypatch.setattr(aux_models, "align", lambda audio, lines, device="auto", timeout=900: {
+        "lines": [{"i": i, "t": None, "end": None, "confidence": None, "aligned": False, "reason": "x"} for i in range(len(lines))], "device": "cpu"})
+    r = client.post(f"/api/tracks/{tid}/lyrics-timing/align", json={"use_vocals": False})
+    assert r.status_code == 422
+    assert "Bengali" in r.json()["detail"] and "nothing was saved" in r.json()["detail"] and "Estimate" in r.json()["detail"]
+    assert client.get(f"/api/tracks/{tid}/lyrics-timing").json()["lines"] == []  # an earlier / typed timing is never overwritten by a refusal
+
+
+def test_refusal_does_not_overwrite_existing_timing(client, monkeypatch):
+    tid = mk()
+    from app import db
+    db.get_db().execute("UPDATE tracks SET lyrics = ? WHERE id = ?", ("বাংলা গান", tid))
+    db.get_db().commit()
+    assert client.put(f"/api/tracks/{tid}/lyrics-timing", json={"lines": [{"t": 1.0, "text": "বাংলা গান"}]}).status_code == 200
+    monkeypatch.setattr(aux_models, "align", lambda audio, lines, device="auto", timeout=900: {
+        "lines": [{"i": 0, "t": None, "end": None, "confidence": None, "aligned": False}], "device": "cpu"})
+    assert client.post(f"/api/tracks/{tid}/lyrics-timing/align", json={"use_vocals": False}).status_code == 422
+    got = client.get(f"/api/tracks/{tid}/lyrics-timing").json()
+    assert got["source"] == "manual" and got["lines"][0]["t"] == 1.0
+
+
+def test_anchored_alignment_is_labelled_and_low_confidence_lines_listed(client, monkeypatch):
+    tid = mk()
+    from app import db
+    db.get_db().execute("UPDATE tracks SET lyrics = ? WHERE id = ?", ("one\ntwo\nthree", tid))
+    db.get_db().commit()
+    monkeypatch.setattr(aux_models, "align", lambda audio, lines, device="auto", timeout=900: {
+        "lines": [{"i": 0, "t": 0.1, "end": 0.4, "confidence": 0.5, "aligned": True}, {"i": 1, "t": 0.5, "end": 0.7, "confidence": 0.03, "aligned": True},
+                  {"i": 2, "t": 0.8, "end": 0.9, "confidence": 0.4, "aligned": True}],
+        "device": "cpu", "method": "segment_anchored", "segments": [[0.1, 0.9]], "gap_crossings_global": 1, "gap_crossings_anchored": 0})
+    d = client.post(f"/api/tracks/{tid}/lyrics-timing/align", json={"use_vocals": False}).json()
+    assert d["source"] == "aligned_wav2vec2_en_anchored" and d["alignment"]["method"] == "segment_anchored"
+    assert d["low_confidence_lines"] == [2]
+
+
+def test_activity_segments_and_partition_helpers():
+    import numpy as np
+    w = _worker()
+    sr = 16000
+    x = np.zeros(sr * 10, dtype=np.float32)
+    x[int(1.0 * sr):int(3.0 * sr)] = 0.5      # 1.0-3.0 s
+    x[int(3.2 * sr):int(3.4 * sr)] = 0.5      # gap 0.2 s: merged
+    x[int(6.0 * sr):int(6.1 * sr)] = 0.5      # 0.1 s blip: dropped (under 0.3 s)
+    x[int(7.0 * sr):int(9.0 * sr)] = 0.5      # 7.0-9.0 s
+    segs = w.activity_segments(x, sr)
+    assert [(round(a, 1), round(b, 1)) for a, b in segs] == [(1.0, 3.4), (7.0, 9.0)]
+    assert w.activity_segments(np.zeros(sr, dtype=np.float32), sr) == []
+    # 4 lines of equal size over segments of 2:2 -> 2 lines each, in order; an empty segment list gives nothing
+    assert w.partition_lines([10, 10, 10, 10], [2.0, 2.0]) == [[0, 1], [2, 3]]
+    assert w.partition_lines([30, 10], [1.0, 3.0]) == [[0], [1]] or w.partition_lines([30, 10], [3.0, 1.0]) == [[0], [1]]
+    assert w.partition_lines([10, 10, 10], [1.0, 100.0, 1.0])[0] in ([], [0])
+    flat = [i for part in w.partition_lines([5, 7, 3, 9, 1], [1.0, 2.0, 0.5, 4.0]) for i in part]
+    assert flat == [0, 1, 2, 3, 4]                       # contiguous, in order, nothing dropped or repeated
+
+
+def test_gap_crossings_counts_lines_held_across_a_breath():
+    w = _worker()
+    segs = [(4.75, 8.65), (9.7, 12.95), (14.15, 24.4)]
+    assert w.gap_crossings({0: {"t": 12.348, "end": 16.031}}, segs) == 1      # runs across the 12.95-14.15 silence
+    assert w.gap_crossings({0: {"t": 14.27, "end": 16.99}, 1: {"t": 4.8, "end": 8.5}}, segs) == 0

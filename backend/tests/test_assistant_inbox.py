@@ -262,3 +262,48 @@ def test_valid_extreme_values_are_accepted():
                            {"op": "set_insert_order", "lane_id": "a", "order": ["comp", "eq", "delay", "chorus", "dist", "bitcrush", "filter"]},
                            {"op": "set_master_limiter", "enabled": True, "ceiling_db": -24, "release_ms": 5}])
     assert ops[0]["source_lane_id"] is None and len(ops) == 3
+
+
+# ---- generate_clip (DAW-027 / STU-035): the backend queues it for the editor like any plan; it never starts a job itself ----
+def _gen(**kw):
+    return {"op": "generate_clip", "lane_id": "l-vox", "new_clip_id": "gen1", "timeline_start": 4, "prompt": "warm lo-fi piano loop", "duration": 20, **kw}
+
+
+def test_generate_clip_is_valid_and_normalised():
+    ops = ib.validate_ops([_gen(prompt="  slow\x07   pads \n in D ")])
+    assert ops[0]["prompt"] == "slow pads in D" and ops[0]["duration"] == 20
+
+
+@pytest.mark.parametrize("kw", [
+    {"prompt": ""}, {"prompt": "x" * 401}, {"prompt": "open C:\\Users\\me\\a.wav"}, {"prompt": "see https://x.test/a.wav"},
+    {"prompt": 5}, {"duration": 4}, {"duration": 61}, {"duration": "20"}, {"duration": True},
+    {"source_track_id": 3}, {"audio_url": "/api/x.wav"}, {"reference_path": "C:/a.wav"}, {"lane_id": "../x"},
+])
+def test_generate_clip_refuses_bad_or_source_carrying_fields(kw):
+    with pytest.raises(ib.InboxError) as e:
+        ib.validate_ops([_gen(**kw)])
+    assert e.value.code == "INVALID_OP"
+
+
+def test_generate_clip_one_per_plan_and_needs_every_field():
+    with pytest.raises(ib.InboxError):
+        ib.validate_ops([_gen(), _gen(new_clip_id="gen2")])
+    with pytest.raises(ib.InboxError):
+        ib.validate_ops([{"op": "generate_clip", "lane_id": "l-vox"}])
+
+
+def test_generate_clip_plan_is_queued_only_and_no_job_is_started(env, monkeypatch):
+    c, box, clock, audit = env
+    import app.gen_queue as gq
+
+    def boom(*a, **k):
+        raise AssertionError("the inbox must never start a generation job")
+    for name in ("submit", "enqueue", "add"):
+        if hasattr(gq.queue, name):
+            monkeypatch.setattr(gq.queue, name, boom)
+    listen(c)
+    r = submit(c, cid="plan-gen-0001", ops=[_gen()], base_revision=REV, summary="make a piano loop")
+    assert r.status_code in (200, 201), r.text
+    assert r.json()["state"] == "queued" and r.json()["operation_count"] == 1
+    pend = c.get("/api/editor-assistant/inbox").json()["plans"]
+    assert pend[0]["ops"][0]["op"] == "generate_clip"

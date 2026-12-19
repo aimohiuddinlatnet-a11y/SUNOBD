@@ -10,6 +10,7 @@ import storageBn from './storage.bn'
 import dataSafetyBn from './dataSafety.bn'
 import systemBn from './system.bn'
 import generationBn from './bn.generation'
+import remixBn from './remix.bn'
 import machine from './bn.machine'
 import { mergeParts } from './mergeParts'
 
@@ -67,6 +68,7 @@ const base = {
   sourceRights,
   ...mixPro,
   ...generationBn,
+  ...remixBn,
 }
 
 export default mergeParts(machine, base)

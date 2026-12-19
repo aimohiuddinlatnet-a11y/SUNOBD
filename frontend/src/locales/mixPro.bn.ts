@@ -114,6 +114,7 @@ export default {
       state: { pending: 'অপেক্ষায়', cancelled: 'বাতিল', undone: 'ফেরানো হয়েছে', applied: 'প্রয়োগ হয়েছে' },
     },
     op: {
+      generate_clip: '"{lane}"-এ {timeline_start} সে. থেকে "{prompt}" থেকে {duration} সে.-এর একটি এআই ক্লিপ তৈরি করুন (নিশ্চিত করার পরই জিপিইউ-তে সারিতে যাবে)',
       rename_lane: '"{lane}"-এর নাম বদলে "{name}" করুন',
       move_clip: '"{lane}"-এর ক্লিপ "{clip}" {timeline_start} সে.-এ সরান',
       trim_clip: '"{lane}"-এর ক্লিপ "{clip}" উৎসের {trim_start}-{trim_end} সে. করে ছাঁটুন',
@@ -143,6 +144,14 @@ export default {
       set_lane_send: '"{lane}" থেকে বাস {bus_id}-এ {level} সেন্ড',
       set_lane_route: '"{lane}" {route}-এ রাউট করুন',
       set_master_limiter: { on: 'মাস্টার লিমিটার চালু করুন (সিলিং {ceiling_db} dB)', off: 'মাস্টার লিমিটার বন্ধ করুন' },
+    },
+    gen: {
+      queued: 'তৈরির সারিতে অপেক্ষা করছে: {prompt}',
+      running: 'তৈরি হচ্ছে: {prompt}',
+      placed: 'ক্লিপ হিসেবে বসানো হয়েছে: {prompt}',
+      failed: 'তৈরি ব্যর্থ হয়েছে: {detail}',
+      cancelled: 'তৈরি বাতিল বা পূর্বাবস্থায় ফেরানো হয়েছে।',
+      refused: 'তৈরি বা বসানো হয়নি: {detail}',
     },
     msg: {
       rejected: 'প্রত্যাখ্যাত। কিছু বদলায়নি।',

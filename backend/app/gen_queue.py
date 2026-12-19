@@ -1141,6 +1141,11 @@ class GenQueue:
             if lang_check is not None:
                 params["language_check"] = lang_check
                 params["warnings"] = [*params.get("warnings", []), *ace_checks.take_warnings(lang_check)]
+            # GEN-007: a 'what to avoid' text is flagged as soft guidance (or as not applied), never promised as excluded
+            guidance = ace_checks.exclusion_guidance(request)
+            if guidance is not None:
+                params["exclusion"] = guidance
+                params["warnings"] = [*params.get("warnings", []), *ace_checks.exclusion_warnings(guidance)]
             # GEN-005/010/011: measured tempo / key / meter / structure against the request, kept on the take
             params["analysis"] = await asyncio.to_thread(_analyse_audio, audio, ext, request, lyrics)
             if extract_src is not None:

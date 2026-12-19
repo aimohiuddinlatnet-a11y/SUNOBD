@@ -126,6 +126,16 @@
     "mode"
    ]
   },
+  "generate_clip": {
+   "required": [
+    "lane_id",
+    "new_clip_id",
+    "timeline_start",
+    "prompt",
+    "duration"
+   ],
+   "optional": []
+  },
   "set_loop_region": {
    "required": [
     "enabled",
@@ -529,6 +539,15 @@
    "kind": "num",
    "lo": 1,
    "hi": 32
+  },
+  "prompt": {
+   "kind": "prompt",
+   "max": 400
+  },
+  "duration": {
+   "kind": "num",
+   "lo": 5,
+   "hi": 60
   }
  }
 }

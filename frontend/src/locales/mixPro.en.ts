@@ -129,6 +129,14 @@ export default {
       NOT_FOUND: 'This plan is not known any more.',
       INVALID_OP: 'That edit is not allowed or not valid.',
     },
+    gen: {
+      queued: 'Waiting in the generation queue: {prompt}',
+      running: 'Generating: {prompt}',
+      placed: 'Placed as a clip: {prompt}',
+      failed: 'Generation failed: {detail}',
+      cancelled: 'Generation cancelled or undone.',
+      refused: 'Not generated or not placed: {detail}',
+    },
     msg: {
       rejected: 'Rejected. Nothing was changed.',
       applied: 'Applied as one step. You can undo it here or with Undo.',
@@ -148,6 +156,7 @@ export default {
       state: { pending: 'Waiting', cancelled: 'Cancelled', undone: 'Undone', applied: 'Applied' },
     },
     op: {
+      generate_clip: 'Generate a {duration} s AI clip on "{lane}" at {timeline_start} s from: "{prompt}" (queued on the GPU only after Confirm)',
       rename_lane: 'Rename "{lane}" to "{name}"',
       move_clip: 'Move clip "{clip}" on "{lane}" to {timeline_start} s',
       trim_clip: 'Trim clip "{clip}" on "{lane}" to {trim_start}-{trim_end} s of its source',

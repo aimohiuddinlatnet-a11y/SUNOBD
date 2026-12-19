@@ -34,12 +34,14 @@ export interface AssistantDeps {
 }
 
 export const MAX_OPS = 25
+export const MAX_GENERATE_PER_PLAN = 1
 export const PLAN_TTL_MS = 10 * 60 * 1000
 
 export type Rule =
   | { kind: 'id' }
   | { kind: 'idOrNull' }
   | { kind: 'name' }
+  | { kind: 'prompt' }
   | { kind: 'bool' }
   | { kind: 'num'; lo: number; hi: number }
   | { kind: 'enum'; values: readonly string[] }
@@ -74,6 +76,8 @@ export const FIELD_RULES: Record<string, Rule> = {
   // arrangement and note clips (DAW-027 / STU-035)
   kind: { kind: 'enum', values: ['instrument', 'drums'] }, pattern: { kind: 'enum', values: PATTERNS }, mode: { kind: 'enum', values: ['major', 'minor'] },
   root: { kind: 'num', lo: 24, hi: 96 }, bars: { kind: 'num', lo: 1, hi: 32 },
+  // generate-clip (DAW-027 / STU-035): a text prompt and a length; never audio, a path, a URL or a source track
+  prompt: { kind: 'prompt' }, duration: { kind: 'num', lo: 5, hi: 60 },
 }
 
 /** op name -> [required fields, optional fields] */
@@ -93,6 +97,8 @@ export const OPS: Record<string, [readonly string[], readonly string[]]> = {
   set_tempo: [['bpm'], []],
   add_lane: [['lane_id', 'name', 'kind'], []],
   add_note_clip: [['lane_id', 'new_clip_id', 'timeline_start', 'bars', 'pattern'], ['root', 'mode']],
+  // an AI audio clip from a text prompt: queued on the GPU generation queue only after Confirm (see generateClip.ts)
+  generate_clip: [['lane_id', 'new_clip_id', 'timeline_start', 'prompt', 'duration'], []],
   set_loop_region: [['enabled', 'start', 'end'], []],
   // mixer
   set_lane_eq: [['lane_id'], ['low', 'mid', 'high']],
@@ -119,7 +125,7 @@ export const OP_NAMES = Object.keys(OPS)
  */
 export function opsSpec(): Record<string, unknown> {
   const fields: Record<string, unknown> = {}
-  for (const [k, r] of Object.entries(FIELD_RULES)) fields[k] = r.kind === 'num' ? { kind: 'num', lo: r.lo, hi: r.hi } : r.kind === 'enum' ? { kind: 'enum', values: [...r.values] } : { kind: r.kind }
+  for (const [k, r] of Object.entries(FIELD_RULES)) fields[k] = r.kind === 'num' ? { kind: 'num', lo: r.lo, hi: r.hi } : r.kind === 'enum' ? { kind: 'enum', values: [...r.values] } : r.kind === 'prompt' ? { kind: 'prompt', max: MAX_PROMPT } : { kind: r.kind }
   const ops: Record<string, unknown> = {}
   for (const [k, [req, opt]] of Object.entries(OPS)) ops[k] = { required: [...req], optional: [...opt] }
   return { version: 1, max_ops: MAX_OPS, id_pattern: ID.source, insert_stages: [...INSERT_STAGES], ops, fields }
@@ -127,6 +133,9 @@ export function opsSpec(): Record<string, unknown> {
 
 export type Op = { op: string } & Record<string, unknown>
 
+export const MAX_PROMPT = 400
+/** Anywhere in a prompt (the backend inbox uses the same idea): a path, a file or web address is never accepted as a prompt. */
+const PATHLIKE_ANY = /(https?:\/\/|\bfile:|[a-z]:[\\/]|\\\\|(?<![\w.:])\/(?:home|users|volumes|mnt|tmp|var|opt|etc|root|data)\/)/i
 const PATHLIKE = /(^[a-z]:[\\/]|^\\\\|^\/(home|users|mnt|tmp|var|etc|root)\/|^file:\/\/|^https?:\/\/)/i
 
 function cleanField(op: string, f: string, v: unknown): unknown {
@@ -140,6 +149,13 @@ function cleanField(op: string, f: string, v: unknown): unknown {
       const s = v.replace(/[\u0000-\u001f]/g, '').trim()
       if (!s || s.length > 60) bad('must be 1 to 60 characters')
       if (PATHLIKE.test(s)) bad('looks like a path or URL, which is not accepted')
+      return s
+    }
+    case 'prompt': {
+      if (typeof v !== 'string') return bad('must be text')
+      const s = v.replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim()
+      if (!s || s.length > MAX_PROMPT) bad(`must be 1 to ${MAX_PROMPT} characters`)
+      if (PATHLIKE_ANY.test(s)) bad('looks like a path or URL, which is not accepted')
       return s
     }
     case 'bool': if (typeof v !== 'boolean') bad('must be true or false'); return v
@@ -198,6 +214,7 @@ export function applyOps(p: TimelineProject, ops: readonly Op[], deps: Assistant
   const freshClip = (id: unknown): void => { if (allIds().has(id as string)) throw new PlanError('CONFLICT', `clip id "${String(id)}" is already used`) }
   const laneIds = (): string[] => lanes.map((l) => l.id)
   let touched = false
+  const generating = new Set<string>()
   const pm = (): ProMixState => {
     touched = true
     p.proMix = normalizeProMix(p.proMix, laneIds(), deps.busBase, deps.sanitize)
@@ -308,6 +325,18 @@ export function applyOps(p: TimelineProject, ops: readonly Op[], deps: Assistant
         const notes = generatePattern(pattern, root, (o.mode as 'major' | 'minor' | undefined) ?? 'major', bars, bpm)
         l.clips.push({ id: o.new_clip_id as string, type: 'midi', sourceLabel: pattern.replace('_', ' '), timelineStart: num('timeline_start'), trimStart: 0,
           trimEnd: bars * 4 * 60 / bpm, warpEnabled: true, originalBpm: bpm, notes, bars })
+        break
+      }
+      case 'generate_clip': {
+        // A dry run only: the project does not change here. The audio is made by the GPU queue after Confirm and
+        // placed as its own undoable step (generateClip.ts); this checks that the place it will go is still valid.
+        const l = laneOf(o.lane_id)
+        if (l.kind === 'instrument' || l.kind === 'drums') throw new PlanError('UNSUPPORTED', `"${l.name}" is a note lane: a generated clip goes on an audio lane`)
+        if (l.frozen) throw new PlanError('UNSUPPORTED', `"${l.name}" is frozen: unfreeze it first`)
+        freshClip(o.new_clip_id)
+        if (generating.has(o.new_clip_id as string)) throw new PlanError('CONFLICT', `clip id "${String(o.new_clip_id)}" is already used`)
+        if (generating.size >= MAX_GENERATE_PER_PLAN) throw new PlanError('LIMIT', `at most ${MAX_GENERATE_PER_PLAN} generated clip per plan (one GPU job at a time)`)
+        generating.add(o.new_clip_id as string)
         break
       }
       case 'set_lane_gate': {

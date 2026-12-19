@@ -24,6 +24,32 @@ class TimingError(ValueError):
     pass
 
 
+# Scripts the English-letter aligner cannot place. Bengali is named on purpose (the app's second language); others by name too.
+_SCRIPTS = (("Bengali", 0x0980, 0x09FF), ("Devanagari", 0x0900, 0x097F), ("Arabic", 0x0600, 0x06FF), ("Cyrillic", 0x0400, 0x04FF),
+            ("Greek", 0x0370, 0x03FF), ("Hebrew", 0x0590, 0x05FF), ("Thai", 0x0E00, 0x0E7F), ("Hangul", 0xAC00, 0xD7AF),
+            ("Japanese kana", 0x3040, 0x30FF), ("CJK", 0x4E00, 0x9FFF))
+
+
+def script_of(text: str) -> Optional[str]:
+    """The name of the dominant non-Latin script in `text` (None for Latin or no letters)."""
+    counts: dict[str, int] = {}
+    for ch in text or "":
+        o = ord(ch)
+        for name, lo, hi in _SCRIPTS:
+            if lo <= o <= hi:
+                counts[name] = counts.get(name, 0) + 1
+                break
+    return max(counts, key=lambda k: counts[k]) if counts else None
+
+
+def unsupported_reason(text: str) -> str:
+    sc = script_of(text)
+    if sc:
+        return (f"{sc} script: the bundled aligner places English letters only and never guesses; "
+                "use 'Estimate' for an even spread or type / import the timestamps")
+    return "no letters this English aligner can place"
+
+
 def _ensure() -> None:
     db.get_db().execute("CREATE TABLE IF NOT EXISTS lyric_timing (track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,"
                         " lines_json TEXT NOT NULL, source TEXT NOT NULL, updated_at TEXT NOT NULL)")

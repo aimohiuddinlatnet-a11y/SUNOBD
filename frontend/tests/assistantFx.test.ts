@@ -123,3 +123,49 @@ test('synth patches: a damaged or hostile patch is made safe, a lane keeps its w
   assert.throws(() => IO.savePatch(lib, 'one too many', IO.fullPatch({})), /at most/)
   assert.deepEqual(IO.readPatchLibrary(JSON.parse(JSON.stringify(lib))), lib)
 })
+
+// ---- generate_clip (DAW-027 / STU-035): plan / confirm / hash / stale / bounded validation. The GPU queue and the
+// placement of the take are tested in tests/components/assistantGenerate.spec.ts. Deterministic scripted ops, not a live model. ----
+const gen = (extra: Record<string, unknown> = {}) => ({ op: 'generate_clip', lane_id: 'l-vox', new_clip_id: 'gen1', timeline_start: 4, prompt: 'warm lo-fi piano loop, 80 bpm', duration: 20, ...extra })
+
+test('generate_clip: a plan is built (dry run), shows its prompt, does not change the project and Confirm returns the same project', async () => {
+  const p = project()
+  const before = JSON.stringify(p)
+  const plan = await A.buildPlan(p, [gen()], deps)
+  assert.equal(plan.lines[0].op, 'generate_clip'); assert.equal(plan.lines[0].params.prompt, 'warm lo-fi piano loop, 80 bpm'); assert.equal(plan.lines[0].params.lane, 'Lead Vocal')
+  assert.equal(JSON.stringify(p), before)
+  const store = new A.PlanStore(); store.add(plan)
+  const { project: next, plan: done } = await A.confirmPlan(store, plan.id, plan.hash, p, deps)
+  assert.equal(done.state, 'applied'); assert.equal(done.afterRevision, done.revision, 'the project itself is not changed by Confirm; the queued job places the clip later')
+  assert.equal(JSON.stringify(next), before)
+  await assert.rejects(() => A.confirmPlan(store, plan.id, plan.hash, p, deps), /already applied/)
+})
+
+test('generate_clip: a wrong hash or a moved project is refused', async () => {
+  const p = project()
+  const plan = await A.buildPlan(p, [gen()], deps)
+  const store = new A.PlanStore(); store.add(plan)
+  await assert.rejects(() => A.confirmPlan(store, plan.id, 'f'.repeat(64), p, deps), { code: 'HASH_MISMATCH' })
+  const moved = project(); moved.bpm = 99
+  await assert.rejects(() => A.confirmPlan(store, plan.id, plan.hash, moved, deps), { code: 'STALE_REVISION' })
+})
+
+test('generate_clip is bounded: note lane, frozen lane, missing lane, used clip id, two generations in one plan, bad prompt / duration / extra field (a source) are refused', async () => {
+  const bad = async (ops: unknown[], p = project()) => assert.rejects(() => A.buildPlan(p, ops, deps), (e: { code?: string }) => ['INVALID_OP', 'UNSUPPORTED', 'NOT_FOUND', 'CONFLICT', 'LIMIT'].includes(e.code ?? ''))
+  await bad([gen({ lane_id: 'l-keys' })]); await bad([gen({ lane_id: 'l-drums' })]); await bad([gen({ lane_id: 'nope' })])
+  const frozen = project(); (frozen.lanes[0] as { frozen?: boolean }).frozen = true; await bad([gen()], frozen)
+  const used = project(); used.lanes[0].clips.push({ id: 'gen1', sourceLabel: 'x', timelineStart: 0, trimStart: 0, trimEnd: 1 } as never); await bad([gen()], used)
+  await bad([gen(), gen({ new_clip_id: 'gen2' })])
+  await bad([gen({ prompt: '' })]); await bad([gen({ prompt: 'x'.repeat(401) })]); await bad([gen({ prompt: 'use C:\\Users\\me\\song.wav' })]); await bad([gen({ prompt: 'see https://x.test/a.wav' })])
+  await bad([gen({ duration: 4 })]); await bad([gen({ duration: 61 })]); await bad([gen({ duration: '20' })])
+  await bad([gen({ source_track_id: 12 })]); await bad([gen({ audio_url: '/api/x.wav' })]); await bad([gen({ reference_path: 'C:/a.wav' })])
+  assert.throws(() => A.validateOps([{ op: 'generate_clip', lane_id: 'l-vox' }]), /needs new_clip_id/)
+})
+
+test('generate_clip prompt is normalised (control characters and runs of spaces) and the whitelist copy still equals the editor whitelist', async () => {
+  const [o] = A.validateOps([gen({ prompt: '  slow\u0007   pads \n  in D  ' })])
+  assert.equal(o.prompt, 'slow pads in D')
+  const fs = await import('node:fs')
+  const file = JSON.parse(fs.readFileSync(new URL('../../backend/app/assistant_ops_spec.json', import.meta.url), 'utf8'))
+  assert.ok(file.ops.generate_clip); assert.deepEqual(file, JSON.parse(JSON.stringify(A.opsSpec())))
+})

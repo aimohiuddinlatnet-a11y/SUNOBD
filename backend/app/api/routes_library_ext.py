@@ -377,6 +377,9 @@ async def aux_models_status():
     return aux_models.status()
 
 
+LOW_CONFIDENCE = 0.1  # below this the model itself is not sure of the line; the editor shows it as an estimate
+
+
 @router.post("/api/tracks/{track_id}/lyrics-timing/align")
 async def align_lyrics_timing(track_id: int, body: dict = Body(default={})):
     """Forced alignment of the track's lyrics to its audio (wav2vec2 CTC, English letters only). Lines the aligner cannot
@@ -400,14 +403,24 @@ async def align_lyrics_timing(track_id: int, body: dict = Body(default={})):
             last = r["t"]
             out.append({"t": r["t"], "text": ln[:lyric_timing.MAX_TEXT], "confidence": r["confidence"]})
         else:
-            unaligned.append({"line": r["i"] + 1, "reason": r.get("reason")})
+            # a line in a script the aligner cannot place is named as such; it is never given a guessed time
+            unaligned.append({"line": r["i"] + 1, "reason": lyric_timing.unsupported_reason(ln) if lyric_timing.script_of(ln) else r.get("reason")})
             out.append({"t": last, "text": ln[:lyric_timing.MAX_TEXT], "confidence": 0})
+    if not any(r.get("aligned") for r in res["lines"]):
+        scripts = sorted({s for s in (lyric_timing.script_of(ln) for ln in lines) if s})
+        msg = (f"These lyrics are in {' / '.join(scripts)}: the bundled aligner places English letters only and never guesses, so nothing was aligned "
+               "and nothing was saved. Use 'Estimate' for an even spread, or type / import the timestamps (the lines stay editable)."
+               if scripts else "No line could be placed by the aligner; nothing was saved. Use 'Estimate' or type the timestamps.")
+        raise HTTPException(status_code=422, detail=msg)
+    anchored = res.get("method") == "segment_anchored"
     try:
-        saved = lyric_timing.put(track_id, lyric_timing.validate(out, dur), "aligned_wav2vec2_en")
+        saved = lyric_timing.put(track_id, lyric_timing.validate(out, dur), "aligned_wav2vec2_en_anchored" if anchored else "aligned_wav2vec2_en")
     except lyric_timing.TimingError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    saved["alignment"] = {k: res.get(k) for k in ("device", "cuda_arch", "seconds", "audio_seconds", "stride_s", "path_consistent", "model")}
+    saved["alignment"] = {k: res.get(k) for k in ("device", "cuda_arch", "seconds", "audio_seconds", "stride_s", "path_consistent", "model", "method",
+                                                  "segments", "mean_confidence_global", "mean_confidence_anchored", "gap_crossings_global", "gap_crossings_anchored")}
     saved["unaligned"] = unaligned
+    saved["low_confidence_lines"] = [i + 1 for i, ln in enumerate(out) if ln["confidence"] is not None and 0 < ln["confidence"] < LOW_CONFIDENCE]
     saved["audio_used"] = "vocals stem" if audio.name.startswith("vocals") else "full mix"
     return saved
 

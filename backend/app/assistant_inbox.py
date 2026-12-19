@@ -33,6 +33,7 @@ SPEC: dict[str, Any] = json.loads(SPEC_PATH.read_text(encoding="utf-8"))
 MAX_BODY_BYTES = 32 * 1024            # a submitted plan, serialised
 MAX_SUMMARY = 300
 MAX_PENDING = 10
+MAX_GENERATE_PER_PLAN = 1
 MAX_HISTORY = 200
 PLAN_TTL_S = 10 * 60                  # the same ten minutes as the editor's own plans
 LISTEN_TTL_S = 20.0                   # the editor must have polled this recently for a plan to be accepted
@@ -89,6 +90,16 @@ def _clean_field(op: str, f: str, v: Any) -> Any:
         if PATHLIKE.search(s):
             raise bad("looks like a path or URL, which is not accepted")
         return s
+    if kind == "prompt":
+        if not isinstance(v, str):
+            raise bad("must be text")
+        s = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f]", " ", v)).strip()
+        mx = rule.get("max", 400)
+        if not s or len(s) > mx:
+            raise bad(f"must be 1 to {mx} characters")
+        if PATHLIKE.search(s):
+            raise bad("looks like a path or URL, which is not accepted")
+        return s
     if kind == "bool":
         if not isinstance(v, bool):
             raise bad("must be true or false")
@@ -135,6 +146,8 @@ def validate_ops(raw: Any) -> list[dict[str, Any]]:
             if f in r:
                 o[f] = _clean_field(name, f, r[f])
         out.append(o)
+    if sum(1 for o in out if o["op"] == "generate_clip") > MAX_GENERATE_PER_PLAN:
+        raise InboxError("INVALID_OP", f"a plan has at most {MAX_GENERATE_PER_PLAN} generate_clip (one GPU job at a time)", 400)
     return out
 
 

@@ -269,6 +269,35 @@ def _file_sha256(path: str) -> Optional[str]:
     return _EXT_HASH_CACHE[key]
 
 
+_PCM_CACHE: dict[tuple, Optional[str]] = {}
+
+
+def _pcm_sha256(src: Any) -> Optional[str]:
+    """sha256 of the decoded 16-bit samples (container-independent); None when it cannot be decoded. Lossy re-encodes
+    (mp3) change the samples and are NOT detected - documented limit."""
+    import hashlib
+    import io
+    import os
+    try:
+        import numpy as np
+        import soundfile as sf
+        if isinstance(src, (bytes, bytearray)):
+            data, sr = sf.read(io.BytesIO(bytes(src)), dtype="int16", always_2d=True)
+            key = None
+        else:
+            st = os.stat(src)
+            key = (str(src), st.st_size, int(st.st_mtime_ns))
+            if key in _PCM_CACHE:
+                return _PCM_CACHE[key]
+            data, sr = sf.read(str(src), dtype="int16", always_2d=True)
+        val = hashlib.sha256(np.ascontiguousarray(data).tobytes() + str(sr).encode()).hexdigest()
+    except Exception:  # noqa: BLE001 - undecodable input: fall back to the byte check only
+        val, key = None, (None if isinstance(src, (bytes, bytearray)) else locals().get("key"))
+    if key is not None:
+        _PCM_CACHE[key] = val
+    return val
+
+
 def refuse_own_claim_on_library_upload(decl: Any, audio: Optional[bytes]) -> None:
     """Risk 3 (partial hardening). A job that sends an audio blob together with ``own_generated`` cannot be byte-verified
     (the UI may send a trimmed / re-encoded render). What IS checked: a blob that is byte-identical to a file the user
@@ -278,10 +307,11 @@ def refuse_own_claim_on_library_upload(decl: Any, audio: Optional[bytes]) -> Non
         return
     import hashlib
     sha = hashlib.sha256(audio).hexdigest()
+    pcm = _pcm_sha256(audio)  # WP8: a re-encoded copy (WAV <-> FLAC, other header) carries the same decoded samples
     with db._lock:
         rows = db.get_db().execute("SELECT id, audio_path FROM tracks WHERE model = 'upload'").fetchall()
     for r in rows:
-        if r["audio_path"] and _file_sha256(r["audio_path"]) == sha:
+        if r["audio_path"] and (_file_sha256(r["audio_path"]) == sha or (pcm and _pcm_sha256(r["audio_path"]) == pcm)):
             raise _bad(f"this audio is the uploaded library file of track {r['id']}; it cannot be declared own_generated "
                        "(attest it instead)")
 
