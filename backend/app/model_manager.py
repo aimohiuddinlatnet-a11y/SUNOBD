@@ -115,6 +115,62 @@ PACKS: dict[str, dict] = {
             {"path": "vocab.json", "size": 291, "sha256": "19727f8944fe6459fc3f240ae2c198395b740f6a029bd23e06656266b83bcf64", "kind": "config"},
         ],
     },
+    # ---- owner-approved 2026-12-19 (docs/OWNER_DECISIONS_2026-12-19.md, qa/audit/H_dl.csv): stronger ASR + Bengali aligner ----
+    "asr_whisper_large_v3": {
+        "title": "Whisper large-v3 (multilingual transcription, word timestamps; fp16, 3.1 GB)", "repo": "openai/whisper-large-v3",
+        "revision": "06f233fe06e710322aca913c1bc4249a0d71fce1", "licence": "Apache-2.0",
+        "licence_url": "https://huggingface.co/openai/whisper-large-v3", "subdir": "aux/whisper-large-v3",
+        "files": [
+            {"path": "added_tokens.json", "size": 34648, "git_sha1": "1b33526d33aaa60d79f78ae8651dae50b730185a", "kind": "config"},
+            {"path": "config.json", "size": 1272, "git_sha1": "14c6c8cf48b64ebb1cb8b637e2b0fab3a9774972", "kind": "config"},
+            {"path": "generation_config.json", "size": 3903, "git_sha1": "f3294dfe3654ac4e362570867369ec48104af59f", "kind": "config"},
+            {"path": "merges.txt", "size": 493869, "git_sha1": "6038932a2a1f09a66991b1c2adae0d14066fa29e", "kind": "config"},
+            {"path": "normalizer.json", "size": 52666, "git_sha1": "dd6ae819ad738ac1a546e9f9282ef325c33b9ea0", "kind": "config"},
+            {"path": "preprocessor_config.json", "size": 340, "git_sha1": "931c77a740890c46365c7ae0c9d350ba3cca908f", "kind": "config"},
+            {"path": "special_tokens_map.json", "size": 2072, "git_sha1": "3c18e97162d572f2b1d62e7e1c7b805f1be11dbe", "kind": "config"},
+            {"path": "tokenizer.json", "size": 2480617, "git_sha1": "3a5e2ba63acdcac9a19ba56cf9bd27f185bfff61", "kind": "config"},
+            {"path": "tokenizer_config.json", "size": 282843, "git_sha1": "06ffdc8308eae6bb7bd1fdd81e94b0a881a539ab", "kind": "config"},
+            {"path": "vocab.json", "size": 1036558, "git_sha1": "0f3456460629e21d559c6daa23ab6ce3644e8271", "kind": "config"},
+            {"path": "model.safetensors", "size": 3087130976, "sha256": "a8e94b85976e5864ba3e9525c7e6c83b2a1eca42d4b797a0c7c24d778e40fd95", "kind": "weights-safetensors"},
+        ],
+    },
+    # Bengali character CTC (XLS-R 300M fine-tuned on OpenSLR SLR53). Apache-2.0 (model card + base model facebook/wav2vec2-xls-r-300m).
+    # Refused instead: torchaudio MMS_FA / facebook/mms-* (CC-BY-NC-4.0, non-commercial) and *-CC-BY-SA community fine-tunes.
+    # The repo ships only a pickled pytorch_model.bin: pinned by sha256 and loaded with weights_only (no safetensors exists upstream).
+    "align_wav2vec2_bn": {
+        "title": "wav2vec2 XLS-R 300M Bengali (CTC forced aligner for Bengali script)", "repo": "arijitx/wav2vec2-xls-r-300m-bengali",
+        "revision": "45ed7c704f276acb9ed6ef234b66e67a1a2cb864", "licence": "Apache-2.0",
+        "licence_url": "https://huggingface.co/arijitx/wav2vec2-xls-r-300m-bengali", "subdir": "aux/wav2vec2-xls-r-300m-bengali",
+        "files": [
+            {"path": "added_tokens.json", "size": 25, "git_sha1": "ebc05d009406c20f13972ace0a47934a55cc2c0a", "kind": "config"},
+            {"path": "config.json", "size": 2035, "git_sha1": "64cd32cd8c252eec0976b25c7469ddca484a5fd5", "kind": "config"},
+            {"path": "preprocessor_config.json", "size": 261, "git_sha1": "f8f45ebe0a675c83e917633315359c9c74c8a559", "kind": "config"},
+            {"path": "special_tokens_map.json", "size": 309, "git_sha1": "623bcb06d8c0af8f6d7aa926d568ad455780c999", "kind": "config"},
+            {"path": "tokenizer_config.json", "size": 287, "git_sha1": "657a823c5d8ca7863fe6bc3462b17ff16604bb39", "kind": "config"},
+            {"path": "vocab.json", "size": 1157, "git_sha1": "c5dff54696253de6ab4fbb71d8451f763eca4a52", "kind": "config"},
+            {"path": "pytorch_model.bin", "size": 1262382897, "sha256": "0074e749c9ca110f82d8f7afd6b51f17dcda114dfa511ac0a4755069b1cf485d", "kind": "pickle-hash-only"},
+        ],
+    },
+    # Assistant LLM (owner-approved 2026-12-19, VID-034). The app's prompt assistant (app/assistant.py) lists Qwen/Qwen3.5-2B as its default
+    # model and reads it from the Hugging Face cache; this pack installs exactly that snapshot with a pinned revision and hashes (the
+    # assistant's own downloader tracks `main` without hashes). Apache-2.0 (model card + LICENSE in the repo).
+    "assistant_qwen35_2b": {
+        "title": "Qwen3.5-2B (prompt assistant language model, 4.5 GB)", "repo": "Qwen/Qwen3.5-2B",
+        "revision": "15852e8c16360a2fea060d615a32b45270f8a8fc", "licence": "Apache-2.0",
+        "licence_url": "https://huggingface.co/Qwen/Qwen3.5-2B/blob/main/LICENSE", "subdir": "assistant/Qwen3.5-2B", "hf_cache": True,
+        "files": [
+            {"path": "chat_template.jinja", "size": 7755, "git_sha1": "0ef09f214eaa6d9bca297988afc1454b5827b2c7", "kind": "config"},
+            {"path": "config.json", "size": 2908, "git_sha1": "d30a15be1bbfd610f58ad80f1fbeb6778f58a80f", "kind": "config"},
+            {"path": "merges.txt", "size": 3353259, "git_sha1": "a494e019ca1502219fd0128658b979e5f05ae8e8", "kind": "config"},
+            {"path": "model.safetensors.index.json", "size": 64460, "git_sha1": "69a41758e1138259916d08b99b56fada441fd502", "kind": "config"},
+            {"path": "preprocessor_config.json", "size": 390, "git_sha1": "2ea84a437d448ff71b08df68fdd949d5cc4ebb64", "kind": "config"},
+            {"path": "tokenizer.json", "size": 12807982, "sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42", "kind": "config"},
+            {"path": "tokenizer_config.json", "size": 16709, "git_sha1": "fae3ce993e07c092ad024dde45e592379fde91bb", "kind": "config"},
+            {"path": "video_preprocessor_config.json", "size": 385, "git_sha1": "3ba673a5ad7d4d13f54155ecd38b2a94a6dac8fe", "kind": "config"},
+            {"path": "vocab.json", "size": 6722759, "git_sha1": "0aa0ce0658d60ac4a5d609f4eadb0e8e43514176", "kind": "config"},
+            {"path": "model.safetensors-00001-of-00001.safetensors", "size": 4548221488, "sha256": "aa33250c4fc64891ddfaba3a314fd9542ea371843c387178b425fbcc5ed680b1", "kind": "weights-safetensors"},
+        ],
+    },
 }
 
 

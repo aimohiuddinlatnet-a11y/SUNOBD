@@ -85,7 +85,8 @@ def test_align_route_stores_confidence_and_marks_unaligned(client, monkeypatch):
     db.get_db().execute("UPDATE tracks SET lyrics = ? WHERE id = ?", ("[verse]\nhello world\nবাংলা গান\nlast line", tid))
     db.get_db().commit()
 
-    def fake_align(audio, lines, device="auto", timeout=900):
+    def fake_align(audio, lines, device="auto", timeout=900, language="en"):
+        assert language == "en"
         assert lines == ["hello world", "বাংলা গান", "last line"]
         return {"lines": [{"i": 0, "t": 0.1, "end": 0.5, "confidence": 0.6, "aligned": True},
                           {"i": 1, "t": None, "end": None, "confidence": None, "aligned": False, "reason": "non-Latin"},
@@ -163,7 +164,7 @@ def test_all_bengali_lyrics_are_refused_with_a_message_and_nothing_is_saved(clie
     from app import db
     db.get_db().execute("UPDATE tracks SET lyrics = ? WHERE id = ?", ("সকাল হলো\nনতুন দিনের গান", tid))
     db.get_db().commit()
-    monkeypatch.setattr(aux_models, "align", lambda audio, lines, device="auto", timeout=900: {
+    monkeypatch.setattr(aux_models, "align", lambda audio, lines, device="auto", timeout=900, language="en": {
         "lines": [{"i": i, "t": None, "end": None, "confidence": None, "aligned": False, "reason": "x"} for i in range(len(lines))], "device": "cpu"})
     r = client.post(f"/api/tracks/{tid}/lyrics-timing/align", json={"use_vocals": False})
     assert r.status_code == 422
@@ -177,7 +178,7 @@ def test_refusal_does_not_overwrite_existing_timing(client, monkeypatch):
     db.get_db().execute("UPDATE tracks SET lyrics = ? WHERE id = ?", ("বাংলা গান", tid))
     db.get_db().commit()
     assert client.put(f"/api/tracks/{tid}/lyrics-timing", json={"lines": [{"t": 1.0, "text": "বাংলা গান"}]}).status_code == 200
-    monkeypatch.setattr(aux_models, "align", lambda audio, lines, device="auto", timeout=900: {
+    monkeypatch.setattr(aux_models, "align", lambda audio, lines, device="auto", timeout=900, language="en": {
         "lines": [{"i": 0, "t": None, "end": None, "confidence": None, "aligned": False}], "device": "cpu"})
     assert client.post(f"/api/tracks/{tid}/lyrics-timing/align", json={"use_vocals": False}).status_code == 422
     got = client.get(f"/api/tracks/{tid}/lyrics-timing").json()
@@ -189,7 +190,7 @@ def test_anchored_alignment_is_labelled_and_low_confidence_lines_listed(client, 
     from app import db
     db.get_db().execute("UPDATE tracks SET lyrics = ? WHERE id = ?", ("one\ntwo\nthree", tid))
     db.get_db().commit()
-    monkeypatch.setattr(aux_models, "align", lambda audio, lines, device="auto", timeout=900: {
+    monkeypatch.setattr(aux_models, "align", lambda audio, lines, device="auto", timeout=900, language="en": {
         "lines": [{"i": 0, "t": 0.1, "end": 0.4, "confidence": 0.5, "aligned": True}, {"i": 1, "t": 0.5, "end": 0.7, "confidence": 0.03, "aligned": True},
                   {"i": 2, "t": 0.8, "end": 0.9, "confidence": 0.4, "aligned": True}],
         "device": "cpu", "method": "segment_anchored", "segments": [[0.1, 0.9]], "gap_crossings_global": 1, "gap_crossings_anchored": 0})
@@ -223,3 +224,86 @@ def test_gap_crossings_counts_lines_held_across_a_breath():
     segs = [(4.75, 8.65), (9.7, 12.95), (14.15, 24.4)]
     assert w.gap_crossings({0: {"t": 12.348, "end": 16.031}}, segs) == 1      # runs across the 12.95-14.15 silence
     assert w.gap_crossings({0: {"t": 14.27, "end": 16.99}, 1: {"t": 4.8, "end": 8.5}}, segs) == 0
+
+
+# ---- owner-approved 2026-12-19: Whisper large-v3 + Bengali CTC aligner (docs/OWNER_DECISIONS_2026-12-19.md) ----
+def test_large_v3_and_bengali_packs_are_pinned_permissive_and_never_mms():
+    for pid, repo in (("asr_whisper_large_v3", "openai/whisper-large-v3"), ("align_wav2vec2_bn", "arijitx/wav2vec2-xls-r-300m-bengali")):
+        p = mm.PACKS[pid]
+        assert p["repo"] == repo and p["licence"] == "Apache-2.0" and len(p["revision"]) == 40
+        assert "mms" not in p["repo"].lower()  # torchaudio MMS_FA / facebook/mms-* are CC-BY-NC-4.0: refused
+        for e in p["files"]:
+            assert e["size"] > 0 and (len(e.get("sha256", "")) == 64 or len(e.get("git_sha1", "")) == 40)
+    assert [e for e in mm.PACKS["asr_whisper_large_v3"]["files"] if e["path"] == "model.safetensors"][0]["size"] == 3087130976
+    bn_weights = [e for e in mm.PACKS["align_wav2vec2_bn"]["files"] if e["path"] == "pytorch_model.bin"][0]
+    assert bn_weights["kind"] == "pickle-hash-only" and len(bn_weights["sha256"]) == 64   # upstream has no safetensors: hash-pinned
+
+
+def test_only_fixed_pack_ids_are_selectable(tmp_path):
+    with pytest.raises(aux_models.AuxModelError, match="model must be one of"):
+        aux_models.transcribe(tmp_path / "x.wav", model="../../etc/whatever")
+    with pytest.raises(aux_models.AuxModelError, match="language must be one of"):
+        aux_models.align(tmp_path / "x.wav", ["x"], language="mms")
+    assert set(aux_models.ASR_MODELS) == {"base", "large-v3"} and set(aux_models.ALIGN_LANGS) == {"en", "bn"}
+
+
+def test_missing_bengali_pack_is_an_error_not_a_fallback_to_english(tmp_path):
+    m = mm.ModelManager(lambda i: tmp_path / i, tmp_path / "tmp", dict(mm.PACKS))
+    routes_models.set_manager_for_tests(m)
+    aux_models._verified.clear()
+    try:
+        with pytest.raises(aux_models.AuxModelError, match="align_wav2vec2_bn"):
+            aux_models.align(tmp_path / "x.wav", ["বাংলা গান"], language="bn")
+        with pytest.raises(aux_models.AuxModelError, match="asr_whisper_large_v3"):
+            aux_models.transcribe(tmp_path / "x.wav", model="large-v3")
+    finally:
+        routes_models.set_manager_for_tests(None)
+
+
+def test_lyric_language_and_bengali_normalisation():
+    assert aux_models.lyric_language(["বাংলা গান", "hello"]) == "bn"
+    assert aux_models.lyric_language(["hello world", "বাংলা"]) == "en"
+    from app import aux_worker  # stdlib-only at import time
+
+    assert aux_worker._norm_bn("আমার সোনার বাংলা, আমি তোমায় ভালবাসি। La la!") == "আমার সোনার বাংলা আমি তোমায় ভালবাসি"
+
+
+def test_align_route_picks_the_bengali_pack_for_bengali_lyrics(client, monkeypatch):
+    tid = mk()
+    from app import db
+    db.get_db().execute("UPDATE tracks SET lyrics = ? WHERE id = ?", ("[verse]\nআমার সোনার বাংলা\nআমি তোমায় ভালবাসি", tid))
+    db.get_db().commit()
+    seen = {}
+
+    def fake_align(audio, lines, device="auto", timeout=900, language="en"):
+        seen["language"] = language
+        return {"lines": [{"i": 0, "t": 0.2, "end": 0.6, "confidence": 0.5, "aligned": True},
+                          {"i": 1, "t": 0.8, "end": 1.0, "confidence": 0.05, "aligned": True}], "device": "cpu",
+                "model": {"pack": "align_wav2vec2_bn"}, "method": "global"}
+
+    monkeypatch.setattr(aux_models, "align", fake_align)
+    r = client.post(f"/api/tracks/{tid}/lyrics-timing/align", json={"use_vocals": False})
+    assert r.status_code == 200, r.text
+    assert seen["language"] == "bn" and r.json()["source"] == "aligned_wav2vec2_bn" and r.json()["low_confidence_lines"] == [2]
+    assert client.post(f"/api/tracks/{tid}/lyrics-timing/align", json={"language": "xx"}).status_code == 422
+
+
+def test_transcribe_route_passes_the_model_choice(client, monkeypatch):
+    tid = mk()
+    seen = []
+    monkeypatch.setattr(aux_models, "transcribe", lambda a, lang=None, device="auto", timeout=900, model="base": seen.append(model) or {"text": "la", "words": [], "degenerate": False})
+    client.post(f"/api/tracks/{tid}/transcribe", json={"model": "large-v3"})
+    client.post(f"/api/tracks/{tid}/transcribe", json={})
+    assert seen == ["large-v3", "base"]
+
+
+def test_assistant_llm_pack_is_the_apps_own_model_pinned_in_the_hf_cache_layout(monkeypatch, tmp_path):
+    from app import assistant
+    p = mm.PACKS["assistant_qwen35_2b"]
+    assert p["repo"] in assistant.MODELS and p["licence"] == "Apache-2.0" and len(p["revision"]) == 40 and p.get("hf_cache") is True
+    w = [e for e in p["files"] if e["path"].endswith(".safetensors")]
+    assert len(w) == 1 and len(w[0]["sha256"]) == 64 and w[0]["size"] > 4_000_000_000
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path))
+    d = routes_models._pack_dir("assistant_qwen35_2b")
+    assert d == tmp_path / "models--Qwen--Qwen3.5-2B" / "snapshots" / p["revision"]   # where assistant.repo_dir()/installed() looks
+    assert assistant.repo_dir("Qwen/Qwen3.5-2B") == tmp_path / "models--Qwen--Qwen3.5-2B"

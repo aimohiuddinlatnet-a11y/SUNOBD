@@ -374,27 +374,24 @@ VLM_REPO = "Qwen/Qwen3-VL-4B-Instruct"
 VLM_REVISION = "ebb281ec70b05090aa6165b016eac8ec08e71b17"
 VLM_SHA256 = {"model-00001-of-00002.safetensors": "30a01a0556622645a3cce87b655bbbbbc1f170c196099f1b666c93202c3339a9",
               "model-00002-of-00002.safetensors": "046296a2a387efb43b0c997d5833c789604d168834f6e0d3064bf7bb13d002a6"}
-_VLM_INCLUDE = ("*.json", "*.txt", "*.safetensors")
-
-
-def _vlm_hf() -> Path:
-    for base in (ACE_STEP_DIR / ".venv", ACE_MUSIC_PYTHON.parent.parent):
-        p = base / ("Scripts" if IS_WINDOWS else "bin") / ("hf.exe" if IS_WINDOWS else "hf")
-        if _is_file(p):
-            return p
-    return _AM_HF
-
-
 def _vlm_installed() -> bool:
     from .video_score.analysis import vlm as _v
     return bool(_v.weights_status(VLM_MODEL_DIR)["complete"])
 
 
 def _vlm_commands(overwrite: bool = False) -> list[tuple[list[str], Path]]:
+    """One subprocess: video_score/analysis/vlm_fetch.py (stdlib only) fetches exactly the pinned files from the official host at the
+    pinned revision, checking size (all files) and SHA-256 (the shards) before a file is moved into place. It replaces `hf download`
+    (measured 0.2-0.5 MB/s here vs 4-8 MB/s for the same pinned URLs, and a venv-bound launcher that breaks when the venv moves)."""
+    from .video_score.analysis import vlm as _v
     VLM_MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    include = [a for p in _VLM_INCLUDE for a in ("--include", p)]
-    return [([str(_vlm_hf()), "download", VLM_REPO, "--revision", VLM_REVISION, "--local-dir", str(VLM_MODEL_DIR),
-              *include, *(["--force-download"] if overwrite else [])], VLM_MODEL_DIR)]
+    files = {n: {"size": sz, **({"sha256": VLM_SHA256[n]} if n in VLM_SHA256 else {})} for n, sz in _v.EXPECTED_WEIGHT_FILES.items()}
+    if overwrite:
+        for n in files:
+            (VLM_MODEL_DIR / n).unlink(missing_ok=True)
+    py = ACE_STEP_DIR / ".venv" / ("Scripts" if IS_WINDOWS else "bin") / ("python.exe" if IS_WINDOWS else "python")
+    args = json.dumps({"repo": VLM_REPO, "revision": VLM_REVISION, "dest": str(VLM_MODEL_DIR), "files": files})
+    return [([str(py if _is_file(py) else sys.executable), str(Path(__file__).with_name("video_score") / "analysis" / "vlm_fetch.py"), args], VLM_MODEL_DIR)]
 
 
 def _vlm_remove() -> list[str]:
@@ -701,7 +698,7 @@ def engine_ready(engine: str) -> bool:
     if engine == "ace_music":
         return _is_file(_AM_HF)
     if engine == "video_vlm":
-        return _is_file(_vlm_hf())
+        return True  # the pinned downloader (vlm_fetch.py) is stdlib only: any python runs it
     return False
 
 

@@ -262,7 +262,7 @@ def analyze_scenes(scenes: list[dict], *, model_dir: Optional[Path | str] = None
 
 # ---- weights presence (no download, no hashing: sizes pinned to the desktop manifest revision) ------------------
 EXPECTED_WEIGHT_FILES = {
-    "config.json": 1505, "generation_config.json": 269, "merges.txt": 1671839,
+    "chat_template.json": 5502, "config.json": 1505, "generation_config.json": 269, "merges.txt": 1671839,
     "model-00001-of-00002.safetensors": 4967229296, "model-00002-of-00002.safetensors": 3908490048,
     "model.safetensors.index.json": 64742, "preprocessor_config.json": 390, "tokenizer.json": 7032403,
     "tokenizer_config.json": 10868, "video_preprocessor_config.json": 385, "vocab.json": 2776833,

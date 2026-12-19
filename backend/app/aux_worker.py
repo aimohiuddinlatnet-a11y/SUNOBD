@@ -94,10 +94,19 @@ def transcribe(req: dict) -> dict:
 
 ANCHOR_CONF = 0.2  # a leading line placed with at least this model confidence is kept where the global path put it
 _NON = re.compile(r"[^A-Z' ]")
+# Bengali (Unicode block U+0980-U+09FF) minus the danda/double danda, which the CTC vocabulary treats as punctuation: letters, vowel
+# signs, virama and digits are kept (NFC), every other character becomes a word break.
+_NON_BN = re.compile(r"[^\u0981-\u09FF ]|[\u0964\u0965]")
 
 
 def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", _NON.sub(" ", text.upper().replace("’", "'"))).strip()
+
+
+def _norm_bn(text: str) -> str:
+    import unicodedata
+
+    return re.sub(r"\s+", " ", _NON_BN.sub(" ", unicodedata.normalize("NFC", text))).strip()
 
 
 def activity_segments(x, sr: int, frame_s: float = 0.05, rel: float = 0.1, gap: float = 0.5, min_len: float = 0.3) -> list[tuple[float, float]]:
@@ -183,11 +192,16 @@ def align(req: dict) -> dict:
     dev = _device(req.get("device", "auto"))
     wav, sr = _load_audio(req["audio"])
     d = req["model_dir"]
+    bn = req.get("script") == "bn"
+    norm = _norm_bn if bn else _norm
     proc = Wav2Vec2Processor.from_pretrained(d, local_files_only=True)
-    model = Wav2Vec2ForCTC.from_pretrained(d, local_files_only=True, use_safetensors=True).to(dev).eval()
+    # The Bengali pack ships only a pickled pytorch_model.bin (sha256-pinned, loaded by transformers with torch's weights_only
+    # unpickler); the English pack is safetensors.
+    model = Wav2Vec2ForCTC.from_pretrained(d, local_files_only=True, use_safetensors=not bn).to(dev).eval()
     vocab = proc.tokenizer.get_vocab()
-    blank = vocab["<pad>"]
+    blank = vocab["<pad>"] if "<pad>" in vocab else vocab["[PAD]"]
     delim = vocab["|"]
+    what = "Bengali" if bn else "English"
     inp = proc(wav.numpy(), sampling_rate=sr, return_tensors="pt").input_values.to(dev)
     t0 = time.time()
     with torch.inference_mode():
@@ -201,8 +215,8 @@ def align(req: dict) -> dict:
     owner: list[int] = []  # token index -> line index (-1 for word delimiters)
     skipped: list[int] = []
     for li, raw in enumerate(lines):
-        norm = _norm(raw)
-        chars = [c for c in norm if (c == " " and True) or (c in vocab)]
+        text_n = norm(raw)
+        chars = [c for c in text_n if (c == " " and True) or (c in vocab)]
         if not any(c != " " for c in chars):
             skipped.append(li)
             continue
@@ -214,7 +228,7 @@ def align(req: dict) -> dict:
             owner.append(li)
     if not ids:
         return {"lines": [{"i": i, "t": None, "end": None, "confidence": None, "aligned": False,
-                           "reason": "no letters this English aligner can place"} for i in range(len(lines))],
+                           "reason": f"no letters this {what} aligner can place"} for i in range(len(lines))],
                 "device": dev, "frames": n_frames, "stride_s": stride}
     if len(ids) > n_frames:
         raise RuntimeError(f"more lyric characters ({len(ids)}) than audio frames ({n_frames}): lyrics do not fit this audio")
@@ -270,7 +284,7 @@ def align(req: dict) -> dict:
     from_t = glob[live[keep - 1]]["end"] if keep else 0.0
     ahead = [(max(s0, from_t), e0) for s0, e0 in segs if e0 > from_t and e0 - max(s0, from_t) >= 0.3]
     if ok and ahead and rest:
-        counts = [len([c for c in _norm(lines[li]) if c != " " and c in vocab]) for li in rest]
+        counts = [len([c for c in norm(lines[li]) if c != " " and c in vocab]) for li in rest]
         parts = partition_lines(counts, [e - s for s, e in ahead])
         margin = 0.2
         for (s0, e0), part in zip(ahead, parts):
@@ -283,7 +297,7 @@ def align(req: dict) -> dict:
                 if sids:
                     sids.append(delim)
                     sown.append(-1)
-                for c in [c for c in _norm(lines[li]) if c == " " or c in vocab]:
+                for c in [c for c in norm(lines[li]) if c == " " or c in vocab]:
                     sids.append(delim if c == " " else vocab[c])
                     sown.append(li)
             if not sids or len(sids) > f1 - f0:
@@ -310,7 +324,7 @@ def align(req: dict) -> dict:
     for li, raw in enumerate(lines):
         if li in skipped:
             res.append({"i": li, "t": None, "end": None, "confidence": None, "aligned": False,
-                        "reason": "no letters this English aligner can place (non-Latin or empty line)"})
+                        "reason": f"no letters this {what} aligner can place (other script or empty line)"})
         elif li not in chosen:
             res.append({"i": li, "t": None, "end": None, "confidence": None, "aligned": False, "reason": "alignment path inconsistent"})
         else:

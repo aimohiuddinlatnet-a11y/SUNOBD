@@ -18,7 +18,11 @@ from typing import Any, Optional
 from . import config, model_manager
 
 ASR_PACK = "asr_whisper_base"
+ASR_PACK_LARGE = "asr_whisper_large_v3"
 ALIGN_PACK = "align_wav2vec2_en"
+ALIGN_PACK_BN = "align_wav2vec2_bn"
+ASR_MODELS = {"base": ASR_PACK, "large-v3": ASR_PACK_LARGE}  # fixed ids only: no caller-supplied model path or name
+ALIGN_LANGS = {"en": ALIGN_PACK, "bn": ALIGN_PACK_BN}
 WORKER = Path(__file__).with_name("aux_worker.py")
 _verified: dict[str, tuple] = {}
 
@@ -54,7 +58,7 @@ def pack_dir_verified(pack_id: str) -> Path:
 
 def status() -> dict[str, Any]:
     out = {}
-    for pid in (ASR_PACK, ALIGN_PACK):
+    for pid in (ASR_PACK, ASR_PACK_LARGE, ALIGN_PACK, ALIGN_PACK_BN):
         try:
             pack_dir_verified(pid)
             out[pid] = {"installed": True, "verified": True}
@@ -91,18 +95,35 @@ def _run(req: dict, timeout: float) -> dict:
     return res
 
 
-def transcribe(audio: Path, language: Optional[str] = None, device: str = "auto", timeout: float = 900) -> dict:
-    d = pack_dir_verified(ASR_PACK)
+def transcribe(audio: Path, language: Optional[str] = None, device: str = "auto", timeout: float = 900, model: str = "base") -> dict:
+    """`model`: 'base' (default) or 'large-v3' (owner-approved 2026-12-19). A pack that is not installed is an error, never a fallback."""
+    if model not in ASR_MODELS:
+        raise AuxModelError(f"model must be one of {sorted(ASR_MODELS)}")
+    pack = ASR_MODELS[model]
+    d = pack_dir_verified(pack)
     res = _run({"task": "transcribe", "audio": str(audio), "model_dir": str(d), "language": language, "device": device}, timeout)
-    res["model"] = {"pack": ASR_PACK, "revision": model_manager.PACKS[ASR_PACK]["revision"]}
+    res["model"] = {"pack": pack, "revision": model_manager.PACKS[pack]["revision"]}
     return res
 
 
-def align(audio: Path, lyric_lines: list[str], device: str = "auto", timeout: float = 900) -> dict:
-    d = pack_dir_verified(ALIGN_PACK)
-    res = _run({"task": "align", "audio": str(audio), "model_dir": str(d), "lyrics": lyric_lines, "device": device}, timeout)
-    res["model"] = {"pack": ALIGN_PACK, "revision": model_manager.PACKS[ALIGN_PACK]["revision"]}
+def align(audio: Path, lyric_lines: list[str], device: str = "auto", timeout: float = 900, language: str = "en") -> dict:
+    """`language`: 'en' (Latin letters, wav2vec2-base-960h) or 'bn' (Bengali script, XLS-R 300M Bengali CTC). Never a fallback to the other."""
+    if language not in ALIGN_LANGS:
+        raise AuxModelError(f"language must be one of {sorted(ALIGN_LANGS)}")
+    pack = ALIGN_LANGS[language]
+    d = pack_dir_verified(pack)
+    res = _run({"task": "align", "audio": str(audio), "model_dir": str(d), "lyrics": lyric_lines, "device": device,
+                "script": "bn" if language == "bn" else "latin"}, timeout)
+    res["model"] = {"pack": pack, "revision": model_manager.PACKS[pack]["revision"]}
+    res["language"] = language
     return res
+
+
+def lyric_language(lines: list[str]) -> str:
+    """'bn' when most letters of the lyrics are Bengali script, else 'en'."""
+    bn = sum(1 for ln in lines for ch in ln if "\u0980" <= ch <= "\u09ff")
+    latin = sum(1 for ln in lines for ch in ln if ch.isascii() and ch.isalpha())
+    return "bn" if bn > latin else "en"
 
 
 def wer(reference: str, hypothesis: str) -> float:

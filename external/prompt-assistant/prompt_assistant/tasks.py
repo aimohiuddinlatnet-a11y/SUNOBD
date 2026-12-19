@@ -885,8 +885,54 @@ def _int(v: Any) -> int | None:
         return None
 
 
+# ---------------------------------------------------------------- Cinematic Score Studio cue sheet (VID-034)
+
+CUE_SHEET = """You are a film-score editor naming the cues of a draft cue sheet for a video. The input is a JSON object with
+"mode", an optional "brief" (what the director wants) and "cues": a list of {"idx", "role", "start_s", "end_s", "intensity"}
+where "role" is the cue's job (opening, build, peak, resolve, ...) and "intensity" goes from 0 (quiet) to 1 (loudest).
+Answer with one JSON object and nothing else:
+{"cues": [{"idx": <the idx you were given>, "title": "<2 to 5 words naming the cue>", "prompt_hint": "<one short English phrase of musical direction: instruments, texture, motion; no names of artists or songs>"}]}
+Write one entry for every cue, with its own idx, in order. The title is plain words (no quotes, brackets or numbering)."""
+
+
+def cue_sheet(generate: Generate, idea: str, language: str | None = None, seed: int | None = None) -> dict[str, Any]:
+    """Titles and musical-direction hints for a draft cue sheet. The caller (the backend) re-validates every field and keeps its
+    deterministic draft whenever this is wrong, so the checks here only decide whether to ask the model again."""
+    try:
+        want = {int(c["idx"]) for c in json.loads(idea).get("cues", []) if isinstance(c, dict)}
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise TaskError("the input is not the cue sheet JSON") from None
+    if not want:
+        raise TaskError("the input has no cues")
+    last: Exception | None = None
+    for attempt in range(3):
+        reply, _ = generate(CUE_SHEET, idea, 160 + 70 * len(want), 0.4 if attempt == 0 else 0.7, None if seed is None else seed + attempt)
+        try:
+            data = parse_json(reply)
+            rows = data.get("cues")
+            if not isinstance(rows, list):
+                raise TaskError("the reply has no cues list")
+            out = []
+            for r in rows:
+                if not isinstance(r, dict) or isinstance(r.get("idx"), bool) or not isinstance(r.get("idx"), int) or r["idx"] not in want:
+                    continue
+                item: dict[str, Any] = {"idx": r["idx"]}
+                if isinstance(r.get("title"), str) and r["title"].strip():
+                    item["title"] = re.sub(r"[\"\[\]]", "", r["title"]).strip()[:60]
+                if isinstance(r.get("prompt_hint"), str) and r["prompt_hint"].strip():
+                    item["prompt_hint"] = r["prompt_hint"].strip()[:120]
+                if len(item) > 1:
+                    out.append(item)
+            if {o["idx"] for o in out} != want:
+                raise TaskError("the reply does not cover every cue")
+            return {"cues": out}
+        except TaskError as exc:
+            last = exc
+    raise TaskError(str(last))
+
+
 TASKS = ("sa3", "yue2-song", "ace-song", "ace-instrumental", "ace-music-song", "ace-music-instrumental", "ace-part", "translate", "title", "cover",
-         "notes-part")
+         "notes-part", "cue-sheet")
 
 
 def run(task: str, generate: Generate, idea: str, *, language: str | None = None, kind: str | None = None,
@@ -912,4 +958,6 @@ def run(task: str, generate: Generate, idea: str, *, language: str | None = None
         return cover(generate, idea, seed)
     if task == "notes-part":
         return notes_part(generate, idea, kind, seed)
+    if task == "cue-sheet":
+        return cue_sheet(generate, idea, language, seed)
     raise TaskError(f"unknown task '{task}', one of {TASKS}")

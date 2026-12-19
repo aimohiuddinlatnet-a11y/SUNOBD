@@ -393,8 +393,11 @@ async def align_lyrics_timing(track_id: int, body: dict = Body(default={})):
     if not lines:
         raise HTTPException(status_code=422, detail="the track has no lyrics to align")
     audio = _analysis_audio(row, bool(body.get("use_vocals", True)))
+    lang = body.get("language") or aux_models.lyric_language(lines)  # 'en' | 'bn'; a missing pack is a 409, never a fallback
+    if lang not in aux_models.ALIGN_LANGS:
+        raise HTTPException(status_code=422, detail=f"language must be one of {sorted(aux_models.ALIGN_LANGS)}")
     try:
-        res = await asyncio.to_thread(aux_models.align, audio, lines, body.get("device", "auto"))
+        res = await asyncio.to_thread(aux_models.align, audio, lines, body.get("device", "auto"), 900, lang)
     except aux_models.AuxModelError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     out, last, unaligned = [], 0.0, []
@@ -404,17 +407,17 @@ async def align_lyrics_timing(track_id: int, body: dict = Body(default={})):
             out.append({"t": r["t"], "text": ln[:lyric_timing.MAX_TEXT], "confidence": r["confidence"]})
         else:
             # a line in a script the aligner cannot place is named as such; it is never given a guessed time
-            unaligned.append({"line": r["i"] + 1, "reason": lyric_timing.unsupported_reason(ln) if lyric_timing.script_of(ln) else r.get("reason")})
+            unaligned.append({"line": r["i"] + 1, "reason": lyric_timing.unsupported_reason(ln) if lang == "en" and lyric_timing.script_of(ln) else r.get("reason")})
             out.append({"t": last, "text": ln[:lyric_timing.MAX_TEXT], "confidence": 0})
     if not any(r.get("aligned") for r in res["lines"]):
         scripts = sorted({s for s in (lyric_timing.script_of(ln) for ln in lines) if s})
-        msg = (f"These lyrics are in {' / '.join(scripts)}: the bundled aligner places English letters only and never guesses, so nothing was aligned "
+        msg = (f"These lyrics are in {' / '.join(scripts)}: the {'Bengali' if lang == 'bn' else 'English'} aligner could not place any line and never guesses, so nothing was aligned "
                "and nothing was saved. Use 'Estimate' for an even spread, or type / import the timestamps (the lines stay editable)."
                if scripts else "No line could be placed by the aligner; nothing was saved. Use 'Estimate' or type the timestamps.")
         raise HTTPException(status_code=422, detail=msg)
     anchored = res.get("method") == "segment_anchored"
     try:
-        saved = lyric_timing.put(track_id, lyric_timing.validate(out, dur), "aligned_wav2vec2_en_anchored" if anchored else "aligned_wav2vec2_en")
+        saved = lyric_timing.put(track_id, lyric_timing.validate(out, dur), f"aligned_wav2vec2_{lang}_anchored" if anchored else f"aligned_wav2vec2_{lang}")
     except lyric_timing.TimingError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     saved["alignment"] = {k: res.get(k) for k in ("device", "cuda_arch", "seconds", "audio_seconds", "stride_s", "path_consistent", "model", "method",
@@ -427,7 +430,7 @@ async def align_lyrics_timing(track_id: int, body: dict = Body(default={})):
 
 @router.post("/api/tracks/{track_id}/transcribe")
 async def transcribe_track(track_id: int, body: dict = Body(default={})):
-    """Whisper-base transcript with word timestamps; when the track has lyrics, the word error rate against them is
+    """Whisper transcript ('base' default, or model='large-v3' once installed) with word timestamps; when the track has lyrics, the word error rate against them is
     reported as a lyric-preservation measure (an estimate: Whisper base is small and sung vocals are hard)."""
     from .. import aux_models
 
@@ -437,7 +440,7 @@ async def transcribe_track(track_id: int, body: dict = Body(default={})):
     if lang is not None and (not isinstance(lang, str) or not lang.isalpha() or len(lang) > 12):
         raise HTTPException(status_code=422, detail="language must be a plain language name or code such as 'english' or 'bn'")
     try:
-        res = await asyncio.to_thread(aux_models.transcribe, audio, lang, body.get("device", "auto"))
+        res = await asyncio.to_thread(aux_models.transcribe, audio, lang, body.get("device", "auto"), 900, body.get("model", "base"))
     except aux_models.AuxModelError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if (row["lyrics"] or "").strip():

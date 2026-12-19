@@ -402,7 +402,8 @@ def test_vid110_vlm_part_is_in_the_engines_list_and_is_optional_and_user_trigger
     assert p["required"] is False and p["deletable"] is True and p["verifiable"] is True
     part = EP.PARTS["vlm-qwen3vl-4b"]
     cmd = part.commands()[0][0]
-    assert "Qwen/Qwen3-VL-4B-Instruct" in cmd and cmd[cmd.index("--revision") + 1] == "ebb281ec70b05090aa6165b016eac8ec08e71b17"
+    pinned = json.loads(cmd[2])   # vlm_fetch.py request: repo + revision + per-file size / sha256 pins
+    assert pinned["repo"] == "Qwen/Qwen3-VL-4B-Instruct" and pinned["revision"] == "ebb281ec70b05090aa6165b016eac8ec08e71b17"
     man = json.loads((ROOT / "source" / "desktop" / "manifest.json").read_text("utf-8"))["videoScore"]["vlm"]
     assert man["revision"] == EP.VLM_REVISION and man["repo"] == EP.VLM_REPO and man["bytes"] == part.bytes
     shards = {f["name"]: f["sha256"] for f in man["files"] if "sha256" in f}
@@ -440,3 +441,50 @@ def test_vid110_default_model_dir_follows_the_installed_part(vlm_dir, monkeypatc
     assert V.default_model_dir() == str(vlm_dir)
     monkeypatch.setenv("VS_VLM_MODEL_DIR", "X:/override")
     assert V.default_model_dir() == "X:/override"
+
+
+def test_vid110_download_uses_the_pinned_fetcher_with_size_and_sha_pins(tmp_path, monkeypatch):
+    """The part runs video_score/analysis/vlm_fetch.py (stdlib) with the pinned repo + revision, every file's size and the shards' SHA-256."""
+    import json as _j
+    from app import engine_parts as EP
+    monkeypatch.setattr(EP, "VLM_MODEL_DIR", tmp_path / "w")
+    argv = EP._vlm_commands()[0][0]
+    assert argv[1].endswith("vlm_fetch.py")
+    a = _j.loads(argv[2])
+    assert a["repo"] == "Qwen/Qwen3-VL-4B-Instruct" and a["revision"] == "ebb281ec70b05090aa6165b016eac8ec08e71b17" and a["dest"] == str(tmp_path / "w")
+    assert a["files"]["model-00001-of-00002.safetensors"]["sha256"] == EP.VLM_SHA256["model-00001-of-00002.safetensors"]
+    assert sum(f["size"] for f in a["files"].values()) == 8_887_284_080 and "sha256" not in a["files"]["config.json"]
+
+
+def test_vid110_fetcher_resumes_verifies_and_deletes_a_bad_file(tmp_path, monkeypatch):
+    """No network: urllib is replaced by an in-process server of two tiny files (one with a wrong hash)."""
+    import hashlib, io
+    from app.video_score.analysis import vlm_fetch as VF
+    blobs = {"a.json": b"{}", "b.bin": b"0123456789"}
+    seen = []
+
+    class R(io.BytesIO):
+        status = 206
+        def __enter__(self): return self
+        def __exit__(self, *x): return False
+
+    def fake(req, timeout=None):
+        seen.append((req.full_url, req.headers.get("Range")))
+        name = req.full_url.rsplit("/", 1)[1]
+        start = int((req.headers.get("Range") or "bytes=0-").split("=")[1].split("-")[0])
+        r = R(blobs[name][start:]); r.status = 206 if start else 200
+        return r
+    monkeypatch.setattr(VF.urllib.request, "urlopen", fake)
+    rev = "a" * 40
+    ok = {"a.json": {"size": 2}, "b.bin": {"size": 10, "sha256": hashlib.sha256(blobs["b.bin"]).hexdigest()}}
+    # a half file from an earlier run is resumed with a Range request, not restarted
+    part = tmp_path / ".cache" / "huggingface" / "download"; part.mkdir(parents=True)
+    (part / "b.bin.incomplete").write_bytes(blobs["b.bin"][:4])
+    assert VF.fetch("o/r", rev, tmp_path, ok) == 0
+    assert (tmp_path / "b.bin").read_bytes() == blobs["b.bin"] and (tmp_path / "a.json").exists()
+    assert seen[-1][0] == f"https://huggingface.co/o/r/resolve/{rev}/b.bin" and seen[-1][1] == "bytes=4-"
+    bad = {"b2.bin": {"size": 10, "sha256": "0" * 64}}
+    blobs["b2.bin"] = b"0123456789"
+    assert VF.fetch("o/r", rev, tmp_path, bad) == 1 and not (tmp_path / "b2.bin").exists() and not (part / "b2.bin.incomplete").exists()
+    assert VF.fetch("o/r", "main", tmp_path, ok) == 2                    # only a full commit hash is accepted
+    assert VF.fetch("o/r", rev, tmp_path, {"../x": {"size": 1}}) == 2   # no path tricks in file names
