@@ -2092,6 +2092,13 @@ export default {
       tablist: 'Record, markers, automation and arrangement',
       tabs: { record: 'Record', markers: 'Markers', automation: 'Automation', arrange: 'Arrange' },
       addSection: 'Add section',
+      close: 'Close',
+      toggle: 'Record & automate',
+      toggleTip: 'Record audio, markers, automation, MIDI learn',
+      countIn: 'Count-in',
+      countInTip: 'Count-in before a recording',
+      countInAria: 'Count-in bars',
+      bars: 'no bars | 1 bar | {n} bars',
     },
     studioPanels: {
       automation: {

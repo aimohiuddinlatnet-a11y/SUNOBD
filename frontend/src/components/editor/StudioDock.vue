@@ -57,7 +57,7 @@ const asText = computed(() => markersToText(tools.markers.value))
           :data-testid="'tab-' + tb.id" :data-tab-id="tb.id" @click="tab = tb.id"
         >{{ t(`editor.studioDock.tabs.${tb.id}`) }}</button>
       </div>
-      <button type="button" class="ml-auto rounded border border-border px-2 py-1 text-xs text-text-dim hover:text-text" aria-label="Close" @click="emit('close')">Close</button>
+      <button type="button" class="ml-auto rounded border border-border px-2 py-1 text-xs text-text-dim hover:text-text" :aria-label="t('editor.studioDock.close')" @click="emit('close')">{{ t('editor.studioDock.close') }}</button>
     </div>
 
     <div v-show="tab === 'record'">

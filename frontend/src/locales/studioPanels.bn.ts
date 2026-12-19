@@ -2,6 +2,15 @@
 // panels of the studio dock (editor.studioPanels.*, B050). Missing keys fall back to English. Terms follow qa/i18n_bn/glossary.md.
 export default {
   editor: {
+    studioDock: {
+      close: 'বন্ধ করুন',
+      toggle: 'রেকর্ড ও অটোমেশন',
+      toggleTip: 'অডিও, মার্কার, অটোমেশন ও MIDI লার্ন রেকর্ড করুন',
+      countIn: 'কাউন্ট-ইন',
+      countInTip: 'রেকর্ডিংয়ের আগে কাউন্ট-ইন',
+      countInAria: 'কাউন্ট-ইনের বার',
+      bars: 'কোনো বার নেই | ১ বার | {n} বার',
+    },
     studioPanels: {
       automation: {
         region: 'অটোমেশন',

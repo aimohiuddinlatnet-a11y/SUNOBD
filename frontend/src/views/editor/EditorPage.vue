@@ -2875,21 +2875,21 @@ onBeforeRouteLeave((_to, _from, next) => {
           <ScoreIcon name="metro" class="h-3.5 w-3.5 shrink-0" />
           {{ t('sampler.comforts.click') }}
         </button>
-        <label class="flex items-center gap-1 text-xs text-text-dim" title="Count-in before a recording">
-          Count-in
-          <select class="rounded border border-border bg-panel-2 px-1 py-0.5" aria-label="Count-in bars" :value="recCountIn" data-testid="toolbar-countin" @change="setRecCountIn(clampCountIn(Number(($event.target as HTMLSelectElement).value)))">
-            <option :value="1">1 bar</option>
-            <option :value="2">2 bars</option>
-            <option :value="4">4 bars</option>
+        <label class="flex items-center gap-1 text-xs text-text-dim" :title="t('editor.studioDock.countInTip')">
+          {{ t('editor.studioDock.countIn') }}
+          <select class="rounded border border-border bg-panel-2 px-1 py-0.5" :aria-label="t('editor.studioDock.countInAria')" :value="recCountIn" data-testid="toolbar-countin" @change="setRecCountIn(clampCountIn(Number(($event.target as HTMLSelectElement).value)))">
+            <option :value="1">{{ t('editor.studioDock.bars', 1) }}</option>
+            <option :value="2">{{ t('editor.studioDock.bars', { n: 2 }, 2) }}</option>
+            <option :value="4">{{ t('editor.studioDock.bars', { n: 4 }, 4) }}</option>
           </select>
         </label>
         <button
           type="button"
           class="flex items-center gap-1.5 rounded border px-2 py-1 text-xs font-medium"
           :class="studioOpen ? 'border-accent1 text-accent1 bg-accent1/10' : 'border-border text-text-dim hover:bg-panel'"
-          :aria-pressed="studioOpen" title="Record audio, markers, automation, MIDI learn" data-testid="studio-toggle"
+          :aria-pressed="studioOpen" :title="t('editor.studioDock.toggleTip')" data-testid="studio-toggle"
           @click="toggleStudio"
-        >Record &amp; automate</button>
+        >{{ t('editor.studioDock.toggle') }}</button>
 
         <div class="ml-auto flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
           <!-- Stereo Master Meter -->
