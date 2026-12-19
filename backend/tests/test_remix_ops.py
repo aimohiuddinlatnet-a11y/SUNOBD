@@ -338,6 +338,17 @@ def test_loop_route_reports_continuity_and_search(env):
     assert "loop_search" not in plain and plain["continuity"]["score"] <= plain["continuity_before"]["score"]
 
 
+def test_loop_route_joint_start_end_search(env):
+    app, d = env
+    c = client(app)
+    tid = put(d, "loopsrc2", tone(8, 221.7, 4, 0.3))
+    r = c.post("/api/remix/loop", json={"track_id": tid, "start_s": 0.5, "end_s": 3.0, "crossfade_ms": 60, "search_s": 0.3, "search_start_s": 0.4})
+    assert r.status_code == 200, r.text
+    ls = r.json()["report"]["loop_search"]
+    assert ls["n_tried"] >= 50 and 0.5 <= ls["chosen_start_s"] <= 0.9 and 2.7 <= ls["chosen_end_s"] <= 3.3
+    assert min(t["score"] for t in ls["tried"]) <= min(t["score"] for t in ls["tried"] if t["start_s"] == 0.5)
+
+
 def test_assemble_keeps_float_sources_exact_in_a_float_wav(env):
     app, d = env
     c = client(app)

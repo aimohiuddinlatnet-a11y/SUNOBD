@@ -1048,10 +1048,14 @@ class GenQueue:
         # D-008: a take records the DiT it was made with, also when the job named none
         effective_model = request.get("model") or await self._ace_primary_dit(base) or engine_settings.get("ace_step")["dit_model"]
         ref = Path(row["ref_path"]) if row["ref_path"] else None
+        # REF-010: the uploaded audio is the engine's SOURCE (ctx_audio: cover / repaint) unless the request says
+        # reference_role "timbre", then it goes to the engine's own reference_audio (style/timbre) input, not a source.
+        timbre_ref = request.get("reference_role") == "timbre"
+        request = {k: v for k, v in request.items() if k != "reference_role"}
         if ref is not None and ref.is_file():
             # track_classes is a list: one field per class (see _form_fields)
             fields = _form_fields(request)
-            fields.append(("ctx_audio", (ref.name, ref.read_bytes(), "application/octet-stream")))
+            fields.append(("ref_audio" if timbre_ref else "ctx_audio", (ref.name, ref.read_bytes(), "application/octet-stream")))
             resp = await _call("POST", f"{base}/release_task", files=fields)
         else:
             resp = await _call("POST", f"{base}/release_task", json=request)

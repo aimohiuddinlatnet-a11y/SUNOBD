@@ -407,3 +407,28 @@ def find_loop_end(y: np.ndarray, sr: int, start_s: float, end_s: float, search_s
                      "level_step_db": c.get("level_step_db")})
     best = min(rows, key=lambda r: r["score"]) if rows else None
     return {"best_end_s": best["end_s"] if best else end_s, "best": best, "tried": rows}
+
+
+def find_loop_window(y: np.ndarray, sr: int, start_s: float, end_s: float, search_start_s: float, search_end_s: float,
+                     crossfade_ms: float = 40.0, n_start: int = 9, n_end: int = 17) -> dict[str, Any]:
+    """Joint search of the loop START (start_s .. start_s + search_start_s) and END (end_s +- search_end_s) by the same
+    `loop_continuity` score as `find_loop_end`. The start moves only later (the material before it is dropped), so a
+    loop can be cut where both ends happen to continue each other. Every candidate is returned (`tried`) with the count
+    that meets the criterion: choosing the best of many is a selection, and the table shows how many were tried."""
+    y = rm.to_stereo(y)
+    starts = np.unique(np.linspace(int(start_s * sr), int((start_s + max(search_start_s, 0.0)) * sr), n_start if search_start_s > 0 else 1).astype(int))
+    ends = np.unique(np.linspace(int((end_s - search_end_s) * sr), int((end_s + search_end_s) * sr), n_end if search_end_s > 0 else 1).astype(int))
+    rows = []
+    for a in starts:
+        for e in ends:
+            e = min(int(e), y.shape[1])
+            if e - int(a) < max(sr // 2, 1):
+                continue
+            loop, _ = rm.make_seamless_loop(y[:, int(a):e], sr, crossfade_ms)
+            c = loop_continuity(loop, sr)
+            rows.append({"start_s": round(int(a) / sr, 4), "end_s": round(e / sr, 4), "score": c.get("score", 1e9),
+                         "click_ratio": c.get("click_ratio"), "spectral_jump_ratio": c.get("spectral_jump_ratio"),
+                         "phase_ratio": c.get("phase_ratio"), "level_step_db": c.get("level_step_db")})
+    best = min(rows, key=lambda r: r["score"]) if rows else None
+    return {"best_start_s": best["start_s"] if best else start_s, "best_end_s": best["end_s"] if best else end_s, "best": best,
+            "n_tried": len(rows), "n_continuous": sum(1 for r in rows if r["score"] <= 1.0), "tried": rows}

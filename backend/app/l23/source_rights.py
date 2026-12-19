@@ -314,6 +314,15 @@ def refuse_own_claim_on_library_upload(decl: Any, audio: Optional[bytes]) -> Non
         if r["audio_path"] and (_file_sha256(r["audio_path"]) == sha or (pcm and _pcm_sha256(r["audio_path"]) == pcm)):
             raise _bad(f"this audio is the uploaded library file of track {r['id']}; it cannot be declared own_generated "
                        "(attest it instead)")
+    # SYS-007: a lossy re-encode (mp3 / ogg) or trim of an uploaded file has other samples; a perceptual fingerprint still matches it
+    from . import audio_fp
+    for r in rows:
+        if not r["audio_path"]:
+            continue
+        ber = audio_fp.best_match(audio, r["audio_path"])
+        if ber is not None and ber <= audio_fp.MATCH_BER:
+            raise _bad(f"this audio matches the uploaded library file of track {r['id']} (perceptual match, bit-error {ber:.2f}); "
+                       "it cannot be declared own_generated (attest it instead)")
 
 
 def resolve(request: dict, has_audio: bool, trusted: bool = True, save: Optional[dict] = None,

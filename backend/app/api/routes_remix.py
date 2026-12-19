@@ -114,6 +114,7 @@ class LoopIn(BaseModel):
     end_s: Optional[float] = Field(None, gt=0.0, le=36000.0)
     crossfade_ms: float = Field(40.0, ge=5.0, le=2000.0)
     search_s: float = Field(0.0, ge=0.0, le=4.0)  # >0: look for the most continuous loop end within +-search_s of end_s
+    search_start_s: float = Field(0.0, ge=0.0, le=4.0)  # >0 (with search_s): the start may also move later by up to this much
     title: Optional[str] = Field(None, max_length=200)
 
 
@@ -125,13 +126,19 @@ def _loop_run(body: LoopIn, row) -> tuple[int, dict[str, Any]]:
         raise L23Error(ErrorCode.INVALID_INPUT, "a loop needs at least 0.25 s of audio")
     search = None
     if body.search_s > 0:  # REM-016: the end is chosen by the loop-continuity metric (spectrum + phase), never by the wrap error
-        search = ro.find_loop_end(y, sr, a / sr, b / sr, body.search_s, body.crossfade_ms)
+        if body.search_start_s > 0:  # joint start/end search by the same continuity score
+            search = ro.find_loop_window(y, sr, a / sr, b / sr, body.search_start_s, body.search_s, body.crossfade_ms)
+            a = max(0, min(int(round(search["best_start_s"] * sr)), b - sr // 4))
+        else:
+            search = ro.find_loop_end(y, sr, a / sr, b / sr, body.search_s, body.crossfade_ms)
         b = max(a + sr // 4, min(y.shape[1], int(round(search["best_end_s"] * sr))))
     loop, rep = rm.make_seamless_loop(y[:, a:b], sr, body.crossfade_ms)
     rep["continuity"] = ro.loop_continuity(loop, sr)
     rep["continuity_before"] = ro.loop_continuity(rm.to_stereo(y[:, a:b]), sr)
     if search is not None:
-        rep["loop_search"] = {"requested_end_s": body.end_s, "chosen_end_s": round(b / sr, 4), "tried": search["tried"]}
+        rep["loop_search"] = {"requested_end_s": body.end_s, "chosen_end_s": round(b / sr, 4),
+                              "chosen_start_s": round(a / sr, 4), "n_tried": len(search["tried"]),
+                              "n_continuous": sum(1 for r in search["tried"] if r.get("score", 9) <= 1.0), "tried": search["tried"]}
     rep["wrap_ratio"] = rm.loop_wrap_ratio(loop)
     rep["wrap_ratio_before"] = rm.loop_wrap_ratio(rm.to_stereo(y[:, a:b]))
     # REM-016: the join measured the way a looping player plays it (the loop twice, seam at the wrap) with the same click / spectral-jump metric as a repaint seam; the extrapolation-based wrap error above is very strict on percussive material
