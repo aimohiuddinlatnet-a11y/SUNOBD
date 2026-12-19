@@ -10,8 +10,12 @@ import storageBn from './storage.bn'
 import dataSafetyBn from './dataSafety.bn'
 import systemBn from './system.bn'
 import generationBn from './bn.generation'
+import machine from './bn.machine'
+import { mergeParts } from './mergeParts'
 
-export default {
+// Hand-reviewed strings below are authoritative. `machine` (generated, pending native review; see
+// qa/i18n_bn/machine_translated_keys.json) only fills keys that are not translated here: mergeParts lets the later part win.
+const base = {
   ...storageBn,
   ...dataSafetyBn,
   ...systemBn,
@@ -64,3 +68,5 @@ export default {
   ...mixPro,
   ...generationBn,
 }
+
+export default mergeParts(machine, base)

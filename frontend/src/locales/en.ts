@@ -2682,6 +2682,11 @@ export default {
   // the Create page's song sheet: the form as one sheet, its bottom line and the inspector beside it
   sheet: {
     inspector: 'Settings',
+    // D-R8-1: a seed that cannot be used is flagged (aria-invalid) and blocks Create, never silently changed
+    seedErrRange: 'The seed must be between 0 and {max}. Clear the field for a random seed.',
+    seedErrWhole: 'The seed must be a whole number. Clear the field for a random seed.',
+    seedErrNumber: 'The seed must be a number from 0 to {max}. Clear the field for a random seed.',
+    seedBlocked: 'Fix the seed first: it must be a whole number from 0 to {max}, or empty for a random seed.',
     // the sheet header's "Settings" toggle (inspShow, inspShowTip / inspHideTip) and the inspector's "Hide"
     inspHide: 'Hide', inspHideTip: 'Hide the settings',
     inspShow: 'Settings', inspShowTip: 'Show all the settings',
