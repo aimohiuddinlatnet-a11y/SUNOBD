@@ -106,6 +106,7 @@ export default {
     album: 'Album',
     artwork: 'Artwork',
     export: 'Export album (zip)',
+    exportHint: 'Download the album, in this order, as a zip file',
     saved: 'Order saved.',
   },
 }

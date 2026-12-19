@@ -31,6 +31,7 @@ function resourcePaths(isPackaged) {
       mcp: path.join(base, 'mcp'),
       locks: path.join(base, 'locks'),
       legal: path.join(base, 'legal'),
+      acceptance: path.join(base, 'acceptance'),
     };
   }
   const root = repoRoot();
@@ -44,6 +45,7 @@ function resourcePaths(isPackaged) {
     mcp: path.join(root, 'mcp'),
     locks: path.join(root, 'desktop', 'locks'),
     legal: path.join(root, 'desktop', 'resources', 'legal'),
+    acceptance: path.join(root, 'desktop', 'acceptance'),
   };
 }
 

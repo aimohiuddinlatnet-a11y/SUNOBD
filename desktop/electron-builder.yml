@@ -40,6 +40,9 @@ extraResources:
   # The MCP server (package l23_mcp): its venv is made on the user's machine by Help > Set up Claude connection
   - from: resources/mcp
     to: mcp
+  # the testing dashboard page (Help > Testing dashboard): one HTML page, no audio, well under 5 MB
+  - from: resources/acceptance
+    to: acceptance
 
 win:
   target:

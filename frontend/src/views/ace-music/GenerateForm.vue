@@ -1147,7 +1147,7 @@ const sheetMelody = useSheetMelody(byScore, lyrics, notesLyrics, 'ACE Music')
         <template #actions><HelpIconButton :topic="t('sheet.style')" @click="helpOpen = 'style'" /></template>
         <!-- kept as written: said on the folded line too, as the box lives in the editor -->
         <template v-if="lockCaption" #folded>
-          <span class="shrink-0 whitespace-nowrap text-[13px] text-text-dim" aria-hidden="true">{{ t('sheet.styleKept') }}</span>
+          <span class="min-w-0 max-w-[45%] shrink-0 truncate whitespace-nowrap text-[13px] text-text-dim" :title="t('sheet.styleKept')" aria-hidden="true">{{ t('sheet.styleKept') }}</span>
         </template>
         <textarea id="am-caption" v-model="caption" rows="2" :class="[INPUT, { 'idea-flash': flash.caption }]" class="ef-field block min-h-0 resize-none py-[7px] text-[14px] leading-[22px]" :placeholder="t('aceMusic.stylePlaceholder')"></textarea>
         <label class="ef-check flex min-h-7 cursor-pointer items-center gap-2.5 text-[13.5px] text-text-dim" :class="{ 'idea-flash': flash.lock }" :title="t('aceMusic.lockCaptionHint')">

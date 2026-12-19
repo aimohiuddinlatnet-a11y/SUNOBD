@@ -13,6 +13,8 @@ import generationBn from './bn.generation'
 import remixBn from './remix.bn'
 import scoreStudio2Bn from './scoreStudio2.bn'
 import machine from './bn.machine'
+import studioPanelsBn from './studioPanels.bn'
+import overflowBn from './bn.overflow'
 import { mergeParts } from './mergeParts'
 
 // Hand-reviewed strings below are authoritative. `machine` (generated, pending native review; see
@@ -73,4 +75,4 @@ const base = {
   ...scoreStudio2Bn,
 }
 
-export default mergeParts(machine, base)
+export default mergeParts(machine, base, studioPanelsBn, overflowBn)

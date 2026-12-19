@@ -70,7 +70,7 @@ function drop(target: number) {
           <option v-for="id in ids" :key="id" :value="id">{{ titleOf(id) }}</option>
         </select>
       </label>
-      <a :href="api.albumExportUrl(collectionId)" class="rounded border border-border px-2 py-0.5 text-text hover:bg-accent1/10" data-testid="album-export" download>{{ t('collectionOrder.export') }}</a>
+      <a :href="api.albumExportUrl(collectionId)" class="max-w-[12rem] truncate whitespace-nowrap rounded border border-border px-2 py-0.5 text-text hover:bg-accent1/10" :title="t('collectionOrder.exportHint')" data-testid="album-export" download>{{ t('collectionOrder.export') }}</a>
     </div>
     <p v-if="saved && !error" class="mt-1 text-xs text-status-done" role="status">{{ t('collectionOrder.saved') }}</p>
     <p v-if="error" class="mt-1 text-xs text-status-failed" role="alert">{{ error }}</p>

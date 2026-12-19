@@ -2,6 +2,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, Menu, clipboard } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const acceptance = require('./acceptance');
 const { PLATFORM, resourcePaths, resolveDataRoot, layout, DATA_FOLDER } = require('./paths');
 const manifest = require('../manifest.json');
 const { runChecks } = require('./bootstrap/checks');
@@ -294,6 +295,14 @@ async function startSetup() {
   }
 }
 
+/** Help > Testing dashboard: opens the local acceptance page in the default browser (see acceptance.js). Menu only, no IPC. */
+async function openTestingDashboard() {
+  const parent = win && !win.isDestroyed() ? win : undefined;
+  const r = await acceptance.openDashboard({ dataRoot: ctx && ctx.L && ctx.L.root, bundledDir: resourcePaths(app.isPackaged).acceptance, openPath: (f) => shell.openPath(f) });
+  if (!r.ok) dialog.showMessageBox(parent, { type: 'warning', title: 'L23 Music Studio', noLink: true, message: 'The testing dashboard could not be opened.', detail: r.error });
+  return r;
+}
+
 let claudeSetupRunning = false;
 /**
  * Help > Set up Claude connection: user-initiated only. Makes the bundled MCP server's venv (internet needed, said in the
@@ -524,7 +533,7 @@ async function boot() {
     ctx = buildContext(ctx.L.root);
   }
   registerIpc();
-  const helpMenu = { label: 'Help', submenu: [{ label: 'About L23 Music Studio and licences', accelerator: 'F1', click: () => openAbout() }, { label: 'Set up Claude connection (MCP)...', accelerator: 'CommandOrControl+Shift+M', click: () => setupClaude() }] };
+  const helpMenu = { label: 'Help', submenu: [{ label: 'About L23 Music Studio and licences', accelerator: 'F1', click: () => openAbout() }, { label: 'Set up Claude connection (MCP)...', accelerator: 'CommandOrControl+Shift+M', click: () => setupClaude() }, { label: 'Testing dashboard (listening, checklists, bug report)...', accelerator: 'CommandOrControl+Shift+T', click: () => openTestingDashboard() }] };
   Menu.setApplicationMenu(Menu.buildFromTemplate(process.platform === 'darwin'
     ? [{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }, helpMenu]
     : [helpMenu]));
