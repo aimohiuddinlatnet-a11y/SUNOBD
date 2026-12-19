@@ -317,17 +317,17 @@ async function setupClaude() {
     if (await mcpSetup.isOffline({ L: ctx.L, fetchOffline })) {
       outcome = 'offline';
       await box({ message: 'Offline mode is on.', detail: 'Setting up the Claude connection downloads a few small Python packages, so nothing was done. Turn Offline mode off in Settings, run this again, then turn it back on.' });
-      return;
+      return outcome;
     }
     const stale = await mcpSetup.staleConfig(ctx.L);
     const staleNote = stale && stale.stale ? `\n\nA Claude connection from an earlier install was found, but the folder it points to (${stale.pythonPath}) no longer exists. It will be rewritten; if you added it to Claude with "claude mcp add", run the new command to replace that entry.` : '';
     const go = await box({ type: 'question', buttons: ['Set up', 'Cancel'], defaultId: 1, cancelId: 1, message: 'Set up the Claude connection?',
       detail: `${mcpSetup.networkNotice(await mcpSetup.hasManagedPython(ctx.L))} Everything goes into a private folder in your data folder. Nothing else is installed or changed, and no private data is sent. Afterwards you get a command to give to Claude.${staleNote}` });
-    if (go.response !== 0) return;
+    if (go.response !== 0) return outcome;
     parent && parent.setProgressBar(2);
     const result = await mcpSetup.setupClaudeConnection({ L: ctx.L, resources: ctx.resources, port, run: runCommand, uvEnv: uvEnv(ctx.L), fetchOffline });
     parent && parent.setProgressBar(-1);
-    if (!result.ok) { outcome = 'failed'; await box({ type: 'warning', message: 'The Claude connection was not set up.', detail: result.message }); return; }
+    if (!result.ok) { outcome = 'failed'; await box({ type: 'warning', message: 'The Claude connection was not set up.', detail: result.message }); return outcome; }
     outcome = 'done';
     const shown = await box({ buttons: ['Copy command', 'Copy config JSON', 'Open folder', 'Close'], defaultId: 0, cancelId: 3, message: 'Claude connection ready.',
       detail: `Run this once in a terminal, or paste the config JSON into Claude's MCP settings:\n\n${result.command}\n\nIt points at the studio on port ${result.port}; if the studio later starts on another port, run this menu item again. Config file: ${result.configFile}` });

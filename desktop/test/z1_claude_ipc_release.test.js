@@ -45,7 +45,7 @@ test('the claude:setup handler validates the sender, reads no argument and still
   assert.doesNotMatch(body, /exec|spawn|runCommand|shell\./);
   // setupClaude keeps its own consent + offline gate
   const fn = main.slice(main.indexOf('async function setupClaude()'));
-  assert.match(fn, /isOffline[\s\S]*Offline mode is on[\s\S]*Set up the Claude connection\?[\s\S]*if \(go\.response !== 0\) return;[\s\S]*setupClaudeConnection/);
+  assert.match(fn, /isOffline[\s\S]*Offline mode is on[\s\S]*Set up the Claude connection\?[\s\S]*if \(go\.response !== 0\) return outcome;[\s\S]*setupClaudeConnection/);
 });
 
 const frame = (url, parent = null) => ({ url, parent });
@@ -116,5 +116,8 @@ test('D-R9-6: setupClaude reports an outcome (done/offline/cancelled/failed) thr
   const fn = main.slice(main.indexOf('async function setupClaude()'), main.indexOf('function registerIpc()'));
   for (const o of ['offline', 'cancelled', 'failed', 'done']) assert.match(fn, new RegExp(`outcome = '${o}'`));
   assert.match(fn, /return outcome;/);
+  // D-R10-1: every early exit must return the outcome (a bare `return;` reported undefined -> generic UI text)
+  assert.doesNotMatch(fn, /return;/);
+  assert.ok((fn.match(/return outcome;/g) || []).length >= 4);
   assert.match(main, /const outcome = await setupClaude\(\);\s*return \{ ok: true, outcome \};/);
 });
