@@ -385,6 +385,11 @@ def vlm_dir(tmp_path, monkeypatch):
 def test_vid110_vlm_part_is_in_the_engines_list_and_is_optional_and_user_triggered():
     from app import engine_parts as EP
     from app.api import routes_engines as R
+    from app import db as _D          # an earlier suite may have closed the shared connection: reopen lazily
+    try:
+        _D._db.execute("select 1")
+    except Exception:
+        _D._db = None
     snap = R._snapshot()["engines"]["video_vlm"]
     assert snap["optional"] is True and [p["id"] for p in snap["parts"]] == ["vlm-qwen3vl-4b"]
     p = snap["parts"][0]
