@@ -776,7 +776,7 @@ onBeforeUnmount(() => { scroller.value?.removeEventListener('scroll', onScroll);
     <div class="ef-sheet-chips flex shrink-0 flex-wrap items-center gap-2 border-t border-border p-2.5">
       <button
         v-for="ty in ADD_TYPES" :key="ty" type="button" :title="`[${tagFor(ty)}]`"
-        class="h-[1.875rem] rounded-full border border-border px-3 text-[13px] opacity-80 transition-[opacity,border-color] hover:border-current hover:opacity-100 focus-visible:opacity-100"
+        class="h-[1.875rem] rounded-full border border-border px-3 text-[13px] transition-colors hover:border-current"
         :style="{ color: SECTION_COLORS[ty][1] }" @click="addSection(ty)"
       >+ {{ t(`score.sectionTypes.${ty}`) }}</button>
     </div>

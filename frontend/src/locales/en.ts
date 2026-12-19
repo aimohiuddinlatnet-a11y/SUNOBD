@@ -2086,6 +2086,11 @@ export default {
     help: {
       title: 'Editor help',
     },
+    studioDock: {
+      tablist: 'Record, markers, automation and arrangement',
+      tabs: { record: 'Record', markers: 'Markers', automation: 'Automation', arrange: 'Arrange' },
+      addSection: 'Add section',
+    },
   },
   projectsPage: {
     title: 'Projects',
