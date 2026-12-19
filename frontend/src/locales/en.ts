@@ -10,12 +10,14 @@ import scoreStudio2En from './scoreStudio2.en'
 import storageEn from './storage.en'
 import systemEn from './system.en'
 import dataSafetyEn from './dataSafety.en'
+import videoVlmEn from './videoVlm.en'
 
 export default {
   // the storage locations (Settings and the first-run step)
   ...storageEn,
   ...systemEn,
   ...dataSafetyEn,
+  ...videoVlmEn,
   // how to write the style and the words, engine by engine (the "?" beside those fields)
   promptHelp,
   // the editor's sound, note and drum lanes, in a file of their own

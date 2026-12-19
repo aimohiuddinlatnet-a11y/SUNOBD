@@ -24,6 +24,7 @@ import PartRow from '../../components/shared/PartRow.vue'
 import AssistantSection from './AssistantSection.vue'
 import GeneralSection from './GeneralSection.vue'
 import StorageSection from './StorageSection.vue'
+import VideoVlmSection from './VideoVlmSection.vue'
 import SystemSection from './SystemSection.vue'
 import SaveIcon from '../../components/shared/icons/SaveIcon.vue'
 import GearIcon from '../../components/shared/icons/GearIcon.vue'
@@ -44,7 +45,7 @@ const features = useFeaturesStore()
 const route = useRoute()
 const router = useRouter()
 
-type SectionId = 'general' | 'storage' | 'system' | 'ace-step' | 'yue2' | 'stable-audio' | 'ace-music' | 'samples-cpu' | 'demucs' | 'covers' | 'assistant'
+type SectionId = 'general' | 'storage' | 'system' | 'ace-step' | 'yue2' | 'stable-audio' | 'ace-music' | 'samples-cpu' | 'demucs' | 'covers' | 'video-vlm' | 'assistant'
 /** The same icons as the header's engine tabs, so the list reads as the same things. Colours: the disk bar. */
 /** `settings`: no engine and nothing on disk (General). The engines in the app's one order: YuE2, ACE-Step, Stable Audio. */
 const SECTIONS: { id: SectionId; engine: EngineId; icon: Component; bar: string; sub?: boolean; settings?: boolean }[] = [
@@ -62,6 +63,8 @@ const SECTIONS: { id: SectionId; engine: EngineId; icon: Component; bar: string;
   { id: 'demucs', engine: 'demucs', icon: SplitStemsIcon, bar: 'bg-text-dim' },
   // album covers (Z-Image Turbo): an engine on the GPU like the others, but it makes pictures, not tracks
   { id: 'covers', engine: 'cover', icon: ImageIcon, bar: 'bg-pink-500' },
+  // Cinematic Score Studio's optional scene vision model (VideoVlmSection.vue): user-triggered download only
+  { id: 'video-vlm', engine: 'video_vlm', icon: ImageIcon, bar: 'bg-teal-500' },
   // not an engine: the prompt assistant; its own component and state (store.assistant)
   { id: 'assistant', engine: 'demucs', icon: SparklesIcon, bar: 'bg-status-queued' },
 ]
@@ -79,6 +82,7 @@ const engine = computed(() => engines.value?.[engineId.value] ?? null)
 function titleOf(id: SectionId): string {
   if (id === 'samples-cpu') return t('models.cpu.title')
   if (id === 'demucs') return t('models.demucs.title')
+  if (id === 'video-vlm') return t('videoVlm.title')
   return MODEL_LABELS[SECTIONS.find((s) => s.id === id)!.engine as GpuModelId]
 }
 const sectionTitle = computed(() => titleOf(current.value))
@@ -109,7 +113,7 @@ const STATUS_PILL: Record<string, string> = { running: 'bg-status-done/15 text-s
 function dotFor(id: EngineId, section?: SectionId): string {
   if (section === 'general') return ''
   if (section === 'assistant') return STATUS_DOT[store.assistant?.status ?? 'stopped']
-  if (id === 'demucs') return ''
+  if (id === 'demucs' || id === 'video_vlm') return ''
   return STATUS_DOT[engines.value?.[id]?.status ?? 'stopped']
 }
 function bytesFor(s: { id: SectionId; engine: EngineId }): number {
@@ -124,6 +128,7 @@ function navTitle(s: { id: SectionId; engine: EngineId }): string {
   if (s.id === 'storage') return t('storageLocations.nav')
   if (s.id === 'system') return t('systemSettings.nav')
   if (s.id === 'covers') return t('covers.title')
+  if (s.id === 'video-vlm') return t('videoVlm.nav')
   return MODEL_LABELS[s.engine as 'ace_step' | 'yue2' | 'stable_audio' | 'ace_music']
 }
 async function startEngine() {
@@ -276,6 +281,7 @@ onBeforeUnmount(() => store.unwatch())
       <AssistantSection v-else-if="current === 'assistant'" />
       <StorageSection v-else-if="current === 'storage'" />
       <SystemSection v-else-if="current === 'system'" />
+      <VideoVlmSection v-else-if="current === 'video-vlm'" />
       <!-- the chosen engine: one card with a header strip and sections inside -->
       <section v-else class="min-w-0 overflow-hidden rounded-xl border border-border bg-panel">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-panel-2/60 px-4 py-3">

@@ -15,6 +15,7 @@ import scoreStudio2Bn from './scoreStudio2.bn'
 import machine from './bn.machine'
 import studioPanelsBn from './studioPanels.bn'
 import overflowBn from './bn.overflow'
+import videoVlmBn from './videoVlm.bn'
 import { mergeParts } from './mergeParts'
 
 // Hand-reviewed strings below are authoritative. `machine` (generated, pending native review; see
@@ -75,4 +76,4 @@ const base = {
   ...scoreStudio2Bn,
 }
 
-export default mergeParts(machine, base, studioPanelsBn, overflowBn)
+export default mergeParts(machine, base, studioPanelsBn, overflowBn, videoVlmBn)

@@ -3,13 +3,13 @@
 import { apiFetch, apiJson } from './http'
 import type { Sa3ModelId } from './stableAudio'
 
-export type EngineId = 'ace_step' | 'yue2' | 'stable_audio' | 'ace_music' | 'demucs' | 'cover'
+export type EngineId = 'ace_step' | 'yue2' | 'stable_audio' | 'ace_music' | 'demucs' | 'cover' | 'video_vlm'
 
 export interface EnginePart {
   id: string
   /** main: ACE-Step's core bundle; dit / lm: ACE-Step checkpoints; common / precision: YuE2 weights; adapter: YuE2's
    *  instrumental LoRA. */
-  kind: 'main' | 'dit' | 'lm' | 'common' | 'precision' | 'server' | 'adapter'
+  kind: 'main' | 'dit' | 'lm' | 'common' | 'precision' | 'server' | 'adapter' | 'vlm'
   bytes: number
   required: boolean
   /** Can be removed again from the Models page (not while its engine runs). */
@@ -41,7 +41,7 @@ export interface EngineInfo {
 
 export interface EnginesState {
   /** cover: absent on an older backend. */
-  engines: Record<Exclude<EngineId, 'cover'>, EngineInfo> & { cover?: EngineInfo }
+  engines: Record<Exclude<EngineId, 'cover' | 'video_vlm'>, EngineInfo> & { cover?: EngineInfo; video_vlm?: EngineInfo }
   /** The part downloading now (one at a time). */
   downloading: string | null
 }

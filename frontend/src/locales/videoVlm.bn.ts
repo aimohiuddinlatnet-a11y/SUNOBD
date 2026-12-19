@@ -1,0 +1,33 @@
+// Bengali for the video scene model section. PENDING NATIVE REVIEW (hand draft, not approved by a native speaker).
+// Merged last in bn.ts so it wins over bn.machine.ts.
+export default {
+  videoVlm: {
+    nav: 'ভিডিও দৃশ্য মডেল (ঐচ্ছিক)',
+    title: 'ভিডিও দৃশ্য মডেল (ঐচ্ছিক)',
+    lead: 'সিনেম্যাটিক স্কোর স্টুডিও একটি ভিশন-ল্যাঙ্গুয়েজ মডেল দিয়ে ভিডিওর দৃশ্য বর্ণনা করতে পারে। এটি ঐচ্ছিক: না থাকলেও স্টুডিও নিজের বিল্ট-ইন বিশ্লেষণ দিয়ে কাজ করে। এটি ডিফল্টভাবে অফলাইন এবং আপনি ইনস্টল চাপলেই কেবল ডাউনলোড হয়।',
+    partName: 'Qwen3-VL-4B-Instruct (দৃশ্য ভিশন মডেল)',
+    partHint: 'Apache-2.0 লাইসেন্স। শুধু এই কম্পিউটারে চলে; কোনো ভিডিও বা অডিও কোথাও পাঠানো হয় না।',
+    notInstalled: 'ইনস্টল করা নেই',
+    installed: 'ইনস্টল করা আছে',
+    install: 'ইনস্টল...',
+    installBusy: 'অন্য একটি ডাউনলোড চলছে; শেষ হওয়া পর্যন্ত অপেক্ষা করুন।',
+    verify: 'যাচাই',
+    verifying: 'যাচাই চলছে...',
+    delete: 'মুছুন',
+    deleteAsk: 'ভিডিও দৃশ্য মডেল ({gb} GB) এই কম্পিউটার থেকে মুছবেন? পরে আবার ইনস্টল করা যাবে।',
+    deleteYes: 'মুছুন',
+    deleteNo: 'রাখুন',
+    cancel: 'ডাউনলোড বাতিল',
+    progress: '{total} GB-এর মধ্যে {done} GB ({pct}%)',
+    verifyOk: 'যাচাই সম্পন্ন: {n}টি ফাইল অক্ষত ({h}টির SHA-256 মেলানো হয়েছে)।',
+    verifyBad: 'সমস্যা পাওয়া গেছে: {files}',
+    verifyFailed: 'যাচাই ব্যর্থ হয়েছে: {error}',
+    dialogTitle: 'ভিডিও দৃশ্য মডেল ইনস্টল করবেন?',
+    dialogSize: 'ডাউনলোডের আকার: প্রায় {gb} GB। ডিস্কে জায়গা আছে কিনা দেখে নিন।',
+    dialogLicence: 'লাইসেন্স: Apache-2.0 (Qwen/Qwen3-VL-4B-Instruct, নির্দিষ্ট সংস্করণ, ডাউনলোডের পর SHA-256 দিয়ে যাচাই)।',
+    dialogOffline: 'অ্যাপ ডিফল্টভাবে অফলাইন; আপনি ইনস্টল চাপলেই কেবল ডাউনলোড হয়। এখানে নিশ্চিত না করা পর্যন্ত কিছুই ডাউনলোড হয় না, এবং অফলাইন মোড চালু থাকলে তা প্রত্যাখ্যাত হয়।',
+    dialogConfirm: 'ইনস্টল ({gb} GB)',
+    dialogCancel: 'এখন নয়',
+    pendingReview: 'বাংলা পাঠ্য স্থানীয় ভাষাভাষীর পর্যালোচনার অপেক্ষায়।',
+  },
+}
