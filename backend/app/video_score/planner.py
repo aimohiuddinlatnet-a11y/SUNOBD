@@ -37,6 +37,7 @@ MAX_DURATION_S = 600.0
 DEFAULT_MAX_SEGMENT_S = 60.0
 COVER_STRENGTH = 0.4
 COVER_TAIL_S = 12.0
+CONTINUE_TAIL_S = 10.0
 TASKS = ("text2music", "cover", "repaint")
 DEFAULT_MODEL = "acestep-v15-turbo"
 # Sampling presets per DiT folder. Only the turbo preset has been exercised in this repo (scripts/l23_generate.py
@@ -189,23 +190,77 @@ def _bar_us(bpm: Optional[int], beats: int = 4) -> Optional[int]:
     return int(round(60_000_000 / bpm * beats)) if bpm else None
 
 
-def split_cue(start_us: int, end_us: int, bpm: Optional[int], max_segment_s: float) -> list[tuple[int, int]]:
-    """Split [start,end) into parts of <= max_segment_s whose interior join points lie on bar lines (4 beats) counted
-    from the cue start. Without a bpm the joins are plain equal divisions."""
+MIN_GRID_CONFIDENCE = 0.3
+SCENE_SEARCH_FRAC = 0.25         # a scene boundary within 25 % of a max-length part of the ideal cut is preferred
+
+
+def split_cue_ex(start_us: int, end_us: int, bpm: Optional[int], max_segment_s: float, *,
+                 beat_confidence: Optional[float] = None, min_confidence: float = MIN_GRID_CONFIDENCE,
+                 scene_cuts_us=(), snap_tol_s: Optional[float] = None) -> tuple[list[tuple[int, int]], list[dict]]:
+    """split_cue plus one record per interior join (D1b), same order as the joins:
+    {"join_us", "mode": "bar"|"beat"|"scene_boundary"|"equal", "snapped_from_us", "offset_ms", "reason"}.
+
+    The ideal cut is the equal division; a scene boundary (`scene_cuts_us`) near it is preferred as the musical
+    cut point. The cut is then snapped to the nearest bar line (4 beats from the cue start), else the nearest beat,
+    but a SCENE cut is only moved when the beat is within `snap_tol_s` (default one beat); otherwise the scene
+    boundary is kept and the reason recorded. Without a bpm, or when `beat_confidence` (when given) is below
+    `min_confidence`, nothing is snapped and the reason says so."""
     length = end_us - start_us
     max_us = int(max_segment_s * 1e6)
     if length <= max_us:
-        return [(start_us, end_us)]
+        return [(start_us, end_us)], []
     n = -(-length // max_us)
     bar = _bar_us(bpm)
-    cuts = []
+    beat = bar // 4 if bar else None
+    tol = int(snap_tol_s * 1e6) if snap_tol_s is not None else (beat or 0)
+    grid_ok = bool(bar) and (beat_confidence is None or beat_confidence >= min_confidence)
+    scenes = sorted(int(x) for x in scene_cuts_us if start_us < int(x) < end_us)
+    cuts, infos = [], []
     for k in range(1, n):
         ideal = length * k / n
-        off = int(round(ideal / bar) * bar) if bar else int(ideal)
-        cuts.append(start_us + max(1, min(length - 1, off)))
-    cuts = sorted(set(cuts))
-    pts = [start_us] + cuts + [end_us]
-    return [(a, b) for a, b in zip(pts[:-1], pts[1:]) if b > a]
+        target, scene = int(ideal), False
+        near = [x - start_us for x in scenes if abs((x - start_us) - ideal) <= SCENE_SEARCH_FRAC * max_us]
+        if near:
+            target, scene = min(near, key=lambda x: abs(x - ideal)), True
+        info = {"mode": "scene_boundary" if scene else "equal", "reason": ""}
+        pos = target
+        if not bar:
+            info["reason"] = "no bpm: not snapped to a beat"
+        elif not grid_ok:
+            info["reason"] = (f"beat grid confidence {beat_confidence:.2f} < {min_confidence:.2f}: "
+                              + ("scene boundary kept" if scene else "equal division kept"))
+        else:
+            b_off = int(round(target / bar) * bar)
+            t_off = int(round(target / beat) * beat)
+            if not scene:
+                pos, info["mode"] = b_off, "bar"
+            elif abs(b_off - target) <= tol:
+                pos, info["mode"] = b_off, "bar"
+            elif abs(t_off - target) <= tol:
+                pos, info["mode"] = t_off, "beat"
+            else:
+                info["reason"] = f"no beat within {tol / 1e6:.2f} s of the scene boundary: scene boundary kept"
+        pos = max(1, min(length - 1, pos))
+        info.update({"join_us": start_us + pos, "snapped_from_us": start_us + int(target),
+                     "offset_ms": round((pos - target) / 1000.0, 3)})
+        cuts.append(start_us + pos)
+        infos.append(info)
+    order = sorted(range(len(cuts)), key=lambda i: cuts[i])
+    seen, uniq_cuts, uniq_infos = set(), [], []
+    for i in order:
+        if cuts[i] not in seen:
+            seen.add(cuts[i])
+            uniq_cuts.append(cuts[i])
+            uniq_infos.append(infos[i])
+    pts = [start_us] + uniq_cuts + [end_us]
+    parts = [(a, b) for a, b in zip(pts[:-1], pts[1:]) if b > a]
+    return parts, uniq_infos[:max(0, len(parts) - 1)]
+
+
+def split_cue(start_us: int, end_us: int, bpm: Optional[int], max_segment_s: float) -> list[tuple[int, int]]:
+    """Split [start,end) into parts of <= max_segment_s whose interior join points lie on bar lines (4 beats) counted
+    from the cue start. Without a bpm the joins are plain equal divisions."""
+    return split_cue_ex(start_us, end_us, bpm, max_segment_s)[0]
 
 
 # --- planning -------------------------------------------------------------------------------------------------
@@ -236,8 +291,14 @@ def plan_score(sheet: CueSheet, settings: ProjectSettings, mode: str, *, model: 
                capabilities: Optional[Capabilities] = None, base_seed: int = 12345, variant: int = 0,
                max_segment_s: float = DEFAULT_MAX_SEGMENT_S, single_pass: bool = False,
                cue_ids: Optional[set[str]] = None, allow_cover: bool = True,
-               grid_plans: Optional[dict] = None) -> ScorePlan:
+               grid_plans: Optional[dict] = None, allow_continue: bool = True,
+               scene_cuts_us=(), beat_confidence: Optional[float] = None) -> ScorePlan:
     """Plan every segment of the cue sheet (or only `cue_ids`; continuity then still points at the preceding cue).
+
+    D1: parts after the first of a long cue CONTINUE the previous part (task repaint over the previous part's tail,
+    strategy "continue_tail") when the capability probe verified repaint for the model and `allow_continue`; else
+    text2music + crossfade with the reason recorded. Join points are snapped to bar/beat lines (`split_cue_ex`) and
+    each decision is recorded in `continuity["join_snap"]` of the part that ends at the join.
 
     single_pass: ONE text2music segment for the whole video (offered for <= 600 s). It still goes through the
     sync layer; its hit accuracy is expected to be worse and is reported there.
@@ -276,15 +337,26 @@ def plan_score(sheet: CueSheet, settings: ProjectSettings, mode: str, *, model: 
         gp = (grid_plans or {}).get(cue.id)
         ctl = grid_controls(map_controls(settings, cue), gp, mode)
         bpm = ctl["bpm"]
-        parts = split_cue(cue.start_us, cue.end_us, bpm, max_segment_s)
+        parts, join_infos = split_cue_ex(cue.start_us, cue.end_us, bpm, max_segment_s,
+                                         beat_confidence=beat_confidence, scene_cuts_us=scene_cuts_us)
         for pi, (a, b) in enumerate(parts):
             first = prev is None and pi == 0
             if first:
                 cont = {"strategy": "none", "reason": "first segment"}
                 task, src, strength = "text2music", None, None
+            elif pi > 0 and allow_continue and caps.supports(model, "repaint"):
+                pa, pb = parts[pi - 1]
+                tail = min(CONTINUE_TAIL_S, (pb - pa) / 1e6)
+                cont = {"strategy": "continue_tail", "lead_s": tail, "fallback": "text2music_crossfade",
+                        "reason": f"repaint of the previous part's tail verified for {model} by the capability probe"}
+                task, src, strength = "repaint", {"part_of": f"{cue.id}#p{pi}", "tail_s": tail,
+                                                  "upto_s": (pb - pa) / 1e6, "repaint_start": tail,
+                                                  "repaint_end": tail + (b - a) / 1e6 + TAIL_PAD_S}, None
             elif pi > 0:
+                why = ("continuation not enabled by the caller" if not allow_continue else
+                       "repaint not supported or not probed for this model: continuation unavailable")
                 cont = {"strategy": "text2music_crossfade",
-                        "reason": "part of a long cue: same seed family, bpm and key; joined on a bar line"}
+                        "reason": f"part of a long cue: same seed family, bpm and key; joined on a bar line ({why})"}
                 task, src, strength = "text2music", None, None
             elif cover_ok and prev is not None:
                 cont = {"strategy": "cover_tail", "reason": f"cover verified for {model} by the capability probe",
@@ -300,6 +372,13 @@ def plan_score(sheet: CueSheet, settings: ProjectSettings, mode: str, *, model: 
             seg = _segment(f"{cue.id}" if len(parts) == 1 else f"{cue.id}#p{pi + 1}", cue, pi, len(parts), a, b,
                            task, model, preset, ctl, base_seed, variant, cont, src, strength)
             seg.join_after_us = b if pi < len(parts) - 1 else None
+            if seg.join_after_us is not None and pi < len(join_infos):
+                seg.continuity = {**seg.continuity, "join_snap": join_infos[pi]}
+            if seg.task == "repaint" and seg.src and seg.src.get("part_of"):
+                # the engine renders tail + new part (+ pad); requested_duration_s must cover all of it
+                seg.requested_duration_s = float(min(MAX_DURATION_S, max(
+                    MIN_DURATION_S, seg.src["tail_s"] + (b - a) / 1e6 + TAIL_PAD_S)))
+                seg.src["repaint_end"] = seg.requested_duration_s
             if gp and gp.get("gen_bpm"):
                 seg.timesignature = ctl.get("timesignature", "")
                 seg.grid = {"gen_bpm": int(gp["gen_bpm"]), "meter": gp.get("meter"),
@@ -351,7 +430,8 @@ def plan_regeneration(sheet: CueSheet, settings: ProjectSettings, mode: str, cue
     full = plan_score(CueSheet(video_id=sheet.video_id, duration_us=sheet.duration_us, fps=sheet.fps,
                                cues=[c2 if c.id == cue_id else c for c in sheet.cues]),
                       settings, mode, model=model, capabilities=caps, base_seed=base_seed, variant=attempt,
-                      max_segment_s=max_segment_s, allow_cover=False, cue_ids={cue_id}, grid_plans=grid_plans)
+                      max_segment_s=max_segment_s, allow_cover=False, cue_ids={cue_id}, grid_plans=grid_plans,
+                      allow_continue=False)
     for s in full.segments:
         if seed is not None:
             s.seed = int(seed) + s.part

@@ -483,6 +483,9 @@ def test_real_cue_takes_low_grid_confidence_refused():
         except (OSError, ValueError, KeyError):
             return None
     all_paths = [p for p in all_paths if task(p) != "repaint"]
+    # D1 part takes (split-cue parts "<cue>-p<n>", incl. continuation/level-matched joins) are a separate population
+    import re as _re
+    all_paths = [p for p in all_paths if not _re.search(r"_c\d+-p\d+_", Path(p).parent.name)]
     def pulse(p):          # WP-19 grid-first takes (caption starts with the G1 pulse caption) are a different population
         rj = Path(p).parent / "run.json"
         try:

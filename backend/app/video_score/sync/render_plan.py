@@ -37,6 +37,7 @@ class MusicSegment:
     tempo_bpm: Optional[float] = None
     label: str = ""
     start_s: Optional[float] = None   # where this segment starts on the output timeline (cue start); None = after prev
+    match_level: bool = False         # D1a: gain-match this segment to the music before it at the join (bounded, recorded)
 
 
 @dataclass
@@ -139,12 +140,24 @@ def _render_plan(segments: list[MusicSegment], hit_points: list[HitPoint], dialo
         st = segments[i].start_s
         ba = analyze_music(music, sr, segments[i - 1].tempo_bpm)
         bb = analyze_music(nxt, sr, segments[i].tempo_bpm)
+        if segments[i].match_level:
+            from .joinlevel import apply_gain, match_join
+            jl = match_join(music, nxt, sr, int(round(st * sr)) if st is not None else music.shape[1])
+            if jl["applied"]:
+                nxt = apply_gain(nxt, jl["gain_db"])
+            join_warn.append({"code": "JOIN_LEVEL_MATCH", "segment": i, **{k: jl[k] for k in (
+                "tail_db", "head_db", "step_db", "gain_db", "residual_db", "applied", "reason")}})
         if ba.beat_confidence > 0.3 and len(bb.beats_s):
             music, meta = beat_aligned_crossfade(music, nxt, ba.beats_s, bb.beats_s, sr, s.join_beats, start_s=st)
+            why = "no beat of the earlier music within one beat period of the cue start"
         elif st is not None:       # the next cue starts at its cue start, not at the end of the previous take
             music, meta = crossfade_at(music, nxt, st, sr, int(0.25 * sr))
+            why = f"beat grid confidence {ba.beat_confidence:.2f} <= 0.30 or no beats in the next segment"
         else:
             music, meta = equal_power_crossfade(music, nxt, int(0.25 * sr)), {}
+            why = ""
+        if st is not None and not meta.get("aligned"):
+            join_warn.append({"code": "JOIN_AT_SCENE_BOUNDARY", "segment": i, "join_s": round(st, 6), "reason": why})
         if meta.get("gap_s"):
             join_warn.append({"code": "MUSIC_GAP", "segment": i, "gap_s": round(meta["gap_s"], 6)})
     an = analyze_music(music, sr, segments[0].tempo_bpm)

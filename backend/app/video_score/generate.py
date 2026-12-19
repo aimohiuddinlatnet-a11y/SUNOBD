@@ -718,20 +718,40 @@ def crop_tail(src: Path, dest: Path, tail_s: float, upto_s: Optional[float] = No
     return dest
 
 
-def join_parts(parts: list[tuple[Path, float]], dest: Path, overlap_s: float) -> Path:
+def join_parts(parts: list[tuple], dest: Path, overlap_s: float, report: Optional[list] = None,
+               match_levels: bool = True) -> Path:
     """Join part audio files at their planned lengths with an equal-power crossfade.
 
-    parts: [(path, planned_length_s)]. Part i is kept up to its planned length; the next part starts at that join
-    point (planned lengths are bar-aligned by the planner) and the first `overlap_s` of it is crossfaded over the
-    tail pad of the previous part, so the downbeats stay on the bar grid."""
+    parts: [(path, planned_length_s)] or [(path, planned_length_s, lead_s)]. `lead_s` = seconds at the start of that
+    part's audio that only re-render the previous part's tail (a continuation/repaint part): they are dropped.
+    Part i is kept up to its planned length; the next part starts at that join point (planned lengths are bar-aligned
+    by the planner) and the first `overlap_s` of it is crossfaded over the tail pad of the previous part, so the
+    downbeats stay on the bar grid.
+
+    D1a: before every crossfade the level of the last window of the earlier audio and the first window of the next
+    part are measured and the next part is gain-matched (bounded, sync/joinlevel.py); each decision is appended to
+    `report` (None = not recorded). match_levels=False restores the old unmatched behaviour (reversible)."""
     import numpy as np
+    from .sync.joinlevel import apply_gain, match_join
     out, sr0 = _read(parts[0][0])
     out = out[: int(parts[0][1] * sr0) + int(overlap_s * sr0)] if len(parts) > 1 else out
     pos = int(parts[0][1] * sr0)
-    for idx, (p, length_s) in enumerate(parts[1:], 1):
+    for idx, part in enumerate(parts[1:], 1):
+        p, length_s = part[0], part[1]
+        lead_s = float(part[2]) if len(part) > 2 else 0.0
         y, sr = _read(p)
         if sr != sr0:
             raise L23Error(ErrorCode.QC_FAILED, "parts have different sample rates")
+        if lead_s > 0:
+            y = y[min(len(y), int(round(lead_s * sr))):]
+        if match_levels:
+            m = match_join(out.T, y.T, sr, pos)
+            m["join"] = idx
+            m["join_s"] = round(pos / sr, 3)
+            if m["applied"]:
+                y = apply_gain(y, m["gain_db"]).astype(np.float32)
+            if report is not None:
+                report.append(m)
         ov = min(int(overlap_s * sr), len(y), max(0, len(out) - pos))
         if ov > 0:
             fade = np.linspace(0.0, np.pi / 2, ov, dtype=np.float32)[:, None]
@@ -811,12 +831,32 @@ class _Ctx:
     plan: ScorePlan
     cancel: Optional[threading.Event]
     last_take: dict[str, str] = field(default_factory=dict)   # cue_id -> take id generated in this job
+    part_files: dict[str, Path] = field(default_factory=dict)  # segment_id -> generated part audio (current cue/variant)
+
+
+def build_continuation_src(prev: Path, dest: Path, tail_s: float, upto_s: float, total_s: float) -> Path:
+    """Source for a continuation part (D1c): the last `tail_s` seconds of the previous generated part (before its
+    planned end `upto_s`) followed by silence up to `total_s`. The engine repaints everything after the tail."""
+    import numpy as np
+    y, sr = _read(prev)
+    end = min(len(y), int(round(upto_s * sr)))
+    y = y[max(0, end - int(round(tail_s * sr))):end]
+    pad = max(0, int(round(total_s * sr)) - len(y))
+    _write(dest, np.concatenate([y, np.zeros((pad, y.shape[1]), dtype=y.dtype)], axis=0), sr)
+    return dest
 
 
 def _resolve_src(ctx: _Ctx, seg: SegmentPlan, sheet: CueSheet) -> tuple[Optional[Path], Optional[str]]:
     """Source audio for cover/repaint: a take of THIS project only. Returns (path, problem)."""
     if seg.src is None:
         return None, None
+    if seg.src.get("part_of"):          # continuation of the previous part of the same cue, generated in THIS job
+        prev = ctx.part_files.get(seg.src["part_of"])
+        if prev is None or not Path(prev).exists():
+            return None, "the previous part of this cue is not available"
+        dest = ctx.work_dir / f"{safe_name(seg.segment_id, 'contsrc')}.wav"
+        return build_continuation_src(Path(prev), dest, float(seg.src["tail_s"]), float(seg.src["upto_s"]),
+                                      float(seg.requested_duration_s)), None
     cue_id = seg.src["cue_id"]
     tid = ctx.last_take.get(cue_id)
     if tid is None:
@@ -842,10 +882,12 @@ def _call_adapter(ctx: _Ctx, seg: SegmentPlan, req: AdapterRequest) -> tuple[Ada
     try:
         return ctx.adapter.generate(req), cont
     except L23Error as e:
-        if req.task != "cover" or e.code in (ErrorCode.GPU_BUSY, ErrorCode.RIGHTS_REQUIRED, ErrorCode.MODEL_MISSING,
-                                             ErrorCode.CANCELED):
+        is_cont = req.task == "repaint" and cont.get("strategy") == "continue_tail"
+        if (req.task != "cover" and not is_cont) or e.code in (ErrorCode.GPU_BUSY, ErrorCode.RIGHTS_REQUIRED,
+                                                               ErrorCode.MODEL_MISSING, ErrorCode.CANCELED):
             raise
-        cont["continuity_fallback"] = {"from": "cover", "to": "text2music", "reason": e.code.value}
+        cont["continuity_fallback"] = {"from": req.task, "to": "text2music", "reason": e.code.value}
+        cont.pop("lead_s", None)
         req2 = AdapterRequest(**{**req.__dict__, "task": "text2music", "src_audio": None, "name": req.name + "-fb"})
         return ctx.adapter.generate(req2), cont
 
@@ -856,9 +898,10 @@ def _gen_segment(ctx: _Ctx, seg: SegmentPlan, sheet: CueSheet, variant: int) -> 
     src, problem = _resolve_src(ctx, seg, sheet)
     cont = dict(seg.continuity)
     if seg.task in ("cover", "repaint") and src is None:
-        if seg.task == "repaint":
+        if seg.task == "repaint" and cont.get("strategy") != "continue_tail":
             raise L23Error(ErrorCode.INVALID_INPUT, f"repaint is not possible: {problem}")
-        cont["continuity_fallback"] = {"from": "cover", "to": "text2music", "reason": problem or "no source"}
+        cont["continuity_fallback"] = {"from": seg.task, "to": "text2music", "reason": problem or "no source"}
+        cont.pop("lead_s", None)
         task_seg = SegmentPlan(**{**seg.__dict__, "task": "text2music", "src": None, "cover_strength": None})
     req = AdapterRequest(
         name=safe_name("vid", ctx.project_id[:8], seg.segment_id, f"s{seg.seed}", f"v{variant}", uuid.uuid4().hex[:6]),
@@ -868,10 +911,14 @@ def _gen_segment(ctx: _Ctx, seg: SegmentPlan, sheet: CueSheet, variant: int) -> 
         cover_strength=seg.cover_strength or 1.0,
         repaint_start=float((seg.src or {}).get("repaint_start", 0.0)),
         repaint_end=float((seg.src or {}).get("repaint_end", -1.0)),
-        timesignature=getattr(seg, "timesignature", "") or "")
+        timesignature=getattr(seg, "timesignature", "") or "",
+        chunk_mask_mode="explicit" if (task_seg.task == "repaint" and cont.get("strategy") == "continue_tail") else "")
     res, cont2 = _call_adapter(ctx, task_seg, req)
     if "continuity_fallback" in cont and "continuity_fallback" not in cont2:
         cont2["continuity_fallback"] = cont["continuity_fallback"]
+    if "continuity_fallback" in cont2:
+        cont2.pop("lead_s", None)
+    ctx.part_files[seg.segment_id] = Path(res.audio_path)
     cont2["effective_task"] = res.effective_task
     cont2["effective_model"] = res.effective_model
     cont2["effective_seed"] = res.seed
@@ -887,8 +934,9 @@ def _make_take(ctx: _Ctx, cue: Cue, segs: list[SegmentPlan], files: list[tuple[P
         audio = ctx.takes_dir / (safe_name("vid", ctx.project_id[:8], cue.id, f"v{variant}", uuid.uuid4().hex[:6])
                                  + ".wav")
         beat = 60.0 / (first.bpm or 100)
-        join_parts([(f, (s.end_us - s.start_us) / 1e6) for (f, _), s in zip(files, segs)], audio,
-                   overlap_s=min(2 * beat, 3.0))
+        join_report: list = []
+        join_parts([(f, (s.end_us - s.start_us) / 1e6, float(m.get("lead_s") or 0.0))
+                    for (f, m), s in zip(files, segs)], audio, overlap_s=min(2 * beat, 3.0), report=join_report)
     ana = analyze_take(audio, first.bpm)
     meta = files[0][1]
     is_real = bool(ctx.adapter.is_real)
@@ -906,6 +954,12 @@ def _make_take(ctx: _Ctx, cue: Cue, segs: list[SegmentPlan], files: list[tuple[P
               "timesignature": getattr(first, "timesignature", ""), "grid": getattr(first, "grid", None),
               "continuity": {k: v for k, v in meta.items() if k not in ("engine", "effective_model", "effective_task", "effective_seed")},
               "engine": meta.get("engine", {}), "variant": variant, **_caption_fp(first.caption)}
+    if len(files) > 1:
+        params["part_continuity"] = [{"segment": s.segment_id, "strategy": m.get("strategy"),
+                                      "effective_task": m.get("effective_task"),
+                                      "fallback": m.get("continuity_fallback")} for (_, m), s in zip(files, segs)]
+        params["join_levels"] = join_report
+        params["join_snap"] = [s.continuity.get("join_snap") for s in segs[:-1]]
     take = Take(id=store.new_id(), cue_id=cue.id, project_id=ctx.project_id, audio_path=str(audio),
                 sample_rate=ana["sample_rate"], duration_samples=ana["duration_samples"],
                 ace_task=eff_task if eff_task in ("text2music", "repaint", "cover") else "text2music",
@@ -950,6 +1004,7 @@ def _run(project_id: str, plan_fn, *, adapter, takes_dir, variants: int, actor: 
                     break
                 _, sheet_now = _sheet_of(project_id)
                 cue = next(c for c in sheet_now.cues if c.id == cue_id)
+                ctx.part_files.clear()
                 try:
                     files = []
                     for seg in segs:

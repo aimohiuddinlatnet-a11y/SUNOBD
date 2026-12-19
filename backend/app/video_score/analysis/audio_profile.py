@@ -35,6 +35,8 @@ ZCR_MAX = 0.25            # zero crossings per sample
 MERGE_GAP_S = 0.35
 MIN_REGION_S = 0.30
 MOD_MIN = 0.15            # normalised 2..8 Hz envelope modulation power needed for a region
+METRONOME_AC = 0.92       # envelope autocorrelation peak (0.1..1.0 s lag) at/above which a region is a pulse train, not speech
+METRONOME_MIN_PERIODS = 3
 SILENCE_DB = -50.0        # relative to the loud level
 MIN_SILENCE_S = 0.5
 
@@ -138,6 +140,25 @@ def _modulation(env: np.ndarray, hop_hz: float) -> float:
     return float(sp[(fq >= 2) & (fq <= 8)].sum() / max(1e-12, sp[(fq >= 0.5)].sum()))
 
 
+def _metronomic(env: np.ndarray, hop_hz: float) -> bool:
+    """True for a click / pulse train: the level envelope repeats almost exactly (autocorrelation peak >= METRONOME_AC
+    at a lag of 0.1..1.0 s over at least METRONOME_MIN_PERIODS periods). Speech syllables vary in length and level
+    (measured on the FIXTURE bursts: <= 0.88; synthetic click tracks at 150..300 BPM: >= 0.96)."""
+    lo, hi = int(0.1 * hop_hz), int(1.0 * hop_hz)
+    if len(env) < METRONOME_MIN_PERIODS * lo + hi // 4:
+        return False
+    e = env - env.mean()
+    e0 = float(np.dot(e, e))
+    if e0 <= 1e-12:
+        return False
+    best_lag, best = 0, 0.0
+    for lag in range(lo, min(hi, len(e) - 1) + 1):
+        c = float(np.dot(e[:-lag], e[lag:])) / e0                 # biased: short regions cannot score high
+        if c > best:
+            best_lag, best = lag, c
+    return best >= METRONOME_AC and len(env) >= METRONOME_MIN_PERIODS * best_lag
+
+
 def analyze_audio(path, roots=None) -> AudioProfile:
     x, sr, ch = load_mono(path, roots=roots)
     dur = len(x) / sr
@@ -179,6 +200,8 @@ def analyze_audio(path, roots=None) -> AudioProfile:
             continue
         mod = _modulation(env[a:b], hop_hz)
         if mod < MOD_MIN:
+            continue
+        if _metronomic(env[a:b], hop_hz):      # click track / metronome: periodic, not speech
             continue
         lvl = float(np.clip((db[a:b].mean() - floor) / 30.0, 0.0, 1.0))
         conf = round(float(np.clip(0.4 * min(1.0, mod / 0.5) + 0.4 * lvl + 0.2 * (1.0 - float(flat[a:b].mean())), 0, 1)), 3)

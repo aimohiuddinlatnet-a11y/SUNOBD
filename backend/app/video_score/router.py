@@ -316,7 +316,7 @@ async def _stream_upload(request: Request, asset_id: str, max_bytes: int) -> dic
             raise L23Error(ErrorCode.RIGHTS_REQUIRED, "attestation is required")
         if st["file_done"] and st["size"] == 0:
             raise empty_upload_error()                         # VID-002: zero-byte file -> 415 UNSUPPORTED_MEDIA
-        raise _bad("file is missing or empty")
+        raise _bad("the upload has no file part", hint="Send the video as the multipart field named file.")
     return {"att": st["att"], "size": st["size"], "sha256": st["sha"].hexdigest(), "ext": st["ext"]}
 
 
