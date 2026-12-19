@@ -22,7 +22,7 @@ from typing import Optional
 
 import numpy as np
 
-LOUDNESS_MODE = "report_only"          # <-- the owner's one-line switch: report_only | absolute_lufs | match_source
+LOUDNESS_MODE = "absolute_lufs"         # <-- the owner's one-line switch: report_only | absolute_lufs | match_source
 TARGET_LUFS = -16.0                    # used by absolute_lufs (owner to confirm)
 TOLERANCE_LU = 1.0
 PEAK_CEILING_DB = -1.0

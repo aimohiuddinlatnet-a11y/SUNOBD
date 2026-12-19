@@ -20,7 +20,7 @@ from typing import Iterable, Optional
 
 import numpy as np
 
-P95_QUANTITY = "all_measured"          # <-- owner's one-line switch: honoured | anchored | all_measured
+P95_QUANTITY = "anchored"              # <-- owner's one-line switch: honoured | anchored | all_measured
 QUANTITIES = ("honoured", "anchored", "all_measured")
 _ANCHORED = {"HONOURED", "OUT_OF_TOLERANCE", "NO_ONSET_MEASURED"}
 SCENE_SYNC_P95_LIMIT_MS = 60.0         # VID-114
@@ -106,7 +106,7 @@ def evaluate_long_form(report, *, quantity: Optional[str] = None) -> dict:
 
 
 # ----------------------------------------------------------------------------------------------- VID-119 single arc
-SINGLE_ARC_INTERPRETATION = "one_arc_roles"      # <-- owner's one-line switch: one_cue | one_arc_roles
+SINGLE_ARC_INTERPRETATION = "one_cue"            # <-- owner's one-line switch: one_cue | one_arc_roles
 SINGLE_ARC_INTERPRETATIONS = ("one_cue", "one_arc_roles")
 _ARC_ORDER = {"intro": 0, "ambient": 1, "build": 1, "climax": 2, "release": 3, "outro": 4}
 FLAT_RANGE = 0.05                      # intensity curve max-min below this = "no dynamics" (the climax position is arbitrary)

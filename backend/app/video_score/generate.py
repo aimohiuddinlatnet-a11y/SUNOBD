@@ -1101,6 +1101,19 @@ def _run(project_id: str, plan_fn, *, adapter, takes_dir, variants: int, actor: 
         _JOB_LOCK.release()
 
 
+def scene_cuts_for_planning(sheet: CueSheet, mode: str) -> list[int]:
+    """VID-117 (owner decision 2026-12-19): in Scene Sync the scene boundaries are passed to the planner so a part
+    join of a long cue is placed on a scene cut and then snapped to the nearest bar/beat within a beat
+    (`planner.split_cue_ex`).  Other modes pass none (equal division snapped to the bar).  Reversible: return []."""
+    if mode != "scene_sync":
+        return []
+    try:
+        return sorted({int(s["start_us"]) for s in store.list_scenes(sheet.video_id)
+                       if 0 < int(s["start_us"]) < int(sheet.duration_us or 0) or not sheet.duration_us})
+    except Exception:       # a project without stored scenes plans exactly as before
+        return []
+
+
 def _variant(seg: SegmentPlan, plan: ScorePlan, variant: int) -> SegmentPlan:
     from .planner import stable_seed
     return SegmentPlan(**{**seg.__dict__, "seed": stable_seed(seg.seed, variant, variant, seg.part)})
@@ -1132,7 +1145,7 @@ def run_generation(project_id: str, *, adapter: GenerationAdapter, takes_dir: Pa
             raise L23Error(ErrorCode.INVALID_INPUT, "no cue to generate (all locked or none selected)")
         return plan_score(sheet, settings, mode, model=model, capabilities=capabilities, base_seed=base_seed,
                           max_segment_s=max_segment_s, single_pass=single_pass, cue_ids=chosen,
-                          grid_plans=grid_plans)
+                          grid_plans=grid_plans, scene_cuts_us=scene_cuts_for_planning(sheet, mode))
 
     rep = _run(project_id, plan_fn, adapter=adapter, takes_dir=takes_dir, variants=variants, actor=actor,
                wait_s=wait_s, cancel=cancel)
@@ -1157,7 +1170,8 @@ def regenerate_cue(project_id: str, cue_id: str, *, adapter: GenerationAdapter, 
         attempt = len(store.list_takes(project_id, cue_id)) + 1
         return plan_regeneration(sheet, settings, mode, cue_id, model=model, capabilities=capabilities, task=task,
                                  prompt_override=prompt_override, seed=seed, attempt=attempt, base_seed=base_seed,
-                                 repaint_window_s=repaint_window_s, grid_plans=grid_plans)
+                                 repaint_window_s=repaint_window_s, grid_plans=grid_plans,
+                                 scene_cuts_us=scene_cuts_for_planning(sheet, mode))
 
     return _run(project_id, plan_fn, adapter=adapter, takes_dir=takes_dir, variants=1, actor=actor, wait_s=wait_s,
                 cancel=cancel)

@@ -446,8 +446,9 @@ def draft_cuesheet(video_id: str, duration_us: int, fps: str, scenes: Sequence[d
     # scene boundaries (interior), cue structure -------------------------------------------------------------
     starts = [max(0, min(int(s["start_us"]), dur)) for s in scenes]
     interior = sorted({t for t in starts if 0 < t < dur})
+    flat_single = _flat_single_scene(scenes, curve, settings)
     if mode == "emotional":
-        n = _emotional_count(dur)
+        n = 1 if flat_single else _emotional_count(dur)       # VID-119: a flat 1-scene clip is ONE cue (owner decision)
         cuts: list[int] = []
         for k in range(1, n):
             ideal = dur * k / n
@@ -505,7 +506,8 @@ def draft_cuesheet(video_id: str, duration_us: int, fps: str, scenes: Sequence[d
         cue_i.append((adj(i0), adj(i1)))
 
     # tempo: setting wins, else from the hit grid ------------------------------------------------------------------
-    hits_spec = _hit_specs(mode, scenes, s_int, spans, dur, fms, settings, climax_us, climax_user, markers)
+    hits_spec = _hit_specs(mode, scenes, s_int, spans, dur, fms, settings, climax_us, climax_user, markers,
+                           flat_single=flat_single)
     if settings.tempo_bpm is not None:
         bpm, bpm_info = float(settings.tempo_bpm), {"source": "setting"}
     else:
@@ -553,13 +555,26 @@ def draft_cuesheet(video_id: str, duration_us: int, fps: str, scenes: Sequence[d
     return sheet, report
 
 
-def _hit_specs(mode, scenes, s_int, spans, dur, fms, settings, climax_us, climax_user, markers) -> list[dict]:
+FLAT_CURVE_RANGE = 0.05      # intensity curve max-min below this = no dynamics (matches acceptance_metrics.FLAT_RANGE)
+
+
+def _flat_single_scene(scenes, curve, settings) -> bool:
+    """VID-119: ONE scene, no user-set climax and a flat (or absent) intensity curve -> the drafted climax position
+    would be arbitrary, so no system climax hit is created and the sheet is a single cue."""
+    if len(scenes) > 1 or settings.climax_us is not None or settings.climax_scene_id:
+        return False
+    return (not len(curve)) or (max(curve) - min(curve) < FLAT_CURVE_RANGE)
+
+
+def _hit_specs(mode, scenes, s_int, spans, dur, fms, settings, climax_us, climax_user, markers, *,
+               flat_single: bool = False) -> list[dict]:
     out: list[dict] = []
     strength = settings.sync_strength if mode != "emotional" else min(settings.sync_strength, 0.3)
     thr = (1.0 - strength) * 0.5
     if mode == "emotional":
-        out.append({"t": climax_us, "kind": "climax", "weight": 0.9, "tol": max(250.0, 6 * fms), "snap": "downbeat",
-                    "origin": "system", "boundary": None})
+        if not flat_single:
+            out.append({"t": climax_us, "kind": "climax", "weight": 0.9, "tol": max(250.0, 6 * fms),
+                        "snap": "downbeat", "origin": "system", "boundary": None})
         out.append({"t": dur, "kind": "ending", "weight": 1.0, "tol": max(250.0, 6 * fms), "snap": "downbeat",
                     "origin": "system", "boundary": None})
     else:
@@ -578,7 +593,9 @@ def _hit_specs(mode, scenes, s_int, spans, dur, fms, settings, climax_us, climax
                             "boundary": btype})
         if mode == "scene_sync":
             near = next((h for h in out if abs(h["t"] - climax_us) <= fms * 1000), None)
-            if near is not None:
+            if flat_single:
+                pass                                          # VID-119: no spurious system climax on a flat 1-scene clip
+            elif near is not None:
                 near.update(kind="climax", weight=max(near["weight"], 0.9), snap="downbeat")
             else:
                 out.append({"t": climax_us, "kind": "climax", "weight": 0.9, "tol": tol, "snap": "downbeat",

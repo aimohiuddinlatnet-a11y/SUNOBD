@@ -212,7 +212,7 @@ def test_vid081_loudness_modes_unit_scalar_gain_and_peak_ceiling():
     assert r.within_target is False and r.reason == "NO_SOURCE_AUDIO" and o is x
     with pytest.raises(ValueError):
         LD.apply_loudness_target(x, SR, mode="bogus")
-    assert LD.LOUDNESS_MODE == "report_only"          # default until the owner decides
+    assert LD.LOUDNESS_MODE == "absolute_lufs" and LD.TARGET_LUFS == -16.0 and LD.TOLERANCE_LU == 1.0   # owner decision 2026-12-19 (reversible switch)
 
 
 @needs_ff
@@ -225,7 +225,7 @@ def test_vid081_export_modes_measured_independently_null_test_holds(tmp_path):
     sc = render_cuesheet(sheet, {"c1": (noise_bed(33, 0.1), SR)}, settings=RenderSettings(channels=2, fps="25/1"), dialogue_regions=regs)
     dlg = decode_audio(src, SR, 2)[: 30 * SR]
     res = {}
-    for label, kw in (("report_only", {}), ("absolute_-16", dict(loudness_mode="absolute_lufs", loudness_target_lufs=-16.0)),
+    for label, kw in (("report_only", dict(loudness_mode="report_only")), ("default", {}), ("absolute_-16", dict(loudness_mode="absolute_lufs", loudness_target_lufs=-16.0)),
                       ("absolute_-23", dict(loudness_mode="absolute_lufs", loudness_target_lufs=-23.0)),
                       ("match_source", dict(loudness_mode="match_source"))):
         r = X.export_scored_video(src, sc, tmp_path, f"{label}.mkv", mix_original=True, audio_codec="flac", verify=False, **kw)
@@ -242,6 +242,8 @@ def test_vid081_export_modes_measured_independently_null_test_holds(tmp_path):
             assert abs(lufs - r["loudness"]["target_lufs"]) <= 1.0, res[label]   # independent meter agrees with the app's
     EV["VID-081"] = res
     assert res["report_only"]["within_target"] is None
+    assert res["default"]["mode"] == "absolute_lufs" and res["default"]["within_target"] is True      # default export is normalised
+    assert abs(res["default"]["ffmpeg_ebur128_lufs"] - (-16.0)) <= 1.0
 
 
 # ------------------------------------------------------------------------------------------------- VID-114 / 115 / 117
@@ -305,7 +307,8 @@ def test_vid118_no_music_in_dialogue_only_export_and_no_dialogue_in_music_only(t
     dlg = decode_audio(src, SR, 2)[: 30 * SR]
     # (1) dialogue-only export: the score is an all-zero render -> the exported audio must equal the source audio
     silent = render_cuesheet(sheet, {"c1": (np.zeros(33 * SR), SR)}, settings=RenderSettings(channels=2, fps="25/1"))
-    r = X.export_scored_video(src, silent, tmp_path, "dlg_only.mkv", mix_original=True, audio_codec="flac", verify=False)
+    r = X.export_scored_video(src, silent, tmp_path, "dlg_only.mkv", mix_original=True, audio_codec="flac", verify=False,
+                              loudness_mode="report_only")      # VID-118 is about content, not level: explicit no-gain
     out = decode_audio(r["path"], SR, 2)
     residual = rms_db(out[: 30 * SR] - dlg * r["mix_gain"])
     # (2) music + dialogue: duck depth measured per burst, dialogue untouched; (3) music-only export carries no dialogue
@@ -352,7 +355,10 @@ def test_vid119_single_scene_flat_clip_draft_both_single_arc_readings(dur):
     assert all(v["one_arc_roles"]["passes"] for v in res.values())
     assert res["scene_sync"]["one_cue"]["passes"] and res["precision"]["one_cue"]["passes"]
     assert res["precision"]["hits"] == []                       # no cuts, no user marker -> no hit at all in precision
-    assert res["emotional"]["one_cue"]["passes"] is (res["emotional"]["cues"] == 1)
+    # owner decision 2026-12-19: a flat 1-scene clip is ONE cue in every mode and gets no spurious system climax hit
+    assert all(v["cues"] == 1 and v["one_cue"]["passes"] for v in res.values()), res
+    assert all("climax" not in v["hits"] for v in res.values()), res
+    assert AM.SINGLE_ARC_INTERPRETATION == "one_cue"
 
 
 def test_single_arc_detects_two_peaks():

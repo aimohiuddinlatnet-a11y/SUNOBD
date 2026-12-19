@@ -407,7 +407,8 @@ def plan_regeneration(sheet: CueSheet, settings: ProjectSettings, mode: str, cue
                       model: str = DEFAULT_MODEL, capabilities: Optional[Capabilities] = None, task: str = "text2music",
                       prompt_override: Optional[str] = None, seed: Optional[int] = None, attempt: int = 1,
                       base_seed: int = 12345, repaint_window_s: Optional[tuple[float, float]] = None,
-                      max_segment_s: float = DEFAULT_MAX_SEGMENT_S, grid_plans: Optional[dict] = None) -> ScorePlan:
+                      max_segment_s: float = DEFAULT_MAX_SEGMENT_S, grid_plans: Optional[dict] = None,
+                      scene_cuts_us=(), beat_confidence: Optional[float] = None) -> ScorePlan:
     """Plan ONE cue again. Other cues are untouched (they are not in the plan).
 
     text2music (default): same bpm/key metadata, new seed (explicit `seed` or the next member of the seed family).
@@ -431,7 +432,7 @@ def plan_regeneration(sheet: CueSheet, settings: ProjectSettings, mode: str, cue
                                cues=[c2 if c.id == cue_id else c for c in sheet.cues]),
                       settings, mode, model=model, capabilities=caps, base_seed=base_seed, variant=attempt,
                       max_segment_s=max_segment_s, allow_cover=False, cue_ids={cue_id}, grid_plans=grid_plans,
-                      allow_continue=False)
+                      allow_continue=False, scene_cuts_us=scene_cuts_us, beat_confidence=beat_confidence)
     for s in full.segments:
         if seed is not None:
             s.seed = int(seed) + s.part

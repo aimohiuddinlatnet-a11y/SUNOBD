@@ -333,7 +333,7 @@ def test_scene_edit_marks_user_edited(env, flow):
 
 
 # --- cue sheet / revisions -----------------------------------------------------------------------------------
-def test_draft_edit_undo_redo_and_stale_409(env, flow):
+def test_draft_edit_undo_redo_and_stale_409(env, flow, monkeypatch):
     c = env.client
     p0 = c.get(f"{B}/projects/{flow.project_id}").json()["project"]
     assert p0["seq"] == 1 and p0["cuesheet"]["cues"] == []
@@ -342,7 +342,12 @@ def test_draft_edit_undo_redo_and_stale_409(env, flow):
     rev1, sheet = d.json()["revision_id"], d.json()["cuesheet"]
     assert len(sheet["cues"]) >= 1
     flow.cue_ids = [x["id"] for x in sheet["cues"]]
-    err(c.post(f"{B}/projects/{flow.project_id}/cuesheet/draft", json={"use_llm": True}), "UNSUPPORTED_TASK", 422)
+    from app import assistant  # VID-034: use_llm is wired to the local prompt assistant; here its environment is absent -> typed refusal
+
+    async def _not_installed():
+        raise FileNotFoundError("the prompt assistant is not installed")
+    monkeypatch.setattr(assistant.server, "ensure_running", _not_installed)
+    err(c.post(f"{B}/projects/{flow.project_id}/cuesheet/draft", json={"use_llm": True}), "MODEL_MISSING", 409)
     e = c.put(f"{B}/projects/{flow.project_id}/cuesheet", json={"base_revision_id": rev1, "ops": [
         {"op": "cue.update", "cue_id": flow.cue_ids[0], "fields": {"title": "Opening"}}]})
     assert e.status_code == 200, e.text

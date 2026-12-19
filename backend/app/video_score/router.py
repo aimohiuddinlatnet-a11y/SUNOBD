@@ -13,6 +13,7 @@ Rules enforced here:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import shutil
@@ -26,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 
 from ..l23.errors import HTTP_STATUS, SCHEMA_VERSION, ErrorCode, L23Error
 from . import export as vs_export
-from . import cleanup, generate, gpu, jobs, revisions, rights, store
+from . import cleanup, cue_llm, generate, gpu, jobs, revisions, rights, store
 from .ingest import empty_upload_error, validate_video_file
 from .cuesheet import apply_cuesheet, draft_cuesheet
 from .models import Attestation, ProjectSettings, SceneSegment
@@ -678,12 +679,21 @@ class _Draft(_In):
 
 
 @router.post("/projects/{project_id}/cuesheet/draft")
-def draft(project_id: str, body: dict = Depends(json_body)):
+async def draft(project_id: str, body: dict = Depends(json_body)):
     p = _project_or_404(project_id)
     b = _parse(_Draft, body)
+    llm, llm_info = None, {}
     if b.use_llm:
-        raise L23Error(ErrorCode.UNSUPPORTED_TASK, "the LLM assist is not wired in this build",
-                       hint="Send use_llm=false for the deterministic draft.")
+        # VID-034: the app's own local prompt assistant. Rights first (nothing is started for a refused request); a missing
+        # assistant / model is a typed error, never a silent deterministic draft.
+        _asset_or_404(p["video_id"])
+        rights.check_video_attestation(p["video_id"], "analysis", "api")
+        await cue_llm.ensure_ready()
+        llm = cue_llm.make_llm(b.prompt, llm_info)
+    return await asyncio.to_thread(_draft_sync, project_id, p, b, llm, llm_info)
+
+
+def _draft_sync(project_id: str, p: dict, b: "_Draft", llm, llm_info: dict):
     asset = _asset_or_404(p["video_id"])
     rights.check_video_attestation(p["video_id"], "analysis", "api")
     scenes = store.list_scenes(p["video_id"])
@@ -696,11 +706,13 @@ def draft(project_id: str, body: dict = Depends(json_body)):
     sheet, report = draft_cuesheet(p["video_id"], asset["duration_us"], fps, scenes,
                                    ProjectSettings.model_validate(p["settings"]), p["mode"],
                                    curve=(curve.values if curve else ()), curve_hz=(curve.sample_hz if curve else 10),
-                                   prompt=b.prompt, previous=_previous_sheet(cur))
+                                   prompt=b.prompt, previous=_previous_sheet(cur), llm=llm)
     view = apply_cuesheet(project_id, cur["revision_id"], json.loads(sheet.to_json()), author="system",
                           scenes=scenes, actor="ui")
-    return _rev_out(view, report={
-        k: report[k] for k in ("mode", "cues", "hits", "scene_sources", "unmapped_scenes", "warnings", "llm")})
+    out_report = {k: report[k] for k in ("mode", "cues", "hits", "scene_sources", "unmapped_scenes", "warnings", "llm")}
+    if llm is not None:
+        out_report["llm_detail"] = dict(llm_info)  # model / device / tokens / ms of the reply; empty when the call failed (fallback)
+    return _rev_out(view, report=out_report)
 
 
 def _previous_sheet(cur: dict):
