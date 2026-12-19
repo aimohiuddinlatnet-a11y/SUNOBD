@@ -64,6 +64,32 @@ function addCommand({ python, srcDir, port }) {
     '--', quoteArg(python), '-m', 'l23_mcp.server'].join(' ');
 }
 
+/** True when uv's managed Python `PYTHON_VERSION` is already in tools\python, so `uv venv` will not fetch it. */
+async function hasManagedPython(L, readdir = (d) => fsp.readdir(d)) {
+  try {
+    const prefix = `cpython-${PYTHON_VERSION}.`;
+    return (await readdir(L.pythonDir)).some((n) => n.startsWith(prefix));
+  } catch { return false; }
+}
+
+/** The exact internet hosts the step may contact (D-R7-3): PyPI always; GitHub only when the managed Python is missing. */
+function networkNotice(managedPythonPresent) {
+  const pypi = 'pypi.org and files.pythonhosted.org (the MCP server\'s Python packages, about 50 MB, each checked against a fixed hash)';
+  if (managedPythonPresent) return `This uses the internet once. Hosts contacted: ${pypi}. The private Python 3.12 is already installed, so nothing is fetched from anywhere else.`;
+  return `This uses the internet once. Hosts contacted: ${pypi}; and, because the private Python 3.12 is not installed yet, github.com and its release-asset hosts (objects.githubusercontent.com / release-assets.githubusercontent.com) to download it (about 30 MB, uv's pinned python-build-standalone build).`;
+}
+
+/** D-R7-1: an earlier config whose PYTHONPATH folder no longer exists (the app was uninstalled/moved). Returns {stale, file} or null. */
+async function staleConfig(L, { readFile = (f) => fsp.readFile(f, 'utf8'), exists = (p) => fsp.access(p).then(() => true, () => false) } = {}) {
+  const m = mcpLayout(L);
+  let cfg;
+  try { cfg = JSON.parse(await readFile(m.configFile)); } catch { return null; }
+  const entry = cfg && cfg.mcpServers && cfg.mcpServers[SERVER_NAME];
+  const target = entry && entry.env && entry.env.PYTHONPATH;
+  if (!target) return null;
+  return { stale: !(await exists(target)), file: m.configFile, pythonPath: target };
+}
+
 const TRUTHY = /^(1|true|yes|on)$/i;
 
 /** Offline mode is on if the env flag, the persisted switch, or (when it is running) the backend says so. Any source is enough. */
@@ -101,7 +127,7 @@ async function setupClaudeConnection({ L, resources, port, env = process.env, ru
     await run(L.uvBin, cmds.venv, opts);
     await run(L.uvBin, cmds.install, opts);
     const entry = { python: m.python, srcDir, port };
-    const config = configText(entry);
+    const config = configText(entry); // always rewritten, so a config left by an uninstalled build is replaced (D-R7-1)
     await fsp.mkdir(m.dir, { recursive: true });
     await fsp.writeFile(m.configFile, config);
     return { ok: true, python: m.python, srcDir, port, config, command: addCommand(entry), configFile: m.configFile };
@@ -110,4 +136,4 @@ async function setupClaudeConnection({ L, resources, port, env = process.env, ru
   }
 }
 
-module.exports = { SERVER_NAME, PYTHON_VERSION, mcpLayout, uvCommands, claudeServerEntry, configText, addCommand, quoteArg, isOffline, setupClaudeConnection, validPort };
+module.exports = { SERVER_NAME, PYTHON_VERSION, mcpLayout, uvCommands, claudeServerEntry, configText, addCommand, quoteArg, isOffline, setupClaudeConnection, validPort, hasManagedPython, networkNotice, staleConfig };

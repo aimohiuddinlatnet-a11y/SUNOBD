@@ -308,8 +308,10 @@ async function setupClaude() {
       await box({ message: 'Offline mode is on.', detail: 'Setting up the Claude connection downloads a few small Python packages, so nothing was done. Turn Offline mode off in Settings, run this again, then turn it back on.' });
       return;
     }
+    const stale = await mcpSetup.staleConfig(ctx.L);
+    const staleNote = stale && stale.stale ? `\n\nA Claude connection from an earlier install was found, but the folder it points to (${stale.pythonPath}) no longer exists. It will be rewritten; if you added it to Claude with "claude mcp add", run the new command to replace that entry.` : '';
     const go = await box({ type: 'question', buttons: ['Set up', 'Cancel'], defaultId: 1, cancelId: 1, message: 'Set up the Claude connection?',
-      detail: 'This uses the internet once: it downloads the MCP server\'s Python packages (about 50 MB, each checked against a fixed hash) into a private folder in your data folder. Nothing else is installed or changed, and no private data is sent. Afterwards you get a command to give to Claude.' });
+      detail: `${mcpSetup.networkNotice(await mcpSetup.hasManagedPython(ctx.L))} Everything goes into a private folder in your data folder. Nothing else is installed or changed, and no private data is sent. Afterwards you get a command to give to Claude.${staleNote}` });
     if (go.response !== 0) return;
     parent && parent.setProgressBar(2);
     const result = await mcpSetup.setupClaudeConnection({ L: ctx.L, resources: ctx.resources, port, run: runCommand, uvEnv: uvEnv(ctx.L), fetchOffline });
@@ -500,7 +502,7 @@ async function boot() {
     ctx = buildContext(ctx.L.root);
   }
   registerIpc();
-  const helpMenu = { label: 'Help', submenu: [{ label: 'About L23 Music Studio and licences', accelerator: 'F1', click: () => openAbout() }, { label: 'Set up Claude connection (MCP)...', click: () => setupClaude() }] };
+  const helpMenu = { label: 'Help', submenu: [{ label: 'About L23 Music Studio and licences', accelerator: 'F1', click: () => openAbout() }, { label: 'Set up Claude connection (MCP)...', accelerator: 'CommandOrControl+Shift+M', click: () => setupClaude() }] };
   Menu.setApplicationMenu(Menu.buildFromTemplate(process.platform === 'darwin'
     ? [{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }, helpMenu]
     : [helpMenu]));

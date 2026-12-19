@@ -87,7 +87,7 @@ async def start(track_id: int, *, force: bool = False, quality: str = "quick") -
     job = _jobs.get(track_id)
     if job and job.status in ("queued", "running"):
         return job
-    if job and job.status == "done" and not force:
+    if job and job.status == "done" and not force and getattr(job, "quality", "quick") == quality:  # another quality is a new run, never the old result
         return job
     model = model_for(quality)
     job = StemJob(status="queued", quality=quality, model=model)
@@ -189,7 +189,7 @@ async def _run(track_id: int) -> None:
             env = os.environ.copy()
             env["PATH"] = f"{FFMPEG_BIN_DIR}{os.pathsep}{env.get('PATH', '')}"
             env.update(uv_env())
-            if job.model == "htdemucs_6s":  # hash-verified pinned snapshot only: never let Demucs fetch a newer revision
+            if job.model in ("htdemucs_6s", "htdemucs_ft"):  # hash-verified pinned snapshot only: never let Demucs fetch a newer revision
                 env["HF_HUB_OFFLINE"] = "1"
 
             with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:

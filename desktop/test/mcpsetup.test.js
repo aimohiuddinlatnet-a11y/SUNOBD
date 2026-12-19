@@ -129,3 +129,43 @@ test('the real bundled lock is hash-pinned and the packaging picks the mcp folde
   const prep = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'prepare-resources.js'), 'utf8');
   assert.ok(!/MCP_SOURCES = new Set\([^)]*tests/.test(prep));
 });
+
+test('D-R7-3: the confirmation names the exact hosts, and GitHub only when the managed Python is missing', async () => {
+  const f = fixture();
+  assert.equal(await m.hasManagedPython(f.L), false);
+  fs.mkdirSync(path.join(f.L.pythonDir, 'cpython-3.12.11-windows-x86_64-none'), { recursive: true });
+  assert.equal(await m.hasManagedPython(f.L), true);
+  const other = fixture();
+  fs.mkdirSync(path.join(other.L.pythonDir, 'cpython-3.13.5-windows-x86_64-none'), { recursive: true });
+  assert.equal(await m.hasManagedPython(other.L), false, 'only the wanted 3.12 counts');
+  const have = m.networkNotice(true);
+  const miss = m.networkNotice(false);
+  assert.match(have, /pypi\.org/); assert.match(have, /files\.pythonhosted\.org/); assert.doesNotMatch(have, /github/i);
+  assert.match(miss, /pypi\.org/); assert.match(miss, /github\.com/); assert.match(miss, /Python 3\.12/);
+});
+
+test('D-R7-1: a config pointing into a deleted install is detected as stale and rewritten by the next setup', async () => {
+  const f = fixture();
+  assert.equal(await m.staleConfig(f.L), null, 'no config yet');
+  const lay = m.mcpLayout(f.L);
+  fs.mkdirSync(lay.dir, { recursive: true });
+  const gone = path.join(f.root, 'deleted-install', 'resources', 'mcp', 'src');
+  fs.writeFileSync(lay.configFile, m.configText({ python: lay.python, srcDir: gone, port: 8000 }));
+  const s = await m.staleConfig(f.L);
+  assert.equal(s.stale, true);
+  assert.equal(s.pythonPath, gone);
+  const r = recorder();
+  const out = await m.setupClaudeConnection({ ...f, port: 8001, env: {}, run: r.run, uvEnv: {} });
+  assert.equal(out.ok, true);
+  const after = await m.staleConfig(f.L);
+  assert.equal(after.stale, false);
+  assert.equal(after.pythonPath, path.join(f.resources.mcp, 'src'));
+  assert.ok(fs.readFileSync(lay.configFile, 'utf8').includes(':8001'));
+});
+
+test('D-R7-2: the Claude connection menu item has a keyboard accelerator and still no renderer trigger', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
+  assert.match(src, /Set up Claude connection \(MCP\)\.\.\.', accelerator: 'CommandOrControl\+Shift\+M'/);
+  const pre = fs.readFileSync(path.join(__dirname, '..', 'src', 'preload.js'), 'utf8');
+  assert.doesNotMatch(pre, /claude|mcp/i);
+});

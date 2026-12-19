@@ -65,6 +65,24 @@ PACKS: dict[str, dict] = {
             {"path": "htdemucs_6s.yaml", "size": 21, "sha256": "207405151270af8fd81c2373c25d27950916682ac91dca7884a11ce13dad6f58", "kind": "config"},
         ],
     },
+    # htdemucs_ft: bag of 4 fine-tuned models (owner-approved 2026-12-19 for STU-030), same provenance as demucs_6s.
+    # Small files are pinned by git blob sha1 (the HF listing's blobId), the four weights by the HF LFS sha256.
+    "demucs_ft": {
+        "title": "Demucs htdemucs_ft (advanced 4-stem separation, bag of 4)", "repo": "adefossez/HTDemucs-ft",
+        "revision": "d74ac89c3a1e874fc78f152555cf4d8533f06cd4", "licence": "MIT",
+        "licence_url": "https://github.com/adefossez/demucs/blob/main/LICENSE", "subdir": "demucs_ft", "hf_cache": True,
+        "files": [
+            {"path": "f7e0c4bc.safetensors", "size": 84025440, "sha256": "2c85ab3c62dd6edd8e0b965e38b16fd1cdde357cc25de6b6bc9ce7c83f60925f", "kind": "weights-safetensors"},
+            {"path": "d12395a8.safetensors", "size": 84025440, "sha256": "5b01a97567ae9a3178a6236fb520251045c03eb8834bc8c24a4eec11d6c8fb56", "kind": "weights-safetensors"},
+            {"path": "92cfc3b6.safetensors", "size": 84025440, "sha256": "a241863551f30d01c42bd7b97da40839922ead3acb0f1fcab25682f55b4eeb59", "kind": "weights-safetensors"},
+            {"path": "04573f0d.safetensors", "size": 84025440, "sha256": "68854b0d7c2b3274723b5761f6fd9f5aec5f1bcd3f0de7c1669546fdb7871b7c", "kind": "weights-safetensors"},
+            {"path": "f7e0c4bc.json", "size": 11081, "git_sha1": "9161c9f394fad1b18c581baa111900ffd6595bc0", "kind": "config"},
+            {"path": "d12395a8.json", "size": 11075, "git_sha1": "235919bd5a612b3385ba91a2fa5e78d20ce1ef31", "kind": "config"},
+            {"path": "92cfc3b6.json", "size": 11061, "git_sha1": "a7776377014d8133a11baf46193252fc183fe67c", "kind": "config"},
+            {"path": "04573f0d.json", "size": 11091, "git_sha1": "950fd5600a4d4aeb099a8220a3d155543a8dcb98", "kind": "config"},
+            {"path": "htdemucs_ft.yaml", "size": 149, "git_sha1": "ba5c69c272770f5e5db3dd5fcda75b94ba523250", "kind": "config"},  # last: its presence marks the install complete
+        ],
+    },
     "asr_whisper_base": {
         "title": "Whisper base (compact multilingual transcription, word timestamps)", "repo": "openai/whisper-base",
         "revision": "e37978b90ca9030d5170a5c07aadb050351a65bb", "licence": "Apache-2.0",

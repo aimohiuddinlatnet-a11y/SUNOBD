@@ -19,6 +19,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import os
+import re
 import sys
 
 from .config import (ACE_MUSIC_BIN, ACE_MUSIC_MLX, ACE_MUSIC_MODELS_DIR, ACE_MUSIC_PYTHON, ACE_STEP_DIR,
@@ -74,8 +75,13 @@ def demucs_weights_installed(model: str) -> bool:
     """A Demucs model's weights are on this machine: its <model>.yaml sits in a Hugging Face cache snapshot (the
     newer demucs reads weights from there). Nothing else proves a specific model, so nothing else counts."""
     hub = _hf_hub_dir()
-    if hub.is_dir() and any(hub.glob(f"models--*/snapshots/*/{model}.yaml")):
-        return True
+    if not hub.is_dir():
+        return False
+    for yaml_path in hub.glob(f"models--*/snapshots/*/{model}.yaml"):
+        # a bag's yaml lists its member signatures: every <sig>.safetensors must be there too (no half installs)
+        sigs = re.findall(r"'([0-9a-f]{8})'", yaml_path.read_text(encoding="utf-8", errors="replace").split("weights", 1)[0])
+        if all((yaml_path.parent / f"{s}.safetensors").is_file() for s in sigs):
+            return True
     return False
 
 
