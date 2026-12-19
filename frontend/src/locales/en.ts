@@ -2101,6 +2101,20 @@ export default {
       countInTip: 'Count-in before a recording',
       countInAria: 'Count-in bars',
       bars: 'no bars | 1 bar | {n} bars',
+      markers: {
+        panel: 'Markers',
+        add: 'Add marker at playhead',
+        prev: 'Previous',
+        next: 'Next',
+        inLabel: 'In:',
+        goTo: 'Go to {name}',
+        nameAria: 'Marker name {name}',
+        section: 'section',
+        deleteAria: 'Delete {name}',
+        delete: 'Delete',
+        empty: 'No markers yet. They are shown on the ruler and saved with the project.',
+        listAsText: 'List as text',
+      },
     },
     studioPanels: {
       automation: {

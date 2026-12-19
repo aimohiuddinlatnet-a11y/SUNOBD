@@ -64,24 +64,24 @@ const asText = computed(() => markersToText(tools.markers.value))
       <RecordPanel :transport="transport" :save="save" :register="register" :count-in-bars="countInBars" @update:count-in-bars="(v) => emit('update:countInBars', v)" />
     </div>
 
-    <section v-show="tab === 'markers'" class="flex flex-col gap-2 text-xs" aria-label="Markers" data-testid="markers-panel">
+    <section v-show="tab === 'markers'" class="flex flex-col gap-2 text-xs" :aria-label="t('editor.studioDock.markers.panel')" data-testid="markers-panel">
       <div class="flex flex-wrap items-center gap-2">
-        <button type="button" class="rounded border border-accent1 bg-accent1/10 px-3 py-1.5 font-medium text-accent1" data-testid="add-marker" @click="addHere(false)">Add marker at playhead</button>
+        <button type="button" class="rounded border border-accent1 bg-accent1/10 px-3 py-1.5 font-medium text-accent1" data-testid="add-marker" @click="addHere(false)">{{ t('editor.studioDock.markers.add') }}</button>
         <button type="button" class="rounded border border-border px-2 py-1.5 hover:bg-panel" data-testid="add-section" @click="addHere(true)">{{ t('editor.studioDock.addSection') }}</button>
-        <button type="button" class="rounded border border-border px-2 py-1.5 hover:bg-panel" @click="jump(-1)">Previous</button>
-        <button type="button" class="rounded border border-border px-2 py-1.5 hover:bg-panel" @click="jump(1)">Next</button>
-        <span v-if="here" class="text-text-dim">In: <b class="text-text">{{ here.name }}</b></span>
+        <button type="button" class="rounded border border-border px-2 py-1.5 hover:bg-panel" @click="jump(-1)">{{ t('editor.studioDock.markers.prev') }}</button>
+        <button type="button" class="rounded border border-border px-2 py-1.5 hover:bg-panel" @click="jump(1)">{{ t('editor.studioDock.markers.next') }}</button>
+        <span v-if="here" class="text-text-dim">{{ t('editor.studioDock.markers.inLabel') }} <b class="text-text">{{ here.name }}</b></span>
       </div>
       <ul v-if="tools.markers.value.length" class="flex flex-col gap-1" data-testid="marker-list">
         <li v-for="m in tools.markers.value" :key="m.id" class="flex items-center gap-2">
-          <button type="button" class="w-20 rounded border border-border px-1 py-0.5 text-left tabular-nums hover:bg-panel" :aria-label="`Go to ${m.name}`" @click="emit('seek', m.t)">{{ m.t.toFixed(2) }} s</button>
-          <input :value="m.name" class="min-w-0 flex-1 rounded border border-border bg-panel-2 px-1.5 py-0.5" :aria-label="`Marker name ${m.name}`" @change="rename(m.id, ($event.target as HTMLInputElement).value)" />
-          <span v-if="m.section" class="text-status-done">section</span>
-          <button type="button" class="rounded border border-border px-2 py-0.5 text-text-dim hover:text-text" :aria-label="`Delete ${m.name}`" @click="tools.removeMarkerById(m.id)">Delete</button>
+          <button type="button" class="w-20 rounded border border-border px-1 py-0.5 text-left tabular-nums hover:bg-panel" :aria-label="t('editor.studioDock.markers.goTo', { name: m.name })" @click="emit('seek', m.t)">{{ m.t.toFixed(2) }} s</button>
+          <input :value="m.name" class="min-w-0 flex-1 rounded border border-border bg-panel-2 px-1.5 py-0.5" :aria-label="t('editor.studioDock.markers.nameAria', { name: m.name })" @change="rename(m.id, ($event.target as HTMLInputElement).value)" />
+          <span v-if="m.section" class="text-status-done">{{ t('editor.studioDock.markers.section') }}</span>
+          <button type="button" class="rounded border border-border px-2 py-0.5 text-text-dim hover:text-text" :aria-label="t('editor.studioDock.markers.deleteAria', { name: m.name })" @click="tools.removeMarkerById(m.id)">{{ t('editor.studioDock.markers.delete') }}</button>
         </li>
       </ul>
-      <p v-else class="text-text-dim">No markers yet. They are shown on the ruler and saved with the project.</p>
-      <details v-if="tools.markers.value.length" class="text-text-dim"><summary class="cursor-pointer">List as text</summary><pre class="mt-1 select-all whitespace-pre-wrap rounded bg-panel-2 p-2 text-text">{{ asText }}</pre></details>
+      <p v-else class="text-text-dim">{{ t('editor.studioDock.markers.empty') }}</p>
+      <details v-if="tools.markers.value.length" class="text-text-dim"><summary class="cursor-pointer">{{ t('editor.studioDock.markers.listAsText') }}</summary><pre class="mt-1 select-all whitespace-pre-wrap rounded bg-panel-2 p-2 text-text">{{ asText }}</pre></details>
     </section>
 
     <div v-show="tab === 'automation'"><AutomationPanel /></div>

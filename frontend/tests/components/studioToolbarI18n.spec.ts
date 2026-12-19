@@ -33,3 +33,19 @@ describe('studio toolbar / dock strings are localized (B050)', () => {
     expect(dockSrc).not.toMatch(/aria-label="Close"/)
   })
 })
+
+describe('markers panel strings are localized (B050)', () => {
+  const KEYS = ['panel', 'add', 'prev', 'next', 'inLabel', 'goTo', 'nameAria', 'section', 'deleteAria', 'delete', 'empty', 'listAsText']
+  const mk = (m: unknown) => ((m as { editor: { studioDock: { markers: Record<string, string> } } }).editor.studioDock.markers)
+  it('every markers key exists in en and bn with the same {placeholders}', () => {
+    const ph = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join()
+    for (const k of KEYS) {
+      expect(typeof mk(en)[k]).toBe('string'); expect(typeof mk(bn)[k]).toBe('string')
+      expect(mk(bn)[k]).not.toBe(mk(en)[k]); expect(ph(mk(bn)[k])).toBe(ph(mk(en)[k]))
+    }
+  })
+  it('StudioDock no longer hard-codes the English marker labels', () => {
+    const src = readFileSync('src/components/editor/StudioDock.vue', 'utf8')
+    expect(src).not.toMatch(/>Add marker at playhead</); expect(src).not.toMatch(/>Previous</); expect(src).not.toMatch(/>No markers yet/)
+  })
+})

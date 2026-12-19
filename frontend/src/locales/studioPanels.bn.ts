@@ -10,6 +10,20 @@ export default {
       countInTip: 'রেকর্ডিংয়ের আগে কাউন্ট-ইন',
       countInAria: 'কাউন্ট-ইনের বার',
       bars: 'কোনো বার নেই | ১ বার | {n} বার',
+      markers: {
+        panel: 'মার্কার',
+        add: 'প্লেহেডে মার্কার যোগ করুন',
+        prev: 'আগেরটি',
+        next: 'পরেরটি',
+        inLabel: 'এখানে:',
+        goTo: '{name}-এ যান',
+        nameAria: 'মার্কারের নাম {name}',
+        section: 'সেকশন',
+        deleteAria: '{name} মুছুন',
+        delete: 'মুছুন',
+        empty: 'এখনও কোনো মার্কার নেই। এগুলো রুলারে দেখা যায় এবং প্রজেক্টের সঙ্গে সংরক্ষিত হয়।',
+        listAsText: 'লেখা হিসেবে তালিকা',
+      },
     },
     studioPanels: {
       automation: {
