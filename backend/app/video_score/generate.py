@@ -718,8 +718,11 @@ def crop_tail(src: Path, dest: Path, tail_s: float, upto_s: Optional[float] = No
     return dest
 
 
+REF_ANCHOR_DB = 1.0       # D4: a joined part head stays within this of the cue reference level
+
+
 def join_parts(parts: list[tuple], dest: Path, overlap_s: float, report: Optional[list] = None,
-               match_levels: bool = True) -> Path:
+               match_levels: bool = True, trend_levels: bool = True) -> Path:
     """Join part audio files at their planned lengths with an equal-power crossfade.
 
     parts: [(path, planned_length_s)] or [(path, planned_length_s, lead_s)]. `lead_s` = seconds at the start of that
@@ -730,10 +733,21 @@ def join_parts(parts: list[tuple], dest: Path, overlap_s: float, report: Optiona
 
     D1a: before every crossfade the level of the last window of the earlier audio and the first window of the next
     part are measured and the next part is gain-matched (bounded, sync/joinlevel.py); each decision is appended to
-    `report` (None = not recorded). match_levels=False restores the old unmatched behaviour (reversible)."""
+    `report` (None = not recorded). match_levels=False restores the old unmatched behaviour (reversible).
+
+    D4: continuation parts (repaint of the previous tail) decay (-14.8, -26, -36 dBFS tails in the real 120 s run) and
+    the 15 dB-bounded join match compounded that drift. Every later part is first pulled back to the cue's reference
+    level (median of the first part) by a slow bounded trend gain, so the drift cannot accumulate; the decision is
+    recorded in the join report entry (`trend`). trend_levels=False restores the previous behaviour."""
     import numpy as np
-    from .sync.joinlevel import apply_gain, match_join
+    from .sync.joinlevel import apply_gain, apply_trend_gain, level_trend_gain, match_join, reference_level_db
     out, sr0 = _read(parts[0][0])
+    ref_db = reference_level_db(out.T, sr0) if (match_levels and trend_levels and len(parts) > 1) else float("-inf")
+    first_trend = None
+    if np.isfinite(ref_db):          # the first part decays too: bring its own trend to the reference
+        gain0, first_trend = level_trend_gain(out.T, sr0, ref_db)
+        if first_trend["applied"]:
+            out = apply_trend_gain(out, gain0)
     out = out[: int(parts[0][1] * sr0) + int(overlap_s * sr0)] if len(parts) > 1 else out
     pos = int(parts[0][1] * sr0)
     for idx, part in enumerate(parts[1:], 1):
@@ -744,8 +758,26 @@ def join_parts(parts: list[tuple], dest: Path, overlap_s: float, report: Optiona
             raise L23Error(ErrorCode.QC_FAILED, "parts have different sample rates")
         if lead_s > 0:
             y = y[min(len(y), int(round(lead_s * sr))):]
+        trend = None
+        if match_levels and trend_levels and np.isfinite(ref_db) and len(y):
+            gain, trend = level_trend_gain(y.T, sr, ref_db)
+            if trend["applied"]:
+                y = apply_trend_gain(y, gain)
         if match_levels:
             m = match_join(out.T, y.T, sr, pos)
+            m["trend"] = trend
+            if np.isfinite(ref_db) and m.get("head_db") is not None and m.get("tail_db") is not None:
+                # D4 anchor: matching to the previous tail alone would carry that tail's residual drift into the next
+                # part; the matched head may not leave ref +- REF_ANCHOR_DB.
+                new_head = m["head_db"] + m["gain_db"]
+                delta = float(np.clip(new_head, ref_db - REF_ANCHOR_DB, ref_db + REF_ANCHOR_DB)) - new_head
+                if abs(delta) >= 0.1:
+                    m["gain_db"] = round(m["gain_db"] + delta, 3)
+                    m["residual_db"] = round(m["head_db"] + m["gain_db"] - m["tail_db"], 3)
+                    m["applied"] = True
+                    m["reason"] = (m["reason"] + "; " if m["reason"] else "") + "anchored to the cue reference level"
+            if idx == 1:
+                m["first_part_trend"] = first_trend
             m["join"] = idx
             m["join_s"] = round(pos / sr, 3)
             if m["applied"]:
@@ -834,13 +866,25 @@ class _Ctx:
     part_files: dict[str, Path] = field(default_factory=dict)  # segment_id -> generated part audio (current cue/variant)
 
 
-def build_continuation_src(prev: Path, dest: Path, tail_s: float, upto_s: float, total_s: float) -> Path:
+def build_continuation_src(prev: Path, dest: Path, tail_s: float, upto_s: float, total_s: float,
+                           ref_db: Optional[float] = None) -> Path:
     """Source for a continuation part (D1c): the last `tail_s` seconds of the previous generated part (before its
-    planned end `upto_s`) followed by silence up to `total_s`. The engine repaints everything after the tail."""
+    planned end `upto_s`) followed by silence up to `total_s`. The engine repaints everything after the tail.
+    D4: with `ref_db` (the cue's first-part level) the tail is brought to that level (bounded, never boosting silence)
+    so the engine does not continue from an already decayed source."""
     import numpy as np
+    from .sync.joinlevel import ENV_FLOOR_DB, ENV_MAX_GAIN_DB, rms_db
     y, sr = _read(prev)
     end = min(len(y), int(round(upto_s * sr)))
     y = y[max(0, end - int(round(tail_s * sr))):end]
+    if ref_db is not None and np.isfinite(ref_db) and len(y):
+        lv = rms_db(y.T, sr, 0, len(y))
+        if np.isfinite(lv) and lv > ENV_FLOOR_DB:
+            g = float(np.clip(ref_db - lv, -ENV_MAX_GAIN_DB, ENV_MAX_GAIN_DB))
+            pk = float(np.max(np.abs(y)))
+            if pk > 0:
+                g = min(g, float(20 * np.log10(0.98 / pk)))
+            y = (y * 10.0 ** (g / 20.0)).astype(y.dtype)
     pad = max(0, int(round(total_s * sr)) - len(y))
     _write(dest, np.concatenate([y, np.zeros((pad, y.shape[1]), dtype=y.dtype)], axis=0), sr)
     return dest
@@ -855,8 +899,14 @@ def _resolve_src(ctx: _Ctx, seg: SegmentPlan, sheet: CueSheet) -> tuple[Optional
         if prev is None or not Path(prev).exists():
             return None, "the previous part of this cue is not available"
         dest = ctx.work_dir / f"{safe_name(seg.segment_id, 'contsrc')}.wav"
+        ref_db = None
+        first_part = ctx.part_files.get(f"{seg.cue_id}#p1")      # D4: the cue's reference level = its first part
+        if first_part is not None and Path(first_part).exists():
+            from .sync.joinlevel import reference_level_db
+            y0, sr0 = _read(Path(first_part))
+            ref_db = reference_level_db(y0.T, sr0)
         return build_continuation_src(Path(prev), dest, float(seg.src["tail_s"]), float(seg.src["upto_s"]),
-                                      float(seg.requested_duration_s)), None
+                                      float(seg.requested_duration_s), ref_db=ref_db), None
     cue_id = seg.src["cue_id"]
     tid = ctx.last_take.get(cue_id)
     if tid is None:

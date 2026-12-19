@@ -63,3 +63,62 @@ def apply_gain(x, gain_db: float):
 
 def _r(v: float):
     return round(float(v), 3) if np.isfinite(v) else None
+
+
+# --- D4: cumulative drift of continuation parts ------------------------------------------------------------------
+ENV_WINDOW_S = 3.0           # slow level estimate: keeps the part's own short-term dynamics, follows only the trend
+ENV_HOP_S = 1.0
+ENV_MAX_CUT_DB = 6.0         # attenuation is limited tighter: decay is the defect, a real crescendo is not
+ENV_DEADBAND_DB = 0.5        # deviations inside the deadband are natural dynamics and are left alone
+ENV_MAX_GAIN_DB = 14.0
+ENV_FLOOR_DB = -60.0         # windows below this are silence: never boosted
+
+
+def window_levels_db(x, sr: int, window_s: float = ENV_WINDOW_S, hop_s: float = ENV_HOP_S):
+    """(centres_in_samples, rms_db per window) of x (channels pooled); the tail window is included."""
+    a = as_channels(x)
+    n = a.shape[1]
+    w = max(1, int(round(window_s * sr)))
+    h = max(1, int(round(hop_s * sr)))
+    starts = list(range(0, max(1, n - w + 1), h)) or [0]
+    if starts[-1] + w < n:
+        starts.append(max(0, n - w))
+    cs = np.array([min(n, s + w // 2) for s in starts], dtype=np.float64)
+    lv = np.array([rms_db(a, sr, s, s + w) for s in starts], dtype=np.float64)
+    return cs, lv
+
+
+def reference_level_db(x, sr: int, floor_db: float = ENV_FLOOR_DB, head_fraction: float = 0.4) -> float:
+    """Median window level of the first `head_fraction` of a part (the reference every part of the cue is brought back
+    to; the head, because generated parts decay towards their tail); -inf if silent."""
+    a = as_channels(x)
+    a = a[:, :max(1, int(a.shape[1] * head_fraction))]
+    _, lv = window_levels_db(a, sr)
+    lv = lv[np.isfinite(lv) & (lv > floor_db)]
+    return float(np.median(lv)) if lv.size else float("-inf")
+
+
+def level_trend_gain(x, sr: int, ref_db: float, *, max_gain_db: float = ENV_MAX_GAIN_DB,
+                     deadband_db: float = ENV_DEADBAND_DB, floor_db: float = ENV_FLOOR_DB):
+    """Slow per-sample linear gain that pulls the part's level trend back to `ref_db` (boost up to max_gain_db, cut up to ENV_MAX_CUT_DB) (so repainted parts do not get
+    quieter and quieter). Smooth (4 s windows, linear interpolation: no >1 dB/0.5 s ramps beyond the trend itself),
+    bounded, deadbanded, never boosts a window below the silence floor. Returns (gain_linear[n], info)."""
+    a = as_channels(x)
+    n = a.shape[1]
+    cs, lv = window_levels_db(a, sr)
+    g = np.zeros_like(lv)
+    for i, v in enumerate(lv):
+        if not np.isfinite(v) or v <= floor_db or not np.isfinite(ref_db):
+            continue
+        d = ref_db - v
+        g[i] = float(min(max(d - deadband_db, 0.0), max_gain_db) if d > 0 else -min(max(-d - deadband_db, 0.0), ENV_MAX_CUT_DB))
+    gdb = np.interp(np.arange(n, dtype=np.float64), cs, g) if len(cs) > 1 else np.full(n, g[0])
+    info = {"ref_db": _r(ref_db), "part_median_db": _r(float(np.median(lv[np.isfinite(lv)])) if np.isfinite(lv).any() else float("-inf")),
+            "min_gain_db": _r(float(gdb.min())), "max_gain_db": _r(float(gdb.max())),
+            "applied": bool(np.max(np.abs(gdb)) >= 0.1)}
+    return 10.0 ** (gdb / 20.0), info
+
+
+def apply_trend_gain(x, gain):
+    """x is samples-first (n, ch) float32 as join_parts holds it; gain is (n,) linear."""
+    return (np.asarray(x) * gain[:, None]).astype(np.float32)

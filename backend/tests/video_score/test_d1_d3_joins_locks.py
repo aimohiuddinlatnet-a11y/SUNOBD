@@ -65,7 +65,7 @@ def test_join_parts_removes_level_step_and_records_it(tmp_path):
     p2 = _write_part(tmp_path / "p2.wav", tone(-36, 14))        # 12 dB step at the join
     y, rep = _join(tmp_path, [(p1, 10.0), (p2, 10.0)])
     before, after = rms_db(y[None], SR, 7 * SR, 9 * SR), rms_db(y[None], SR, 11 * SR, 13 * SR)
-    assert abs(before - after) < 0.5 and len(rep) == 1 and rep[0]["applied"] and abs(rep[0]["gain_db"] - 12) < 0.3
+    assert abs(before - after) < 0.5 and len(rep) == 1 and rep[0]["applied"] and abs(rep[0]["gain_db"] + rep[0]["trend"]["max_gain_db"] - 12) < 0.3
     y0, rep0 = _join(tmp_path, [(p1, 10.0), (p2, 10.0)], match_levels=False)        # reversible: old behaviour
     assert rep0 == [] and abs(rms_db(y0[None], SR, 7 * SR, 9 * SR) - rms_db(y0[None], SR, 11 * SR, 13 * SR)) > 11
 
@@ -277,3 +277,47 @@ def test_render_plan_records_level_match_and_scene_boundary_reason():
     plain = render_plan([MusicSegment(a, sr, None, "a"), MusicSegment(b, sr, None, "b", start_s=8.0)], [], [], 20.0,
                         RenderSettings(sample_rate=sr, channels=1, mode="emotional", ending="fade"))
     assert "JOIN_LEVEL_MATCH" not in {w["code"] for w in plain.report.warnings}          # opt-in: default unchanged
+
+
+# ------------------------------------------------------------------------------------------------ D4 cumulative drift
+def decaying(db0, db1, secs, f=220.0):
+    """Tone whose level slides linearly (in dB) from db0 to db1: a continuation part that decays."""
+    n = int(secs * SR)
+    t = np.arange(n) / SR
+    db = np.linspace(db0, db1, n)
+    return (np.sqrt(2) * 10 ** (db / 20) * np.sin(2 * np.pi * f * t)).astype(np.float32)
+
+
+def _win(y, s0, s1):
+    return rms_db(y[None], SR, int(s0 * SR), int(s1 * SR))
+
+
+def test_d4_decaying_parts_do_not_accumulate_drift(tmp_path):
+    # real run shape: every part starts near -15 dBFS and decays ~10-12 dB by its end; 4 parts, planned 20 s + pad
+    parts = [(_write_part(tmp_path / f"p{i}.wav", decaying(-15, -26, 24)), 20.0) for i in range(4)]
+    y, rep = _join(tmp_path, parts)
+    y0, _ = _join(tmp_path, parts, trend_levels=False)
+    lv = [_win(y, k, k + 1) for k in range(int(len(y) / SR) - 2)]
+    lv0 = [_win(y0, k, k + 1) for k in range(int(len(y0) / SR) - 2)]
+    assert max(abs(b - a) for a, b in zip(lv[:-1], lv[1:])) < 6.0
+    assert max(lv) - min(lv) < 8.0                                      # bounded range, no cumulative decay
+    assert min(lv0) < min(lv) - 6 or max(abs(b - a) for a, b in zip(lv0[:-1], lv0[1:])) > 3   # old path was worse
+    for r in rep:                                                        # last window of each part stays near the first part
+        assert abs(r["residual_db"]) < 3.0 and r["trend"]["applied"]
+
+
+def test_d4_trend_gain_never_boosts_silence_and_is_bounded():
+    from app.video_score.sync.joinlevel import level_trend_gain, reference_level_db
+    x = np.concatenate([tone(-15, 6), np.zeros(6 * SR, np.float32)])[None]
+    g, info = level_trend_gain(x, SR, -15.0)
+    assert np.all(g[9 * SR:] <= 1.0001) and info["max_gain_db"] <= 14.0
+    assert np.isfinite(reference_level_db(x, SR)) and reference_level_db(np.zeros((1, 6 * SR)), SR) == float("-inf")
+    g2, info2 = level_trend_gain(decaying(-15, -60, 30)[None], SR, -15.0)
+    assert info2["max_gain_db"] <= 14.0 and info2["applied"]
+
+
+def test_d4_continuation_src_tail_is_normalised_to_reference(tmp_path):
+    prev = _write_part(tmp_path / "prev.wav", tone(-30, 20))
+    d = gen.build_continuation_src(prev, tmp_path / "s.wav", 5.0, 16.0, 30.0, ref_db=-18.0)
+    y, _ = sf.read(str(d), dtype="float32")
+    assert abs(rms_db(y.mean(axis=1)[None], SR, 0, 5 * SR) + 18) < 0.5 and np.abs(y[6 * SR:]).max() == 0
