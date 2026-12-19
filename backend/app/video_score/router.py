@@ -133,7 +133,7 @@ def _file(path: Path, root: Path, *, media_type: Optional[str] = None, filename:
 def _vlm_weights() -> dict:
     import os
     from .analysis import vlm as _vlm
-    return _vlm.weights_status(jobs.config.vlm_model_dir or os.environ.get("VS_VLM_MODEL_DIR"))
+    return _vlm.weights_status(jobs.config.vlm_model_dir or _vlm.default_model_dir())
 
 
 @router.get("/status")

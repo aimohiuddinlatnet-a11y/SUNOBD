@@ -21,7 +21,7 @@ from .routes_proxy import _proxy_to
 
 router = APIRouter(prefix="/api", tags=["engines"])
 
-ENGINES = ("ace_step", "yue2", "stable_audio", "demucs", "cover", "ace_music")
+ENGINES = ("ace_step", "yue2", "stable_audio", "demucs", "cover", "ace_music", "video_vlm")
 
 
 def _engine(engine: str) -> dict:
@@ -55,6 +55,12 @@ def _engine(engine: str) -> dict:
         out["lms"] = features.ace_music_lms()
         # which choices of the `lm` setting can run here (vLLM needs its own environment)
         out["runtimes"] = features.ace_music_runtimes()
+    elif engine == "video_vlm":
+        # Cinematic Score Studio scene VLM: optional, user-triggered download (never automatic)
+        out["ready"] = engine_parts.engine_ready(engine)
+        out["parts"] = engine_parts.snapshot(engine)
+        out["on_disk"] = engine_parts.engine_bytes(engine)
+        out["optional"] = True
     elif engine == "stable_audio":
         out["ready"] = features.has_stable_audio_env()
         out["on_disk"] = sa3_weights.total_bytes()
@@ -219,7 +225,7 @@ async def reinstall_part(part: str) -> dict:
     p = engine_parts.PARTS.get(part)
     if p is None:
         raise HTTPException(404, f"unknown part {part}")
-    running = manager.state.models[p.engine].status != ModelStatus.STOPPED
+    running = p.engine in manager.state.models and manager.state.models[p.engine].status != ModelStatus.STOPPED
     try:
         await engine_parts.reinstall(part, running)
     except (RuntimeError, FileNotFoundError) as exc:
@@ -234,7 +240,7 @@ async def delete_part(part: str) -> dict:
     p = engine_parts.PARTS.get(part)
     if p is None:
         raise HTTPException(404, f"unknown part {part}")
-    running = manager.state.models[p.engine].status != ModelStatus.STOPPED
+    running = p.engine in manager.state.models and manager.state.models[p.engine].status != ModelStatus.STOPPED
     try:
         await engine_parts.delete(part, running)
     except PermissionError as exc:

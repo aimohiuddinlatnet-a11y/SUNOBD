@@ -29,7 +29,7 @@ from typing import Callable, Literal, Optional
 
 from . import aproc, bg
 from . import engine_settings, features
-from .config import (ACE_MUSIC_MLX, ACE_MUSIC_MODELS_DIR, ACE_MUSIC_PYTHON, ACE_STEP_DIR, COVER_DIFFUSION_MODEL, COVER_LLM_MODEL, COVER_VAE_MODEL, IS_MACOS, LOG_DIR,
+from .config import (VLM_MODEL_DIR, ACE_MUSIC_MLX, ACE_MUSIC_MODELS_DIR, ACE_MUSIC_PYTHON, ACE_STEP_DIR, COVER_DIFFUSION_MODEL, COVER_LLM_MODEL, COVER_VAE_MODEL, IS_MACOS, LOG_DIR,
                      MUSCRIPTOR_MODEL_PATH, SDCPP_DIR, SHEETSAGE_MODEL_PATH, UV_BIN, YUE2_DIR, YUE2_INSTRUMENTAL_LORA_PATH,
                      YUE2_MODEL_PATH)
 
@@ -367,6 +367,62 @@ for _id, (_folder, _size) in (ACE_MUSIC_MLX_PARTS if ACE_MUSIC_MLX else ACE_MUSI
               _am_commands((), (_folder,)), remove=_am_remove(_folder), progress=(_AM_CACHE / _folder,)))
 
 
+# Cinematic Score Studio scene VLM (VID-110): Qwen3-VL-4B-Instruct at the revision pinned in desktop/manifest.json
+# ("videoScore.vlm", Apache-2.0). User-triggered download only (never started by the app on its own), outside Git;
+# verify = size + SHA-256 of both safetensors shards against the manifest pins (offline); remove = delete the folder.
+VLM_REPO = "Qwen/Qwen3-VL-4B-Instruct"
+VLM_REVISION = "ebb281ec70b05090aa6165b016eac8ec08e71b17"
+VLM_SHA256 = {"model-00001-of-00002.safetensors": "30a01a0556622645a3cce87b655bbbbbc1f170c196099f1b666c93202c3339a9",
+              "model-00002-of-00002.safetensors": "046296a2a387efb43b0c997d5833c789604d168834f6e0d3064bf7bb13d002a6"}
+_VLM_INCLUDE = ("*.json", "*.txt", "*.safetensors")
+
+
+def _vlm_hf() -> Path:
+    for base in (ACE_STEP_DIR / ".venv", ACE_MUSIC_PYTHON.parent.parent):
+        p = base / ("Scripts" if IS_WINDOWS else "bin") / ("hf.exe" if IS_WINDOWS else "hf")
+        if _is_file(p):
+            return p
+    return _AM_HF
+
+
+def _vlm_installed() -> bool:
+    from .video_score.analysis import vlm as _v
+    return bool(_v.weights_status(VLM_MODEL_DIR)["complete"])
+
+
+def _vlm_commands(overwrite: bool = False) -> list[tuple[list[str], Path]]:
+    VLM_MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    include = [a for p in _VLM_INCLUDE for a in ("--include", p)]
+    return [([str(_vlm_hf()), "download", VLM_REPO, "--revision", VLM_REVISION, "--local-dir", str(VLM_MODEL_DIR),
+              *include, *(["--force-download"] if overwrite else [])], VLM_MODEL_DIR)]
+
+
+def _vlm_remove() -> list[str]:
+    shutil.rmtree(VLM_MODEL_DIR, ignore_errors=False)
+    return []
+
+
+_add(Part("vlm-qwen3vl-4b", "video_vlm", "vlm", 8_887_292_732, (VLM_MODEL_DIR,), _vlm_installed, _vlm_commands,
+          remove=_vlm_remove, progress=(VLM_MODEL_DIR / ".cache" / "huggingface" / "download",)))
+
+
+def _verify_vlm(part: Part, problems: list[dict], tally: dict) -> None:
+    from .video_score.analysis import vlm as _v
+    st = _v.weights_status(VLM_MODEL_DIR)
+    for name in st["missing"]:
+        problems.append({"file": name, "reason": "missing"})
+    for name in st["wrong_size"]:
+        problems.append({"file": name, "reason": "wrong size"})
+    tally["files"] += len(_v.EXPECTED_WEIGHT_FILES) - len(st["missing"])
+    tally["bytes"] += st["bytes_present"]
+    for name, want in VLM_SHA256.items():
+        path = VLM_MODEL_DIR / name
+        if path.is_file() and name not in st["wrong_size"]:
+            tally["hashed"] += 1
+            if _sha256_file(path) != want:
+                problems.append({"file": name, "reason": "the SHA-256 differs from the pinned value"})
+
+
 def _verify_ace_music(part: Part, problems: list[dict], tally: dict) -> None:
     """Each file against Hugging Face's list at the pinned revision: the size, and the SHA-256 of the large ones.
     Offline: the safetensors files against their own headers, as for ACE-Step."""
@@ -439,6 +495,8 @@ def engine_bytes(engine: str) -> int:
         return _size(_SDCPP_MODELS_DIR) + _size(_SDCPP_BIN_DIR)
     if engine == "ace_music":
         return _size(_AM)
+    if engine == "video_vlm":
+        return _size(VLM_MODEL_DIR)
     return 0
 
 
@@ -561,7 +619,9 @@ def verify(part_id: str) -> dict:
         raise KeyError(part_id)
     problems: list[dict] = []
     tally: dict = {"files": 0, "bytes": 0, "hashed": 0, "outdated": [], "online": False}
-    if part.engine == "ace_music":
+    if part.engine == "video_vlm":
+        _verify_vlm(part, problems, tally)
+    elif part.engine == "ace_music":
         _verify_ace_music(part, problems, tally)
     elif part_id == "cover-main":
         _verify_cover_models(problems, tally)
@@ -607,7 +667,7 @@ def verify(part_id: str) -> dict:
     return {"part": part_id, "ok": not problems and tally["files"] > 0, "problems": problems,
             "files": tally["files"], "bytes": tally["bytes"], "hashed": tally["hashed"], "outdated": tally["outdated"],
             "method": "sha256" if tally["hashed"] else ("size" if part.engine == "cover" or part_id == "yue2-instrumental" else "structure"),
-            "offline": (bool(part.packages) or part_id in ("cover-main", "yue2-instrumental") or part.engine == "ace_music")
+            "offline": (bool(part.packages) or part_id in ("cover-main", "yue2-instrumental") or part.engine in ("ace_music", "video_vlm"))
                        and not tally["online"]}
 
 
@@ -640,6 +700,8 @@ def engine_ready(engine: str) -> bool:
         return shutil.which("curl") is not None
     if engine == "ace_music":
         return _is_file(_AM_HF)
+    if engine == "video_vlm":
+        return _is_file(_vlm_hf())
     return False
 
 

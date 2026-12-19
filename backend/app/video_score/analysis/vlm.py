@@ -269,6 +269,18 @@ EXPECTED_WEIGHT_FILES = {
 }
 
 
+def default_model_dir() -> Optional[str]:
+    """VS_VLM_MODEL_DIR, else the app's own optional-part folder (Models page part "vlm-qwen3vl-4b") when it is whole."""
+    env = os.environ.get("VS_VLM_MODEL_DIR")
+    if env:
+        return env
+    try:
+        from app.config import VLM_MODEL_DIR
+        return str(VLM_MODEL_DIR) if weights_status(VLM_MODEL_DIR)["complete"] else None
+    except Exception:  # noqa: BLE001 - config not importable in a stripped worker: no default
+        return None
+
+
 def weights_status(model_dir: Optional[Path | str]) -> dict:
     """Presence/size check of the pinned Qwen3-VL-4B-Instruct files. Never discloses paths, never touches the network.
 

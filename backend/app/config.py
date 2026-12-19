@@ -277,6 +277,8 @@ SDCPP_BIN = SDCPP_DIR / "bin" / ("sd-server.exe" if IS_WINDOWS else "sd-server")
 ACE_MUSIC_BIN = ACE_MUSIC_DIR / "bin" / ("acemusic.exe" if IS_WINDOWS else "acemusic")
 ACE_MUSIC_PYTHON = ACE_MUSIC_DIR / "src" / ".venv" / ("Scripts" if IS_WINDOWS else "bin") / ("python.exe" if IS_WINDOWS else "python")
 ACE_MUSIC_MODELS_DIR = (_AI_MODELS / "ACEMusic") if _AI_MODELS else ACE_MUSIC_DIR / "models"
+# Cinematic Score Studio scene-VLM weights (Qwen3-VL-4B-Instruct, optional part "vlm-qwen3vl-4b"; outside Git)
+VLM_MODEL_DIR = ((_AI_MODELS / "VideoVLM") if _AI_MODELS else ACE_MUSIC_DIR.parent / "VideoVLM") / "Qwen3-VL-4B-Instruct"
 # vLLM lives in the same environment as the audio models (uv sync --extra pytorch --extra vllm, as the engine's
 # pyproject intends: one torch for both); it loads the compressed checkpoints lm-int4 / lm-fp8 beside lm/.
 # A POSIX venv keeps its packages under lib/python3.X/: the environment is made on Python 3.13 (desktop/manifest.json

@@ -261,7 +261,9 @@ def _stream_start(p: Path, kind: str) -> Optional[float]:
 def export_scored_video(video_path, score: ScoreRender, out_dir, name: str, *, mix_original: bool = False,
                         dialogue_gain_db: float = 0.0, audio_codec: str = "aac", audio_bitrate_k: int = 256,
                         meta: Optional[ExportMeta] = None, hooks: Optional[Hooks] = None, verify: bool = True,
-                        video_roots=None, max_bytes: int = 4 << 30, timeout: float = 1800.0) -> dict:
+                        video_roots=None, max_bytes: int = 4 << 30, timeout: float = 1800.0,
+                        loudness_mode: Optional[str] = None, loudness_target_lufs: Optional[float] = None,
+                        loudness_tolerance_lu: Optional[float] = None) -> dict:
     """Mux ``score`` into the video. Video is stream-copied; the audio is the music alone (``mix_original=False``) or the
     music over the original audio (``True``; duck by passing ``dialogue_regions`` to ``render_cuesheet``).
 
@@ -284,6 +286,14 @@ def export_scored_video(video_path, score: ScoreRender, out_dir, name: str, *, m
     if mix_original:
         dlg = decode_audio(vp, sr, music.shape[1], roots=video_roots)
     mix = mix_dialogue_and_music(music, dlg, dialogue_gain_db=dialogue_gain_db)
+    from . import loudness as _ld          # VID-081: selectable loudness target (default report_only = measure only)
+    lmode = loudness_mode or _ld.LOUDNESS_MODE
+    src_for_loudness = dlg if dlg is not None else (decode_audio(vp, sr, music.shape[1], roots=video_roots)
+                                                    if lmode == "match_source" else None)
+    mixed, lrep = _ld.apply_loudness_target(mix.audio, sr, mode=lmode, target_lufs=loudness_target_lufs,
+                                            tolerance_lu=loudness_tolerance_lu, source_audio=src_for_loudness)
+    if lrep.gain_db_applied:
+        mix = type(mix)(mixed, mix.gain * 10 ** (lrep.gain_db_applied / 20), lrep.peak_after_dbfs)
     v0 = _stream_start(vp, "v:0")
     if v0 is None:
         raise MediaError("NO_VIDEO", "the source has no video stream")
@@ -302,7 +312,7 @@ def export_scored_video(video_path, score: ScoreRender, out_dir, name: str, *, m
     res = {"path": str(dst), "audio_codec": audio_codec, "mode": "mix_original" if mix_original else "music_only",
            "dialogue_source": ("none" if mix_original and dlg is None else ("original" if mix_original else "not_used")),
            "mix_gain": mix.gain, "mix_peak_dbfs": mix.peak_dbfs, "bytes": dst.stat().st_size, "sha256": _sha256(dst),
-           "ai_tag": meta.ai_tag, "video": "stream copy"}
+           "ai_tag": meta.ai_tag, "video": "stream copy", "loudness": lrep.to_dict()}
     if verify:
         a, b = video_signature(vp, roots=video_roots), video_signature(dst)
         res["video_identical"] = {k: a[k] == b[k] for k in ("codec", "width", "height", "r_frame_rate", "frames")}

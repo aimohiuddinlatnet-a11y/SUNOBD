@@ -617,7 +617,7 @@ def _h_vlm(ctx: JobCtx) -> dict:
         raise L23Error(ErrorCode.ANALYSIS_FAILED, "no scene frames available for the VLM")
     ctx.stage("vlm", 0.2)
     gate = None if config.vlm_stub else GpuGate()
-    res = vlm.analyze_scenes(items, model_dir=config.vlm_model_dir or os.environ.get("VS_VLM_MODEL_DIR"),
+    res = vlm.analyze_scenes(items, model_dir=config.vlm_model_dir or vlm.default_model_dir(),
                              stub=config.vlm_stub, cancel=ctx.cancel, gate=gate, max_frames=n)
     from .models import SceneSegment
     by_id = {r["scene_id"]: r for r in res["scenes"]}
