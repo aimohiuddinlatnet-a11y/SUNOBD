@@ -42,3 +42,29 @@ external/prompt-assistant/uv.lock
 external/voice-venv/
 external/voice-rvc/
 external/voice-seed-vc/
+
+# L23 hardening: secrets, private recordings, weights and build output never go in Git
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.p12
+*.key
+*.safetensors
+*.ckpt
+*.pth
+*.gguf
+*.onnx
+desktop/dist/
+desktop/resources/
+.dev-home/
+_installer_qual/
+release_candidate/
+recordings/
+private/
+*.log
+# user audio: only the upstream demo clips under docs/audio are tracked
+/*.wav
+/*.flac
+test_audio_private/
