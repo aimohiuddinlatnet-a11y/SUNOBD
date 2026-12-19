@@ -76,7 +76,7 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 </script>
 
 <template>
-  <header ref="headerEl" class="sticky top-0 z-40 border-b border-border bg-bg/90 backdrop-blur">
+  <header ref="headerEl" class="sticky top-0 z-40 has-[[data-header-menu]]:z-[60] border-b border-border bg-bg/90 backdrop-blur">
     <!-- One row, 56 px, with the page's own side padding (PAGE_EDGES), so the brand and the help line up with the page's
          columns. The brand and the sections on the start side, the status unit and the tools on the end side. As the
          window narrows things drop out rather than wrap: the brand's name (below xl), the memory numbers (below xl),

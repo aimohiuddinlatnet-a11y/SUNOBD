@@ -1,5 +1,8 @@
 appId: net.latitude23.musicstudio
 productName: L23 Music Studio
+# D-R9-1 (exe file properties): electron-builder 26 fills FileDescription from productName and ProductVersion from the numeric
+# version, with no win.versionInfo hook, so "Beta" cannot appear there without changing productName (which would change the
+# install/data/uninstall identity). Deliberately left as is; the Beta label is in the window title, About, Setup.exe and the Uninstall key.
 # CompanyName in the exe properties comes from package.json author.name (Latitude-23). Not an Authenticode publisher: the build is unsigned.
 # The required upstream MIT attribution (Remiqora, Nikolay Cherkashin / inikolax) stays in the copyright string and in the
 # shipped LICENSE / THIRD_PARTY_NOTICES (About window).

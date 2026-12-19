@@ -304,8 +304,10 @@ let claudeSetupRunning = false;
  * a page sends is used; the consent dialog below always shows and the Offline refusal still applies.
  */
 async function setupClaude() {
-  if (claudeSetupRunning || !ctx) return;
+  if (claudeSetupRunning || !ctx) return 'busy';
   claudeSetupRunning = true;
+  // D-R9-6: what the user is told afterwards; 'cancelled' unless a later step sets another outcome
+  let outcome = 'cancelled';
   const parent = win && !win.isDestroyed() ? win : undefined;
   const box = (opts) => dialog.showMessageBox(parent, { type: 'info', title: 'L23 Music Studio', noLink: true, ...opts });
   try {
@@ -313,6 +315,7 @@ async function setupClaude() {
     const baseUrl = server && server.url;
     const fetchOffline = baseUrl ? async () => (await (await fetch(`${baseUrl}api/system/offline`, { signal: AbortSignal.timeout(3000) })).json()).offline : null;
     if (await mcpSetup.isOffline({ L: ctx.L, fetchOffline })) {
+      outcome = 'offline';
       await box({ message: 'Offline mode is on.', detail: 'Setting up the Claude connection downloads a few small Python packages, so nothing was done. Turn Offline mode off in Settings, run this again, then turn it back on.' });
       return;
     }
@@ -324,7 +327,8 @@ async function setupClaude() {
     parent && parent.setProgressBar(2);
     const result = await mcpSetup.setupClaudeConnection({ L: ctx.L, resources: ctx.resources, port, run: runCommand, uvEnv: uvEnv(ctx.L), fetchOffline });
     parent && parent.setProgressBar(-1);
-    if (!result.ok) { await box({ type: 'warning', message: 'The Claude connection was not set up.', detail: result.message }); return; }
+    if (!result.ok) { outcome = 'failed'; await box({ type: 'warning', message: 'The Claude connection was not set up.', detail: result.message }); return; }
+    outcome = 'done';
     const shown = await box({ buttons: ['Copy command', 'Copy config JSON', 'Open folder', 'Close'], defaultId: 0, cancelId: 3, message: 'Claude connection ready.',
       detail: `Run this once in a terminal, or paste the config JSON into Claude's MCP settings:\n\n${result.command}\n\nIt points at the studio on port ${result.port}; if the studio later starts on another port, run this menu item again. Config file: ${result.configFile}` });
     if (shown.response === 0) clipboard.writeText(result.command);
@@ -332,10 +336,12 @@ async function setupClaude() {
     else if (shown.response === 2) shell.showItemInFolder(result.configFile);
   } catch (err) {
     parent && parent.setProgressBar(-1);
+    outcome = 'failed';
     dialog.showErrorBox('L23 Music Studio', String((err && err.message) || err));
   } finally {
     claudeSetupRunning = false;
   }
+  return outcome;
 }
 
 function registerIpc() {
@@ -344,8 +350,8 @@ function registerIpc() {
   ipcMain.handle('claude:setup', async (event) => {
     if (!isOwnAppSender(event, { win, serverUrl: server && server.url })) return { ok: false, reason: 'refused' };
     if (claudeSetupRunning) return { ok: false, reason: 'busy' };
-    await setupClaude();
-    return { ok: true };
+    const outcome = await setupClaude();
+    return { ok: true, outcome };
   });
   ipcMain.on('l23:bootstrap-token', (event) => {
     const url = event.senderFrame && event.senderFrame.url ? event.senderFrame.url : '';

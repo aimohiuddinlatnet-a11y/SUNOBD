@@ -46,6 +46,7 @@ function done() {
       v-if="open"
       :id="`${uid}-list`"
       ref="panel"
+      data-header-menu
       class="absolute end-0 top-full z-50 mt-2 w-56 rounded-xl border border-border bg-panel-2 shadow-2xl"
     >
       <LanguageList @done="done" />

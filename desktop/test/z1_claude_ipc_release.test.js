@@ -111,3 +111,10 @@ test('the window title, About and the backend env carry the label; the installer
   assert.match(nsh, /!macro customInstall\s+WriteRegStr SHELL_CONTEXT "\$\{UNINSTALL_REGISTRY_KEY\}" "DisplayVersion" "\$\{VERSION\} Beta"/);
   assert.ok(pkg.description.includes('v0.9.0 Beta'));
 });
+
+test('D-R9-6: setupClaude reports an outcome (done/offline/cancelled/failed) through the same parameterless channel', () => {
+  const fn = main.slice(main.indexOf('async function setupClaude()'), main.indexOf('function registerIpc()'));
+  for (const o of ['offline', 'cancelled', 'failed', 'done']) assert.match(fn, new RegExp(`outcome = '${o}'`));
+  assert.match(fn, /return outcome;/);
+  assert.match(main, /const outcome = await setupClaude\(\);\s*return \{ ok: true, outcome \};/);
+});

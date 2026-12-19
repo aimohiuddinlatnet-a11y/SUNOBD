@@ -57,6 +57,12 @@ export interface GpuProbe {
   kernel_ran?: boolean | null
 }
 
+/** D-R8-3 / D-R9-1: how this build names itself (GET /api/system/about); both fields are null in a source / browser run. */
+export interface AboutInfo { app: string; version: string | null; release_label: string | null }
+export function getAbout(): Promise<AboutInfo> {
+  return apiFetch<AboutInfo>('/api/system/about')
+}
+
 export function getGpuProbe(): Promise<GpuProbe> {
   return apiFetch<GpuProbe>('/api/system/gpu-probe')
 }

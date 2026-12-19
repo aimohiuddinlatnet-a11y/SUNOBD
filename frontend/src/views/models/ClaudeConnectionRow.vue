@@ -11,6 +11,7 @@ const bridge = (): Window['remiqora'] => (typeof window === 'undefined' ? undefi
 const available = computed(() => typeof bridge()?.setupClaude === 'function')
 const busy = ref(false)
 const note = ref('')
+const outcomeKey: Record<string, string> = { done: 'claudeDone', offline: 'claudeOffline', cancelled: 'claudeCancelled', failed: 'claudeFailed' }
 
 async function run(): Promise<void> {
   const fn = bridge()?.setupClaude
@@ -19,7 +20,7 @@ async function run(): Promise<void> {
   note.value = ''
   try {
     const r = await fn()
-    note.value = r.ok ? t('systemSettings.claudeOpened') : r.reason === 'busy' ? t('systemSettings.claudeBusy') : t('systemSettings.claudeRefused')
+    note.value = r.ok ? t(`systemSettings.${outcomeKey[r.outcome ?? ''] ?? 'claudeOpened'}`) : r.reason === 'busy' ? t('systemSettings.claudeBusy') : t('systemSettings.claudeRefused')
   } catch {
     note.value = t('systemSettings.claudeRefused')
   } finally {
