@@ -57,7 +57,7 @@ PACKS: dict[str, dict] = {
     # demucs_6s lives in the Hugging Face cache layout (snapshots/<revision>/ + refs/main) so Demucs finds it offline.
     "demucs_6s": {
         "title": "Demucs htdemucs_6s (6-stem separation)", "repo": "adefossez/HTDemucs-6s",
-        "revision": "3c5ee475be622df764938de97e4281a7b07ffa58", "licence": "MIT",
+        "revision": "3c5ee475be622df764938de97e4281a7b07ffa58", "licence": "Code: MIT. Weights: no licence published, status unclear", "licence_note": "Demucs source code is MIT licensed. The trained weights have no published licence: the maintainer states their licence is not clear because of the training data (MUSDB18 is research-only; further data is proprietary). Personal or research use only unless you have your own permission; do not redistribute. L23 does not bundle or host them; they download from Hugging Face. You are responsible for having rights to the audio you separate. (See docs/B016_HTDEMUCS_FT_LICENCE.md.) This model was trained only on Meta internal data and the maintainer says a non-commercial licence (CC-NC-BY) likely applies.",
         "licence_url": "https://github.com/adefossez/demucs/blob/main/LICENSE", "subdir": "demucs_6s", "hf_cache": True,
         "files": [
             {"path": "5c90dfd2.safetensors", "size": 54885744, "sha256": "d2a1745f0744721f6b8ca5bf469b67c651ea5ed1b52998cab033b2158609d411", "kind": "weights-safetensors"},
@@ -69,7 +69,7 @@ PACKS: dict[str, dict] = {
     # Small files are pinned by git blob sha1 (the HF listing's blobId), the four weights by the HF LFS sha256.
     "demucs_ft": {
         "title": "Demucs htdemucs_ft (advanced 4-stem separation, bag of 4)", "repo": "adefossez/HTDemucs-ft",
-        "revision": "d74ac89c3a1e874fc78f152555cf4d8533f06cd4", "licence": "MIT",
+        "revision": "d74ac89c3a1e874fc78f152555cf4d8533f06cd4", "licence": "Code: MIT. Weights: no licence published, status unclear", "licence_note": "Demucs source code is MIT licensed. The trained weights have no published licence: the maintainer states their licence is not clear because of the training data (MUSDB18 is research-only; further data is proprietary). Personal or research use only unless you have your own permission; do not redistribute. L23 does not bundle or host them; they download from Hugging Face. You are responsible for having rights to the audio you separate. (See docs/B016_HTDEMUCS_FT_LICENCE.md.)",
         "licence_url": "https://github.com/adefossez/demucs/blob/main/LICENSE", "subdir": "demucs_ft", "hf_cache": True,
         "files": [
             {"path": "f7e0c4bc.safetensors", "size": 84025440, "sha256": "2c85ab3c62dd6edd8e0b965e38b16fd1cdde357cc25de6b6bc9ce7c83f60925f", "kind": "weights-safetensors"},
@@ -192,7 +192,7 @@ class ModelManager:
         total = sum(e["size"] for e in req)
         state = self.progress(pack_id)
         installed = all(f["actual_bytes"] == f["download_bytes"] for f in files if not f["optional"])
-        return {"id": pack_id, "title": pack["title"], "repo": pack["repo"], "revision": pack["revision"], "licence": pack["licence"],
+        return {"id": pack_id, "title": pack["title"], "repo": pack["repo"], "revision": pack["revision"], "licence": pack["licence"], "licence_note": pack.get("licence_note"),
                 "licence_url": pack.get("licence_url"), "target": str(tgt), "required_bytes": total,
                 "total_bytes": sum(e["size"] for e in pack["files"]), "installed": installed, "files": files,
                 "status": state.get("status", "installed" if installed else "not_installed"), "progress": state,

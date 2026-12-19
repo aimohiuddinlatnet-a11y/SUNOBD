@@ -16,6 +16,8 @@ const storage = require('./storage');
 const mcpSetup = require('./mcpSetup');
 const { uvEnv } = require('./bootstrap/components');
 const { runCommand } = require('./proc');
+const release = require('./release');
+const { isOwnAppSender } = require('./senderGuard');
 
 // Only these links can be opened from the first-run screen.
 const EXTERNAL = {
@@ -173,12 +175,14 @@ function createWindow() {
     minWidth: 900,
     minHeight: 620,
     show: false,
-    title: 'L23 Music Studio',
+    title: release.windowTitle(),
     autoHideMenuBar: true, // the Help menu (About and licences, F1) shows with Alt
     backgroundColor: '#0f0f14',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   win.once('ready-to-show', () => win.show());
+  // D-R8-3: the served page sets its own <title>; the window keeps naming the build (title is the one place the label shows)
+  win.webContents.on('page-title-updated', (event) => { event.preventDefault(); if (win && !win.isDestroyed()) win.setTitle(release.windowTitle()); });
   win.on('closed', () => { win = null; });
 
   // External links open in the system browser; the window only ever shows the setup page or our own backend.
@@ -201,7 +205,7 @@ let aboutWin = null;
 function openAbout() {
   if (aboutWin && !aboutWin.isDestroyed()) { aboutWin.focus(); return; }
   aboutWin = new BrowserWindow({
-    width: 920, height: 780, minWidth: 360, minHeight: 480, parent: win || undefined, title: 'L23 Music Studio', backgroundColor: '#16161d', autoHideMenuBar: true,
+    width: 920, height: 780, minWidth: 360, minHeight: 480, parent: win || undefined, title: `L23 Music Studio ${release.releaseLabel()} - About`, backgroundColor: '#16161d', autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   aboutWin.setMenuBarVisibility(false);
@@ -217,6 +221,7 @@ async function aboutData() {
   const read = async (name) => { try { return (await fs.promises.readFile(path.join(dir, name), 'utf8')).slice(0, 400000); } catch { return ''; } };
   return {
     version: app.getVersion(),
+    releaseLabel: release.releaseLabel(),
     platform: PLATFORM,
     electron: process.versions.electron,
     ffmpegVersion: manifest.ffmpeg.version,
@@ -293,7 +298,10 @@ let claudeSetupRunning = false;
 /**
  * Help > Set up Claude connection: user-initiated only. Makes the bundled MCP server's venv (internet needed, said in the
  * first dialog; refused while Offline mode is on), then shows the `claude mcp add` command and the config JSON.
- * No renderer API: the menu click is the only trigger, nothing comes from a web page.
+ * Two triggers, both user-initiated: the menu item (Ctrl+Shift+M) and the visible "Set up Claude connection" button in the
+ * app (Settings > Offline, GPU and model packs), which reaches it over one parameterless IPC channel, 'claude:setup',
+ * answered only for the app's own main window showing our own backend's exact origin (senderGuard.isOwnAppSender). Nothing
+ * a page sends is used; the consent dialog below always shows and the Offline refusal still applies.
  */
 async function setupClaude() {
   if (claudeSetupRunning || !ctx) return;
@@ -331,6 +339,14 @@ async function setupClaude() {
 }
 
 function registerIpc() {
+  // D-R7-2: the one renderer entry to the Claude connection setup. No arguments are read; the answer says only whether the
+  // dialog flow ran. A frame that is not our own app page (About, setup page, an injected or navigated page) is refused.
+  ipcMain.handle('claude:setup', async (event) => {
+    if (!isOwnAppSender(event, { win, serverUrl: server && server.url })) return { ok: false, reason: 'refused' };
+    if (claudeSetupRunning) return { ok: false, reason: 'busy' };
+    await setupClaude();
+    return { ok: true };
+  });
   ipcMain.on('l23:bootstrap-token', (event) => {
     const url = event.senderFrame && event.senderFrame.url ? event.senderFrame.url : '';
     event.returnValue = server && server.url && server.uiSession && url.startsWith(server.url) ? server.uiSession.bootstrap : '';

@@ -7,6 +7,7 @@ import { getGpus, getModelPacks, getOffline, installPack, packAction, setGpuDevi
 import type { GpuReport, ModelPack, OfflineStatus } from '../../api/systemControl'
 import { gb } from '../../utils/bytes'
 import GearIcon from '../../components/shared/icons/GearIcon.vue'
+import ClaudeConnectionRow from './ClaudeConnectionRow.vue'
 
 const { t, locale } = useI18n()
 const offline = ref<OfflineStatus | null>(null)
@@ -76,6 +77,8 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer) })
           <span v-if="offline" class="text-xs text-text-dim">{{ t('systemSettings.offlineBlocked', { n: offline.blocked_count }) }}</span>
         </div>
       </div>
+
+      <ClaudeConnectionRow />
 
       <div class="grid gap-2 py-4 sm:grid-cols-[14rem_minmax(0,1fr)] sm:gap-6">
         <div>

@@ -25,6 +25,7 @@ import ParamGroups from '../../components/shared/params/ParamGroups.vue'
 import SummaryLine from '../../components/shared/sheet/SummaryLine.vue'
 import SeedInline from '../../components/shared/sheet/SeedInline.vue'
 import SeedField from '../../components/shared/sheet/SeedField.vue'
+import { SEED_MAX, firstBadSeedId, seedHasError } from '../../components/shared/sheet/seedCheck'
 import type { SummaryItem } from '../../components/shared/sheet/SummaryLine.vue'
 import QualitySeg from '../../components/shared/sheet/QualitySeg.vue'
 import InspectorPanel from '../../components/shared/sheet/InspectorPanel.vue'
@@ -590,6 +591,12 @@ async function submit() {
   formError.value = ''
   errField.value = ''
   queuedNote.value = ''
+  // D-R8-1: a seed that cannot be used blocks Create (the field itself says why); it is never changed on its own
+  if (seedHasError.value) {
+    formError.value = t('sheet.seedBlocked', { max: SEED_MAX })
+    document.getElementById(firstBadSeedId() ?? 'sa3-seed-bar')?.focus()
+    return
+  }
   const text = prompt.value.trim()
   const perVariantTexts = perVariant.value && count.value > 1 ? variantPrompts.value.slice(0, count.value).map((s) => s.trim()) : null
   if (perVariantTexts ? perVariantTexts.some((s) => !s) : !text) {

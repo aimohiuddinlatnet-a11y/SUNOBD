@@ -49,6 +49,7 @@ import SheetStart from '../../components/shared/sheet/SheetStart.vue'
 import SummaryLine from '../../components/shared/sheet/SummaryLine.vue'
 import SeedInline from '../../components/shared/sheet/SeedInline.vue'
 import SeedField from '../../components/shared/sheet/SeedField.vue'
+import { SEED_MAX, firstBadSeedId, seedHasError } from '../../components/shared/sheet/seedCheck'
 import type { SummaryItem } from '../../components/shared/sheet/SummaryLine.vue'
 import QualitySeg from '../../components/shared/sheet/QualitySeg.vue'
 import InspectorPanel from '../../components/shared/sheet/InspectorPanel.vue'
@@ -1478,6 +1479,12 @@ async function submit() {
   formError.value = ''
   notesReady.value = false
   clearInvalid()
+  // D-R8-1: a seed that cannot be used blocks Create (the field itself says why); it is never changed on its own
+  if (seedHasError.value) {
+    formError.value = t('sheet.seedBlocked', { max: SEED_MAX })
+    document.getElementById(firstBadSeedId() ?? 'yue-seed-bar')?.focus()
+    return
+  }
   // an instrumental's structure may be empty: the model picks the form
   if (!instrumental.value && !lyrics.value.trim()) return fail({ msg: t('yueGen.enterLyrics'), tab: 'song', sel: '#yue-lyrics' })
   if (instrumental.value && !instrumentalInstalled.value) return fail({ msg: t('yueGen.instrumental.notInstalled'), tab: 'song', sel: '#yue-lyrics' })

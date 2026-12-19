@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 
 from typing import Optional
@@ -19,6 +20,17 @@ from ..sfx_cpu import sampler
 from ..orchestrator.manager import manager
 
 router = APIRouter(prefix="/api/system")
+
+
+@router.get("/about")
+async def about() -> dict:
+    """D-R8-3: how this build names itself. The desktop app passes L23_APP_VERSION / L23_RELEASE_LABEL (from its
+    package.json: version + releaseStage); a source run reports null, never an invented label."""
+    return {
+        "app": "L23 Music Studio",
+        "version": os.environ.get("L23_APP_VERSION") or None,
+        "release_label": os.environ.get("L23_RELEASE_LABEL") or None,
+    }
 
 
 @router.get("/resources")

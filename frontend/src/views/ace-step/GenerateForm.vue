@@ -31,6 +31,7 @@ import SoundRow from '../../components/shared/sheet/SoundRow.vue'
 import SummaryLine from '../../components/shared/sheet/SummaryLine.vue'
 import SeedInline from '../../components/shared/sheet/SeedInline.vue'
 import SeedField from '../../components/shared/sheet/SeedField.vue'
+import { SEED_MAX, firstBadSeedId, seedHasError } from '../../components/shared/sheet/seedCheck'
 import type { SummaryItem } from '../../components/shared/sheet/SummaryLine.vue'
 import QualitySeg from '../../components/shared/sheet/QualitySeg.vue'
 import InspectorPanel from '../../components/shared/sheet/InspectorPanel.vue'
@@ -663,6 +664,12 @@ async function submit() {
   formError.value = ''
   clearInvalid()
   queuedTakes.value = 0
+  // D-R8-1: a seed that cannot be used blocks Create (the field itself says why); it is never changed on its own
+  if (seedHasError.value) {
+    formError.value = t('sheet.seedBlocked', { max: SEED_MAX })
+    document.getElementById(firstBadSeedId() ?? 'ace-seed-bar')?.focus()
+    return
+  }
   // the length field keeps its value in range; a draft, a preset or a reused take may still bring another
   if (!lengthIsAuto.value) duration.value = clamp(Math.round(duration.value), ACE_MIN_SECONDS, ACE_MAX_SECONDS)
 

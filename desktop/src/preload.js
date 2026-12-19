@@ -21,6 +21,9 @@ contextBridge.exposeInMainWorld('remiqora', {
   // the About and licences window (data comes from the main process; nothing is written)
   openAbout: () => ipcRenderer.invoke('about:open'),
   aboutData: () => ipcRenderer.invoke('about:data'),
+  // D-R7-2: the visible "Set up Claude connection" button. No parameters; main shows its own consent dialog and answers
+  // only the app's own main window.
+  setupClaude: () => ipcRenderer.invoke('claude:setup'),
   // For the app itself (the same window shows it): what is installed, and adding a part left out at install.
   installed: () => ipcRenderer.invoke('app:features'),
   addFeatures: (ids) => ipcRenderer.invoke('app:add-features', ids),

@@ -145,7 +145,7 @@ export interface DesktopStorage {
 
 declare global {
   interface Window {
-    remiqora?: { storage?: DesktopStorage }
+    remiqora?: { storage?: DesktopStorage; setupClaude?: () => Promise<{ ok: boolean; reason?: string }> }
   }
 }
 

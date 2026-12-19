@@ -65,6 +65,21 @@ def _job_dict(row, marks: Optional[dict[int, list[int]]] = None, tags: Optional[
     }
 
 
+SEED_MAX = 2**31 - 1  # the app's seed range (UI, MCP, covers, batch seed+i); the engines accept more, takes must stay reusable
+
+
+def seed_error(seed: Any) -> Optional[str]:
+    """Why `seed` cannot be used, or None. Absent/None and -1 (the engines' own "random" value) pass; anything else must
+    be a whole JSON number from 0 to 2147483647 (D-R8-1: a seed is refused with a message, never silently changed)."""
+    if seed is None or (isinstance(seed, int) and not isinstance(seed, bool) and seed == -1):
+        return None
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        return f"must be a whole number from 0 to {SEED_MAX} (or -1 / left out for a random seed), got {seed!r}"
+    if not 0 <= seed <= SEED_MAX:
+        return f"must be from 0 to {SEED_MAX}, got {seed}"
+    return None
+
+
 def _bad(detail: str) -> HTTPException:
     return HTTPException(status_code=400, detail=detail)
 
@@ -126,6 +141,9 @@ def _parse_spec(raw: Optional[str]) -> tuple[str, list[dict[str, Any]]]:
         lora = save.get("lora")
         if lora is not None and not (isinstance(lora, dict) and isinstance(lora.get("path"), str)):
             raise _bad(f"batch[{i}].save.lora must be null or an object with a path")
+        seed_problem = seed_error(request.get("seed"))
+        if seed_problem:
+            raise _bad(f"batch[{i}].request.seed {seed_problem}")
         if engine == "ace_step" and request.get("audio_format") not in (None, *ACE_AUDIO_FORMATS):
             raise _bad(f"batch[{i}].request.audio_format must be one of {list(ACE_AUDIO_FORMATS)}")
         if engine == "ace_step":

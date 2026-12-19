@@ -17,7 +17,7 @@ SIGS = ["f7e0c4bc", "d12395a8", "92cfc3b6", "04573f0d"]
 
 def test_demucs_ft_pack_pinned():
     p = mm.PACKS["demucs_ft"]
-    assert p["repo"] == "adefossez/HTDemucs-ft" and len(p["revision"]) == 40 and p["licence"] == "MIT" and p["hf_cache"]
+    assert p["repo"] == "adefossez/HTDemucs-ft" and len(p["revision"]) == 40 and p["licence"].startswith("Code: MIT") and "no licence published" in p["licence"] and "not clear" in p["licence_note"] and p["hf_cache"]
     paths = [e["path"] for e in p["files"]]
     assert paths[-1] == "htdemucs_ft.yaml"  # the yaml is installed last
     assert {f"{s}.safetensors" for s in SIGS} <= set(paths)

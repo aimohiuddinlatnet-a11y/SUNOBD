@@ -65,6 +65,7 @@ import SoundRow from '../../components/shared/sheet/SoundRow.vue'
 import SummaryLine from '../../components/shared/sheet/SummaryLine.vue'
 import SeedInline from '../../components/shared/sheet/SeedInline.vue'
 import SeedField from '../../components/shared/sheet/SeedField.vue'
+import { SEED_MAX, firstBadSeedId, seedHasError } from '../../components/shared/sheet/seedCheck'
 import type { SummaryItem } from '../../components/shared/sheet/SummaryLine.vue'
 import InspectorPanel from '../../components/shared/sheet/InspectorPanel.vue'
 import InspectorSection from '../../components/shared/sheet/InspectorSection.vue'
@@ -635,6 +636,8 @@ async function submit(): Promise<void> {
   if (submitting.value || sketch.running) return
   error.value = ''
   notesReady.value = false
+  // D-R8-1: a seed that cannot be used blocks Create (the field itself says why); it is never changed on its own
+  if (seedHasError.value) { error.value = t('sheet.seedBlocked', { max: SEED_MAX }); document.getElementById(firstBadSeedId() ?? 'am-seed-bar')?.focus(); return }
   if (!caption.value.trim()) { error.value = t('aceMusic.needStyle'); showArea('song'); return }
   const tooLong = textLimitError()
   if (tooLong) { error.value = tooLong; showArea('song'); return }

@@ -163,9 +163,11 @@ test('D-R7-1: a config pointing into a deleted install is detected as stale and 
   assert.ok(fs.readFileSync(lay.configFile, 'utf8').includes(':8001'));
 });
 
-test('D-R7-2: the Claude connection menu item has a keyboard accelerator and still no renderer trigger', () => {
+test('D-R7-2: the Claude connection menu item has a keyboard accelerator; the only renderer trigger is the one parameterless claude:setup (see z1_claude_ipc_release.test.js)', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.js'), 'utf8');
   assert.match(src, /Set up Claude connection \(MCP\)\.\.\.', accelerator: 'CommandOrControl\+Shift\+M'/);
   const pre = fs.readFileSync(path.join(__dirname, '..', 'src', 'preload.js'), 'utf8');
-  assert.doesNotMatch(pre, /claude|mcp/i);
+  // the preload mentions Claude only in the single parameterless bridge function and its comment: no mcp/command/path surface
+  assert.equal([...pre.matchAll(/ipcRenderer\.\w+\('claude:[^']+'/g)].length, 1);
+  assert.doesNotMatch(pre, /mcp|'claude:(?!setup')|setupClaude: \([^)]/i);
 });

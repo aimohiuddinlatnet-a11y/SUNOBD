@@ -21,7 +21,7 @@ def test_aux_packs_pinned_permissive_and_small():
     total = 0
     for pid in AUX:
         p = mm.PACKS[pid]
-        assert len(p["revision"]) == 40 and p["licence"] in ("MIT", "Apache-2.0")
+        assert len(p["revision"]) == 40 and (p["licence"] in ("MIT", "Apache-2.0") or (pid.startswith("demucs") and p["licence"].startswith("Code: MIT") and p["licence_note"]))
         assert p["repo"] in ("adefossez/HTDemucs-6s", "openai/whisper-base", "facebook/wav2vec2-base-960h")
         for e in p["files"]:
             assert len(e["sha256"]) == 64 and e["size"] > 0 and not e["path"].endswith((".bin", ".pt", ".pth", ".ckpt", ".pkl"))

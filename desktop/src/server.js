@@ -49,6 +49,7 @@ function offlineUvEnv(setupComplete) {
 
 /** Environment of the backend and, through it, of the model servers it starts. */
 function backendEnv({ L, manifest, platform, storageFile, installDir, setupComplete, uiSession }) {
+  const release = require('./release');
   const sep = path.delimiter;
   const ffmpegBin = path.dirname(ffmpegExecutable(L, manifest, platform));
   const pathParts = [L.uvDir, ffmpegBin, L.yue2Bin, process.env.PATH || ''];
@@ -74,6 +75,9 @@ function backendEnv({ L, manifest, platform, storageFile, installDir, setupCompl
     // (preload). The backend then refuses POST /api/l23/ui-session without the token, so a local process that merely forges
     // an Origin header cannot obtain the secret.
     ...(uiSession ? { L23_UI_SESSION_SECRET: uiSession.secret, L23_UI_BOOTSTRAP_TOKEN: uiSession.bootstrap } : {}),
+    // D-R8-3: the build's own name, reported by GET /api/system/about
+    L23_APP_VERSION: release.appVersion,
+    L23_RELEASE_LABEL: release.releaseLabel(),
     ACE_STEP_DIR: L.aceStep,
     YUE2_DIR: L.yue2,
     DEMUCS_DIR: L.demucs,

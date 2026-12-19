@@ -59,7 +59,7 @@
     const text = (key, label) => `<details><summary>${esc(label)}</summary><pre lang="en">${esc(data.legal[key] || t('missing'))}</pre></details>`;
     view.innerHTML = `
       <h1 tabindex="-1" id="title">${esc(t('title'))}</h1>
-      <p class="meta">${esc(t('version'))} ${esc(data.version)} · ${esc(t('platform'))} ${esc(data.platform)} · Electron ${esc(data.electron)}</p>
+      <p class="meta" id="release-label">${esc(t('version'))} ${esc(data.releaseLabel || data.version)} · ${esc(t('platform'))} ${esc(data.platform)} · Electron ${esc(data.electron)}</p>
       <p class="meta" id="gpu-line">${esc(t('gpu'))}: ${esc(data.gpu ? `${data.gpu.arch ? data.gpu.arch + ' · ' : ''}${data.gpu.status} · ${data.gpu.message}` : t('gpuNone'))}</p>
       <p class="lead">${esc(t('own'))}</p>
       <h2>${esc(t('upstreamH'))}</h2>
